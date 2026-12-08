@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Báo cáo Kho & Công nợ — kiot</title>
+  <link rel="stylesheet" href="../_shared/styles.css" />
+</head>
+<body>
+  <div id="app-header"></div>
+
+  <main class="kiot-main">
+    <div class="page-header">
+      <div class="page-title-wrap">
+        <h1>Báo cáo Kho & Công nợ</h1>
+      </div>
+      <div class="page-actions">
+        <button type="button" class="btn btn-outline" id="ro-csv-btn">Xuất CSV (UTF-8)</button>
+        <button type="button" class="btn btn-primary" id="ro-xlsx-btn">Xuất Excel (.xlsx)</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="tabs" id="ro-tabs">
+        <button type="button" class="tab-btn active" data-tab="inv">1. Xuất – Nhập – Tồn kho</button>
+        <button type="button" class="tab-btn" data-tab="aging">2. Tuổi nợ Khách & NCC</button>
+      </div>
+
+      <!-- TAB 1: Inventory XNT -->
+      <div class="card-body tab-panel active" id="panel-inv">
+        <div class="flex justify-between items-center flex-wrap gap-3 mb-3">
+          <div class="flex gap-2 flex-wrap">
+            <select class="select" id="xnt-cat-filter" style="width:200px;"><option value="ALL">Tất cả nhóm hàng</option></select>
+            <select class="select" id="xnt-loc-filter" style="width:190px;"><option value="ALL">Tất cả vị trí kệ</option></select>
+          </div>
+          <div class="alert alert-green" style="padding:8px 14px;">
+            <span>Tổng giá trị tồn kho cuối kỳ:</span>
+            <strong style="font-size:16px;" id="xnt-total-val">0đ</strong>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Mã hàng & Sản phẩm</th>
+                <th>Vị trí</th>
+                <th>ĐVT</th>
+                <th class="text-right">Tồn đầu kỳ</th>
+                <th class="text-right">Nhập kỳ</th>
+                <th class="text-right">Xuất kỳ</th>
+                <th class="text-right">Kiểm kho</th>
+                <th class="text-right">Tồn cuối</th>
+                <th class="text-right">Giá vốn BQ</th>
+                <th class="text-right">Giá trị kho</th>
+              </tr>
+            </thead>
+            <tbody id="ro-xnt-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- TAB 3: Debt Aging -->
+      <div class="card-body tab-panel" id="panel-aging">
+        <div class="flex justify-between items-center mb-4">
+          <div class="tabs-pills" id="aging-party-tabs">
+            <button type="button" class="tab-btn active" data-party="AR">Khách hàng đang nợ</button>
+            <button type="button" class="tab-btn" data-party="AP">Nợ Nhà cung cấp</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Đối tác</th>
+                <th class="text-right">Trong hạn</th>
+                <th class="text-right">Quá 1–15 ngày</th>
+                <th class="text-right">Quá 16–30 ngày</th>
+                <th class="text-right">Quá &gt; 30 ngày</th>
+                <th class="text-right">Tổng nợ</th>
+              </tr>
+            </thead>
+            <tbody id="ro-aging-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="../_shared/icons.js"></script>
+  <script src="../_shared/mock-data.js"></script>
+  <script src="../_shared/layout.js"></script>
+  <script>
+    (function () {
+      window.KiotLayout.renderAppShell({
+        basePath: "..",
+        activeMenu: "reports",
+        activeSub: "reports-other"
+      });
+
+      var M = window.KiotMock;
+      var fmt = M.utils.formatVND;
+
+      var curMainTab = "inv";
+      var curAgingParty = "AR";
+      document.querySelectorAll("#ro-tabs .tab-btn").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          document.querySelectorAll("#ro-tabs .tab-btn").forEach(function (b) { b.classList.remove("active"); });
+          document.querySelectorAll(".tab-panel").forEach(function (p) { p.classList.remove("active"); });
+          btn.classList.add("active");
+          curMainTab = btn.getAttribute("data-tab");
+          document.getElementById("panel-" + curMainTab).classList.add("active");
+        });
+      });
+
+      // Tab 1 XNT
+      var xntCat = document.getElementById("xnt-cat-filter");
+      var xntLoc = document.getElementById("xnt-loc-filter");
+      M.categories.forEach(function (c) {
+        var o = document.createElement("option"); o.value = c.name; o.textContent = c.name; xntCat.appendChild(o);
+      });
+      M.locations.forEach(function (l) {
+        var o = document.createElement("option"); o.value = l.name; o.textContent = l.name; xntLoc.appendChild(o);
+      });
+      function computeXntRows() {
+        var cVal = xntCat.value;
+        var lVal = xntLoc.value;
+        var list = M.products.filter(function (p) {
+          if (!p.isActive) return false;
+          if (cVal !== "ALL" && p.category !== cVal) return false;
+          if (lVal !== "ALL" && p.location !== lVal) return false;
+          return true;
+        });
+        return list.map(function (p, idx) {
+          var inQty = idx % 2 === 0 ? 48 : 20;
+          var outQty = idx % 2 === 0 ? 25 : 12;
+          var adj = idx === 0 ? -2 : 0;
+          var startQty = Math.max(0, p.onHand - inQty + outQty - adj);
+          var val = p.onHand * p.avgCost;
+          return { p: p, inQty: inQty, outQty: outQty, adj: adj, startQty: startQty, val: val };
+        });
+      }
+      function renderXnt() {
+        var rows = computeXntRows();
+        var totalStockVal = rows.reduce(function (s, r) { return s + r.val; }, 0);
+        document.getElementById("ro-xnt-tbody").innerHTML = rows.map(function (r) {
+          var p = r.p;
+          return (
+            "<tr>" +
+            '<td><div class="font-semibold">' + p.name + '</div><div class="text-xs text-muted">' + p.sku + "</div></td>" +
+            '<td><span class="badge badge-gray">' + p.location + "</span></td>" +
+            "<td>" + p.baseUom + "</td>" +
+            '<td class="text-right">' + r.startQty + "</td>" +
+            '<td class="text-right text-green">+' + r.inQty + "</td>" +
+            '<td class="text-right text-red">-' + r.outQty + "</td>" +
+            '<td class="text-right ' + (r.adj < 0 ? "text-red" : "text-muted") + '">' + r.adj + "</td>" +
+            '<td class="text-right font-bold">' + p.onHand + "</td>" +
+            '<td class="text-right">' + fmt(p.avgCost) + "</td>" +
+            '<td class="text-right font-bold text-green">' + fmt(r.val) + "</td>" +
+            "</tr>"
+          );
+        }).join("");
+        document.getElementById("xnt-total-val").textContent = fmt(totalStockVal);
+      }
+      xntCat.addEventListener("change", renderXnt);
+      xntLoc.addEventListener("change", renderXnt);
+      renderXnt();
+
+      // Tab 3 Aging
+      function renderAging(party) {
+        var rows = party === "AR"
+          ? M.customers.filter(function (c) { return c.currentDebt > 0; }).map(function (c) {
+              var inTerm = Math.max(0, c.currentDebt - c.overdueDebt);
+              return { name: c.name, inTerm: inTerm, d15: c.overdueDebt, d30: 0, dOver: 0, total: c.currentDebt };
+            })
+          : M.suppliers.filter(function (s) { return s.currentDebt > 0; }).map(function (s) {
+              var over = s.overdueCount > 0 ? s.currentDebt : 0;
+              var inTerm = s.currentDebt - over;
+              return { name: s.name, inTerm: inTerm, d15: over, d30: 0, dOver: 0, total: s.currentDebt };
+            });
+
+        document.getElementById("ro-aging-tbody").innerHTML = rows.map(function (r) {
+          return (
+            "<tr>" +
+            '<td class="font-bold">' + r.name + "</td>" +
+            '<td class="text-right">' + fmt(r.inTerm) + "</td>" +
+            '<td class="text-right ' + (r.d15 > 0 ? "text-red font-bold" : "text-muted") + '">' + fmt(r.d15) + "</td>" +
+            '<td class="text-right text-muted">' + fmt(r.d30) + "</td>" +
+            '<td class="text-right text-muted">' + fmt(r.dOver) + "</td>" +
+            '<td class="text-right font-bold">' + fmt(r.total) + "</td>" +
+            "</tr>"
+          );
+        }).join("");
+      }
+      document.querySelectorAll("#aging-party-tabs .tab-btn").forEach(function (b) {
+        b.addEventListener("click", function () {
+          document.querySelectorAll("#aging-party-tabs .tab-btn").forEach(function (x) { x.classList.remove("active"); });
+          b.classList.add("active");
+          curAgingParty = b.getAttribute("data-party");
+          renderAging(curAgingParty);
+        });
+      });
+
+      function buildRoExport() {
+        if (curMainTab === "inv") {
+          var xntRows = computeXntRows();
+          return {
+            name: "BaoCao_XuatNhapTon",
+            headers: ["Mã hàng", "Tên sản phẩm", "Vị trí", "ĐVT", "Tồn đầu kỳ", "Nhập kỳ", "Xuất kỳ", "Kiểm kho", "Tồn cuối", "Giá vốn BQ", "Giá trị kho"],
+            rows: xntRows.map(function (r) {
+              return [r.p.sku, r.p.name, r.p.location, r.p.baseUom, r.startQty, r.inQty, r.outQty, r.adj, r.p.onHand, r.p.avgCost, r.val];
+            })
+          };
+        }
+        var agingRows = curAgingParty === "AR"
+          ? M.customers.filter(function (c) { return c.currentDebt > 0; }).map(function (c) {
+              var inTerm = Math.max(0, c.currentDebt - c.overdueDebt);
+              return [c.name, inTerm, c.overdueDebt, 0, 0, c.currentDebt];
+            })
+          : M.suppliers.filter(function (s) { return s.currentDebt > 0; }).map(function (s) {
+              var over = s.overdueCount > 0 ? s.currentDebt : 0;
+              return [s.name, s.currentDebt - over, over, 0, 0, s.currentDebt];
+            });
+        return {
+          name: "BaoCao_TuoiNo_" + curAgingParty,
+          headers: ["Đối tác", "Trong hạn", "Quá 1-15 ngày", "Quá 16-30 ngày", "Quá >30 ngày", "Tổng nợ"],
+          rows: agingRows
+        };
+      }
+
+      document.getElementById("ro-xlsx-btn").addEventListener("click", function () {
+        var exp = buildRoExport();
+        M.utils.downloadExcelXml(exp.name + ".xls", exp.name, exp.headers, exp.rows);
+        M.utils.showToast("Đã tải xuống " + exp.name + ".xls!", "success");
+      });
+      document.getElementById("ro-csv-btn").addEventListener("click", function () {
+        var exp = buildRoExport();
+        M.utils.downloadCsv(exp.name + ".csv", exp.headers, exp.rows);
+        M.utils.showToast("Đã tải xuống " + exp.name + ".csv (UTF-8 BOM)!", "success");
+      });
+
+      renderAging("AR");
+    })();
+  </script>
+</body>
+</html>

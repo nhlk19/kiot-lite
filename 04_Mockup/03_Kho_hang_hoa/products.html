@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Danh sách Sản phẩm — kiot</title>
+  <link rel="stylesheet" href="../_shared/styles.css" />
+</head>
+<body>
+  <div id="app-header"></div>
+
+  <main class="kiot-main">
+    <div class="page-header">
+      <div class="page-title-wrap">
+        <h1>Danh sách Sản phẩm</h1>
+      </div>
+      <div class="page-actions">
+        <button type="button" class="btn btn-outline" id="prod-export-btn">Xuất Excel (.xlsx)</button>
+        <a class="btn btn-primary" href="product-form.html?mode=create">+ Thêm sản phẩm</a>
+      </div>
+    </div>
+
+    <div id="prod-action-banner" class="hidden"></div>
+
+    <div class="filter-bar">
+      <div class="filter-search">
+        <span id="prod-search-icon"></span>
+        <input class="input" id="prod-search" placeholder="Tìm tên hàng, mã hàng, mã vạch, vị trí kệ..." />
+      </div>
+      <select class="select" id="prod-cat" style="width:200px;">
+        <option value="ALL">Tất cả nhóm hàng</option>
+      </select>
+      <select class="select" id="prod-stock-filter" style="width:190px;">
+        <option value="ALL">Mọi tình trạng tồn</option>
+        <option value="LOW">Dưới mức tối thiểu</option>
+        <option value="OVER">Vượt mức tối đa</option>
+        <option value="ZERO">Hết hàng bán được (= 0)</option>
+        <option value="RESERVED">Đang có giữ chỗ</option>
+      </select>
+      <select class="select" id="prod-status-filter" style="width:150px;">
+        <option value="ACTIVE">Đang bán</option>
+        <option value="INACTIVE">Ngừng bán</option>
+        <option value="ALL">Tất cả</option>
+      </select>
+    </div>
+
+    <div class="card">
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Sản phẩm & Ảnh</th>
+              <th>Vị trí kệ</th>
+              <th>Đơn vị tính</th>
+              <th class="text-right">Giá vốn BQ</th>
+              <th class="text-right">Giá bán</th>
+              <th class="text-right">Thực tế</th>
+              <th class="text-right">Giữ chỗ</th>
+              <th class="text-right">Khả dụng</th>
+              <th class="text-right">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody id="prod-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <!-- Reserved Orders Popup Modal -->
+  <div class="modal-backdrop" id="modal-reserved-orders">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title" id="res-modal-title">Đơn đang giữ chỗ</h3>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="window.KiotMock.utils.closeModal('modal-reserved-orders')">✕</button>
+      </div>
+      <div class="modal-body" id="res-modal-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" onclick="window.KiotMock.utils.closeModal('modal-reserved-orders')">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Image Lightbox Modal -->
+  <div class="modal-backdrop" id="modal-img-preview">
+    <div class="modal" style="max-width:420px;">
+      <div class="modal-header">
+        <h3 class="modal-title" id="img-prev-title">Ảnh sản phẩm</h3>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="window.KiotMock.utils.closeModal('modal-img-preview')">✕</button>
+      </div>
+      <div class="modal-body text-center" id="img-prev-body" style="padding:28px;"></div>
+    </div>
+  </div>
+
+  <script src="../_shared/icons.js"></script>
+  <script src="../_shared/mock-data.js"></script>
+  <script src="../_shared/layout.js"></script>
+  <script>
+    (function () {
+      window.KiotLayout.renderAppShell({
+        basePath: "..",
+        activeMenu: "inventory",
+        activeSub: "products"
+      });
+
+      var M = window.KiotMock;
+      var fmt = M.utils.formatVND;
+      var highlightProdId = M.utils.getQueryParam("highlight") || null;
+      document.getElementById("prod-search-icon").innerHTML = window.KiotIcons.icon("search", 16);
+
+      var flash = M.utils.consumeFlashBanner();
+      if (flash || highlightProdId) {
+        var hp = M.products.find(function (p) { return p.id === highlightProdId; });
+        M.utils.showActionBanner("prod-action-banner", {
+          title: (flash && flash.title) || (hp ? "Đã lưu sản phẩm \"" + hp.name + "\"!" : "Đã lưu thông tin sản phẩm!"),
+          detail: (flash && flash.detail) || "Dòng vừa lưu được tô xanh ở đầu bảng bên dưới.",
+          links: [{ label: "+ Thêm tiếp sản phẩm mới", href: "product-form.html?mode=create" }]
+        });
+      }
+
+      var catSel = document.getElementById("prod-cat");
+      M.categories.forEach(function (c) {
+        var opt = document.createElement("option");
+        opt.value = c.name;
+        opt.textContent = c.name;
+        catSel.appendChild(opt);
+      });
+
+      function renderProducts() {
+        var q = M.utils.unaccentVN(document.getElementById("prod-search").value);
+        var cat = catSel.value;
+        var sf = document.getElementById("prod-stock-filter").value;
+        var st = document.getElementById("prod-status-filter").value;
+
+        var rows = M.products.filter(function (p) {
+          var avail = p.onHand - p.reserved;
+          if (q) {
+            var barcodes = p.uoms.map(function (u) { return u.barcode || ""; }).join(" ");
+            if (M.utils.unaccentVN(p.name + " " + p.sku + " " + p.location + " " + barcodes).indexOf(q) === -1) return false;
+          }
+          if (cat !== "ALL" && p.category !== cat) return false;
+          if (st === "ACTIVE" && !p.isActive) return false;
+          if (st === "INACTIVE" && p.isActive) return false;
+          if (sf === "LOW" && avail > p.minStock) return false;
+          if (sf === "OVER" && p.onHand < p.maxStock) return false;
+          if (sf === "ZERO" && avail > 0) return false;
+          if (sf === "RESERVED" && p.reserved <= 0) return false;
+          return true;
+        });
+
+        document.getElementById("prod-tbody").innerHTML = rows.map(function (p) {
+          var avail = p.onHand - p.reserved;
+          var baseU = p.uoms[0];
+          var uomSummary = p.uoms.length > 1
+            ? p.uoms.slice(1).map(function (u) { return "1 " + u.name.split(" (")[0] + " = " + u.factor + " " + p.baseUom; }).join(" • ")
+            : "1 đơn vị (" + p.baseUom + ")";
+          var availCls = avail <= 0 || avail <= p.minStock ? "text-red font-bold" : "text-green font-bold";
+
+          var isHighlighted = highlightProdId && p.id === highlightProdId;
+          return (
+            '<tr' + (isHighlighted ? ' class="row-flash row-highlight-saved"' : "") + ">" +
+            "<td>" +
+            '  <div class="flex items-center gap-2">' +
+            '    <button type="button" class="thumb-box" data-img-id="' + p.id + '" style="cursor:pointer;" title="Bấm xem ảnh lớn">' +
+                   M.utils.renderProductThumb(p, 44) +
+            "    </button>" +
+            '    <div>' +
+            '      <div class="font-semibold">' + p.name + (!p.isActive ? ' <span class="badge badge-gray">Ngừng bán</span>' : "") + "</div>" +
+            '      <div class="text-xs text-muted">' + p.sku + " • " + p.category + "</div>" +
+            "    </div>" +
+            "  </div>" +
+            "</td>" +
+            '<td><span class="badge badge-green">' + p.location + "</span></td>" +
+            '<td><div class="font-semibold">' + p.baseUom + '</div><div class="text-xs text-muted">' + uomSummary + "</div></td>" +
+            '<td class="text-right font-semibold">' + fmt(p.avgCost) + "</td>" +
+            '<td class="text-right">' +
+            '  <div class="font-bold text-green">' + fmt(baseU.prices.RETAIL) + "</div>" +
+            '  <div class="text-xs text-muted">Thợ: ' + fmt(baseU.prices.MECHANIC_GARAGE) + " • ĐL: " + fmt(baseU.prices.DEALER_L1) + "</div>" +
+            "</td>" +
+            '<td class="text-right">' +
+            '  <div class="font-semibold">' + p.onHand + " " + p.baseUom + "</div>" +
+            '  <div class="text-xs text-muted">' + M.utils.formatStockBreakdown(p) + "</div>" +
+            "</td>" +
+            '<td class="text-right">' +
+            (p.reserved > 0
+              ? '<button type="button" class="badge badge-amber" data-res-id="' + p.id + '" style="border:none;cursor:pointer;">' + p.reserved + " " + p.baseUom + " ▾</button>"
+              : '<span class="text-muted">0</span>') +
+            "</td>" +
+            '<td class="text-right"><span class="' + availCls + '">' + avail + " " + p.baseUom + "</span>" +
+            (avail <= p.minStock ? '<div class="text-xs text-red">Sắp hết (&le; ' + p.minStock + ")</div>" : p.onHand >= p.maxStock ? '<div class="text-xs text-blue">Hàng tồn thực (&ge; ' + p.maxStock + ")</div>" : "") +
+            "</td>" +
+            '<td class="text-right">' +
+            '  <div style="display:inline-flex;gap:6px;">' +
+            '    <a class="btn btn-outline btn-sm" href="product-form.html?id=' + p.id + '">Sửa</a>' +
+            '    <a class="btn btn-outline btn-sm" href="product-form.html?clone=' + p.id + '">Nhân bản</a>' +
+            '    <button type="button" class="btn btn-soft btn-sm" data-toggle-active="' + p.id + '">' + (p.isActive ? "Ngừng bán" : "Mở bán") + "</button>" +
+            "  </div>" +
+            "</td>" +
+            "</tr>"
+          );
+        }).join("");
+
+        document.querySelectorAll("[data-img-id]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var p = M.products.find(function (x) { return x.id === btn.getAttribute("data-img-id"); });
+            document.getElementById("img-prev-title").textContent = p.name;
+            document.getElementById("img-prev-body").innerHTML =
+              '<div style="display:inline-block;padding:18px;border-radius:16px;background:' + (p.thumbBg || "#f0fdf4") + ';border:1px solid #e2e8f0;">' +
+              M.utils.renderProductThumb(p, 160) +
+              '</div><div class="text-xs text-muted mt-3">' + p.sku + " • " + p.location + "</div>";
+            M.utils.openModal("modal-img-preview");
+          });
+        });
+
+        document.querySelectorAll("[data-res-id]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var p = M.products.find(function (x) { return x.id === btn.getAttribute("data-res-id"); });
+            var confirmedRows = [];
+            var sumFromOrders = 0;
+            M.salesOrders.filter(function (o) { return o.status === "CONFIRMED"; }).forEach(function (o) {
+              var qtyHeld = (o.items || []).reduce(function (s, it) {
+                return it.productId === p.id ? s + (it.qty || 0) * (it.factor || 1) : s;
+              }, 0);
+              if (qtyHeld > 0) {
+                sumFromOrders += qtyHeld;
+                confirmedRows.push({ id: o.id, code: o.code, customerName: o.customerName, qty: qtyHeld });
+              }
+            });
+            if (!confirmedRows.length || p.reserved > sumFromOrders) {
+              var extra = Math.max(0, p.reserved - sumFromOrders);
+              if (!confirmedRows.length) {
+                confirmedRows.push({ id: "SO-1", code: "DH-20261207-004", customerName: "Gara Tuấn Phát", qty: p.reserved });
+              } else if (extra > 0) {
+                confirmedRows.push({ id: "", code: "GIU-CHO-MAC-DINH", customerName: "Đơn giữ hàng nền (Demo)", qty: extra });
+              }
+            }
+            var rowsHtml = confirmedRows.map(function (r) {
+              var codeCell = r.id
+                ? '<a class="text-green font-bold" href="../02_Ban_hang_POS/orders.html?open=' + encodeURIComponent(r.id) + '">' + r.code + "</a>"
+                : '<span class="font-semibold text-muted">' + r.code + "</span>";
+              return "<tr><td>" + codeCell + "</td><td>" + r.customerName + '</td><td class="text-right font-bold">' + r.qty + " " + p.baseUom + "</td></tr>";
+            }).join("");
+            document.getElementById("res-modal-title").textContent = "Đơn đang giữ chỗ: " + p.name;
+            document.getElementById("res-modal-body").innerHTML =
+              '<div class="alert alert-amber mb-3">Đang giữ <strong>' + p.reserved + " " + p.baseUom + "</strong> cho các đơn đặt hàng bên dưới.</div>" +
+              '<table class="data-table"><thead><tr><th>Mã đơn</th><th>Khách hàng</th><th class="text-right">SL giữ</th></tr></thead><tbody>' +
+              rowsHtml +
+              "</tbody></table>";
+            M.utils.openModal("modal-reserved-orders");
+          });
+        });
+
+        document.querySelectorAll("[data-toggle-active]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var p = M.products.find(function (x) { return x.id === btn.getAttribute("data-toggle-active"); });
+            p.isActive = !p.isActive;
+            highlightProdId = p.id;
+            M.persist();
+            var curFilter = document.getElementById("prod-status-filter").value;
+            renderProducts();
+            var msg = p.isActive
+              ? "Đã mở bán lại " + p.sku
+              : "Đã chuyển Ngừng bán " + p.sku + (curFilter === "ACTIVE" ? " — chọn lọc 'Ngừng bán' hoặc 'Tất cả' để Mở bán lại." : "");
+            M.utils.showToast(msg, p.isActive ? "success" : "warning");
+          });
+        });
+      }
+
+      ["prod-search", "prod-cat", "prod-stock-filter", "prod-status-filter"].forEach(function (id) {
+        document.getElementById(id).addEventListener("input", renderProducts);
+        document.getElementById(id).addEventListener("change", renderProducts);
+      });
+      document.getElementById("prod-export-btn").addEventListener("click", function () {
+        var headers = ["Mã SKU", "Tên sản phẩm", "Nhóm hàng", "Vị trí kệ", "ĐVT gốc", "Giá vốn BQ", "Giá bán lẻ", "Tồn thực tế", "Giữ chỗ", "Khả dụng", "Trạng thái"];
+        var rows = M.products.map(function (p) {
+          var basePrice = (p.uoms[0] && p.uoms[0].prices && p.uoms[0].prices.RETAIL) || 0;
+          return [
+            p.sku, p.name, p.category, p.location, p.baseUom, p.avgCost || 0,
+            basePrice, p.onHand || 0, p.reserved || 0, (p.onHand || 0) - (p.reserved || 0),
+            p.isActive ? "Đang bán" : "Ngừng bán"
+          ];
+        });
+        M.utils.downloadExcelXml("SanPham_KiotLite.xls", "SanPham", headers, rows);
+        M.utils.showToast("Đã tải file Excel SanPham_KiotLite.xls (" + rows.length + " sản phẩm)!", "success");
+      });
+      renderProducts();
+    })();
+  </script>
+</body>
+</html>

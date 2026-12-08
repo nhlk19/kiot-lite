@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hướng dẫn Sử dụng & Checklist 10 Luồng Test — kiot</title>
+  <link rel="stylesheet" href="_shared/styles.css" />
+  <style>
+    .guide-hero {
+      background: linear-gradient(135deg, #14532d 0%, #15803d 55%, #16a34a 100%);
+      color: #ffffff;
+      border-radius: 20px;
+      padding: 24px 28px;
+      box-shadow: 0 14px 36px rgba(21, 128, 61, 0.2);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 20px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
+    }
+
+    .progress-card {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+      margin-bottom: 16px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 10px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 10px 0 12px;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #16a34a 0%, #22c55e 100%);
+      border-radius: 999px;
+      transition: width 0.28s var(--ease-out);
+    }
+
+    .flow-card {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      margin-bottom: 14px;
+      overflow: hidden;
+      transition: border-color 0.16s ease, box-shadow 0.16s ease;
+    }
+
+    .flow-card.is-done {
+      border-color: #86efac;
+      box-shadow: 0 4px 14px rgba(22, 163, 74, 0.08);
+    }
+
+    .flow-head {
+      padding: 15px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      background: #f8fafc;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .flow-card.is-done .flow-head {
+      background: #f0fdf4;
+    }
+
+    .flow-steps {
+      padding: 10px 18px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .step-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 11px 13px;
+      border: 1px solid #e2e8f0;
+      border-radius: 11px;
+      background: #ffffff;
+      cursor: pointer;
+      transition: background-color 0.14s ease, border-color 0.14s ease;
+    }
+
+    .step-row:hover {
+      background: #f8fafc;
+      border-color: #cbd5e1;
+    }
+
+    .step-row.checked {
+      background: #f0fdf4;
+      border-color: #bbf7d0;
+    }
+
+    .step-row input[type="checkbox"] {
+      width: 19px;
+      height: 19px;
+      margin-top: 2px;
+      accent-color: #16a34a;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+
+    .step-expect {
+      margin-top: 5px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: #f8fafc;
+      border-left: 3px solid #16a34a;
+      font-size: 12.5px;
+      color: #334155;
+    }
+
+    .step-row.checked .step-expect {
+      background: #ffffff;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="kiot-main" style="max-width: 1140px;">
+    <div class="guide-hero">
+      <div style="max-width: 680px;">
+        <div style="display:inline-flex;align-items:center;gap:10px;margin-bottom:8px;">
+          <span
+            style="width:36px;height:36px;border-radius:10px;background:#ffffff;color:#15803d;display:inline-flex;align-items:center;justify-content:center;"
+            id="tg-logo-icon"></span>
+          <span style="font-size:24px;font-weight:800;letter-spacing:-0.03em;">kiot</span>
+          <span
+            style="background:rgba(255,255,255,.18);padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;">Hướng
+            dẫn & Checklist Test</span>
+        </div>
+        <h1 style="margin:0 0 6px;font-size:22px;font-weight:800;">10 Luồng Sử dụng & Kiểm thử Toàn cửa hàng</h1>
+        <p style="margin:0;opacity:.92;font-size:13.5px;">
+          Làm theo từng bước bằng số liệu mẫu có sẵn trong phần mềm. Bấm tích để đánh dấu bước đã kiểm tra (tự lưu trên
+          trình duyệt ngay cả khi chuyển qua màn hình khác). Tài khoản mặc định: <strong>admin / 123456</strong>.
+        </p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="btn" style="background:#ffffff;color:#15803d;" href="index.html">← Bản đồ 14 Màn hình</a>
+        <a class="btn" style="background:rgba(255,255,255,.16);color:#ffffff;border:1px solid rgba(255,255,255,.35);"
+          href="02_Ban_hang_POS/pos.html">Mở Quầy POS</a>
+        <a class="btn" style="background:rgba(255,255,255,.16);color:#ffffff;border:1px solid rgba(255,255,255,.35);"
+          href="01_Tong_quan/dashboard.html">Tổng quan</a>
+      </div>
+    </div>
+
+    <div id="tg-action-banner" class="hidden"></div>
+
+    <div class="progress-card">
+      <div class="flex justify-between items-center flex-wrap gap-3">
+        <div>
+          <div class="font-bold" style="font-size:16px;">Tiến độ Kiểm thử: <span class="text-green"
+              id="tg-flow-progress">0 / 10 luồng hoàn thành</span></div>
+          <div class="text-xs text-muted mt-1" id="tg-step-progress">Đã kiểm tra 0 / 0 bước thao tác</div>
+        </div>
+        <div class="flex gap-2 flex-wrap">
+          <button type="button" class="btn btn-outline btn-sm" id="tg-clear-checks-btn">Bỏ hết dấu tích</button>
+          <button type="button" class="btn btn-danger-outline btn-sm" id="tg-reset-demo-btn">Khôi phục dữ liệu mẫu
+            gốc</button>
+        </div>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill" id="tg-progress-fill"></div>
+      </div>
+      <div class="flex justify-between items-center flex-wrap gap-2">
+        <div class="tabs-pills" id="tg-filter-tabs">
+          <button type="button" class="tab-btn active" data-filter="ALL">Tất cả (10 luồng)</button>
+          <button type="button" class="tab-btn" data-filter="TODO">Chưa xong</button>
+          <button type="button" class="tab-btn" data-filter="DONE">Đã hoàn thành</button>
+        </div>
+        <div class="filter-search" style="min-width:250px;max-width:340px;">
+          <span id="tg-search-icon"></span>
+          <input class="input" id="tg-search" placeholder="Tìm luồng (VD: trả hàng, kiểm kho, ví...)"
+            style="min-height:36px;" />
+        </div>
+      </div>
+    </div>
+
+    <div id="tg-flows-container"></div>
+  </div>
+
+  <script src="_shared/icons.js"></script>
+  <script src="_shared/mock-data.js"></script>
+  <script>
+    (function () {
+      var M = window.KiotMock;
+      var I = window.KiotIcons.icon;
+      document.getElementById("tg-logo-icon").innerHTML = I("check", 20);
+      document.getElementById("tg-search-icon").innerHTML = I("search", 15);
+
+      var PROGRESS_KEY = "kiot_lite_test_progress_v1";
+      var checkedMap = {};
+      try {
+        var raw = window.localStorage && window.localStorage.getItem(PROGRESS_KEY);
+        if (raw) checkedMap = JSON.parse(raw) || {};
+      } catch (e) { }
+
+      function saveProgress() {
+        try {
+          if (window.localStorage) window.localStorage.setItem(PROGRESS_KEY, JSON.stringify(checkedMap));
+        } catch (e) { }
+      }
+
+      var FLOWS = [
+        {
+          id: "L1",
+          badge: "Luồng 1",
+          title: "Đăng nhập, Khóa bảo vệ & Sửa thông tin Chủ cửa hàng",
+          summary: "Kiểm tra đăng nhập 1 tài khoản duy nhất, tự khóa khi dò mật khẩu và đổi tên/mật khẩu đồng bộ.",
+          primaryHref: "00_Login/login.html",
+          primaryLabel: "Mở Đăng nhập →",
+          steps: [
+            {
+              id: "L1-1",
+              text: "Thử nhập sai mật khẩu 5 lần liên tiếp (VD: 111111) ở màn Đăng nhập, sau đó bấm Mở khóa (Demo).",
+              expect: "Form rung báo lỗi, khóa 15 phút ở lần thứ 5; bấm Mở khóa (Demo) cho phép nhập lại bình thường.",
+              href: "00_Login/login.html",
+              hrefLabel: "Đăng nhập"
+            },
+            {
+              id: "L1-2",
+              text: "Đăng nhập với admin / 123456: thử nút Đăng nhập (vào Tổng quan) và nút Đăng nhập & Mở thẳng Quầy POS.",
+              expect: "Mở đúng trang tương ứng mà không bị lỗi liên kết."
+            },
+            {
+              id: "L1-3",
+              text: "Vào Cài đặt → Tab 1. Tài khoản Admin: đổi Tên hiển thị (VD: Anh Dũng), bấm Lưu thông tin Admin và thử Đổi mật khẩu.",
+              expect: "Tên trên thanh tiêu đề góc phải đổi ngay tức thì; đăng xuất rồi đăng nhập bằng mật khẩu mới thành công.",
+              href: "06_Cai_dat_He_thong/settings.html?tab=admin",
+              hrefLabel: "Tài khoản Admin"
+            }
+          ]
+        },
+        {
+          id: "L2",
+          badge: "Luồng 2",
+          title: "Thêm, Nhân bản, Chỉnh sửa Hàng hóa & Nhiều Đơn vị tính",
+          summary: "Cài đặt hộp/thùng quy đổi, tải ảnh thật và lưu tự động quay về danh sách kho.",
+          primaryHref: "03_Kho_hang_hoa/products.html",
+          primaryLabel: "Mở Danh sách Hàng hóa →",
+          steps: [
+            {
+              id: "L2-1",
+              text: "Gõ không dấu 'ke a1' hoặc 'castrol' ở Danh sách Sản phẩm; bấm ảnh nhỏ để phóng to và bấm số vàng ở cột Giữ chỗ.",
+              expect: "Tìm ra đúng Dầu nhớt Castrol ở Kệ A1 - Tầng 2; hiện ảnh lớn và chi tiết đơn DH-20261207-004 đang giữ hàng.",
+              href: "03_Kho_hang_hoa/products.html",
+              hrefLabel: "Danh sách SP"
+            },
+            {
+              id: "L2-2",
+              text: "Bấm + Thêm sản phẩm: nhập Tên hàng mới, chọn ảnh từ máy, sang Tab 2 thêm ĐVT Thùng (×24), Tab 3 nhập giá & mốc bậc thang → bấm Lưu & Về danh sách.",
+              expect: "Tự chuyển về Danh sách Sản phẩm, hiện thông báo xanh trên đầu và tô sáng dòng sản phẩm mới; nhấn F5 vẫn còn nguyên.",
+              href: "03_Kho_hang_hoa/product-form.html?mode=create",
+              hrefLabel: "Thêm SP mới"
+            },
+            {
+              id: "L2-3",
+              text: "Thử bấm Nhân bản trên 1 món có sẵn rồi quay lại thử bấm Ngừng bán / Mở bán.",
+              expect: "Nhân bản tạo bản sao mã -COPY với tồn mặc định = 0 (tồn cộng khi Nhập hàng); Ngừng bán lưu trạng thái qua F5."
+            }
+          ]
+        },
+        {
+          id: "L3",
+          badge: "Luồng 3",
+          title: "Bán hàng tại Quầy: Tự chọn giá rẻ nhất, VNĐ, Barcode, Chia nhiều ví & Hóa đơn PDF",
+          summary: "Trải nghiệm bán hàng thực tế từ kiểm tra tồn khả dụng, giá tự động rẻ nhất tới in/tải PDF gửi Zalo.",
+          primaryHref: "02_Ban_hang_POS/pos.html",
+          primaryLabel: "Mở Quầy Bán hàng →",
+          steps: [
+            {
+              id: "L3-1",
+              text: "Giữ nguyên Lọc nhớt Winner (SL 10) đang báo đỏ Vượt tồn khả dụng (10 > 8), bấm Hoàn thành để thử chặn bán âm, sau đó hạ về 5 Cái.",
+              expect: "Hệ thống chặn khi vượt 8 Cái còn bán được; hạ xuống 5 Cái thì cảnh báo đỏ biến mất.",
+              href: "02_Ban_hang_POS/pos.html",
+              hrefLabel: "Quầy POS"
+            },
+            {
+              id: "L3-2",
+              text: "Đổi Castrol sang Thùng (24 Chai) SL 5 của Gara Tuấn Phát; rồi thử sửa giá tay vào ô Đơn giá (hiện dạng VNĐ) và bấm nút Auto.",
+              expect: "Giá tự hạ về 2.063.600 VNĐ (giảm 23% khi ôm 5 Thùng); sửa tay hiện nhãn vàng và bấm Auto trả về giá tự động."
+            },
+            {
+              id: "L3-3",
+              text: "Tìm khách hàng ở ô tìm kiếm bên Khách hàng; gạt bật công tắc Barcode, gõ 'BG-NGK-IRD' nhấn Enter; bấm + Thêm ví thanh toán để chia 2 ví.",
+              expect: "Gợi ý khách hàng lọc tức thì theo tên/SĐT; Bugi tự thêm vào giỏ; tổng tiền chia được từ nhiều ví."
+            },
+            {
+              id: "L3-4",
+              text: "Bấm Hoàn thành & Xuất Hóa đơn: đổi khổ A5 / A4 / K80, bấm Tải file PDF (Gửi Zalo), sau đó bấm Xem danh sách đơn.",
+              expect: "Hộp thoại In/Lưu PDF mở với tên HoaDon_DH-...; đơn mới nằm trên đầu bảng Đơn hàng và tồn kho đã tự trừ.",
+              href: "02_Ban_hang_POS/orders.html",
+              hrefLabel: "Đơn hàng"
+            }
+          ]
+        },
+        {
+          id: "L4",
+          badge: "Luồng 4",
+          title: "Giữ hàng Đặt cọc, Sửa Đơn nháp & Duyệt Ngoại lệ Công nợ",
+          summary: "Kiểm soát khách nợ xấu/vượt hạn mức và mở lại đơn nháp từ danh sách về quầy POS sửa tiếp.",
+          primaryHref: "02_Ban_hang_POS/pos.html",
+          primaryLabel: "Mở Quầy Bán hàng →",
+          steps: [
+            {
+              id: "L4-1",
+              text: "Chọn Đại lý Minh Phát (nợ 48.500.000đ / hạn mức 50.000.000đ, quá hạn 7 ngày), thêm hàng > 2.000.000đ, bấm Ghi nợ (để 0 hoặc nhập tiền nộp trước) → Hoàn thành.",
+              expect: "Hiện khung đỏ chặn lại; chỉ khi tick 'Chủ shop đồng ý cho lấy tiếp' mới xuất được đơn có nhãn ngoại lệ."
+            },
+            {
+              id: "L4-2",
+              text: "Vào Đơn hàng → mở Chi tiết đơn nháp DH-20261207-001 (NPP Sỉ Hoàng Long) → bấm Sửa tại POS → sửa rồi bấm Xác nhận giữ hàng (Cọc).",
+              expect: "POS tải lại đúng mặt hàng của đơn nháp đó; sau khi giữ hàng cột Giữ chỗ trong kho tăng lên tương ứng.",
+              href: "02_Ban_hang_POS/orders.html",
+              hrefLabel: "Đơn hàng"
+            },
+            {
+              id: "L4-3",
+              text: "Trong Đơn hàng, mở đơn đang giữ hàng DH-20261207-004: thử + Thu thêm cọc, Xuất kho Hoàn thành hoặc Hủy giữ hàng.",
+              expect: "Hủy giữ hàng hỏi xác nhận trước khi nhả lại tồn kho bán được; Thu thêm cọc cộng thẳng tiền vào ví."
+            }
+          ]
+        },
+        {
+          id: "L5",
+          badge: "Luồng 5",
+          title: "Khách trả hàng (3 cách xử lý tiền) & Dùng tiền trả hàng trừ đơn mới",
+          summary: "Nhập hàng trả lại kho và trừ nợ / giữ cấn trừ sang đơn mới / hoàn tiền mặt-chuyển khoản.",
+          primaryHref: "02_Ban_hang_POS/orders.html",
+          primaryLabel: "Mở Đơn hàng →",
+          steps: [
+            {
+              id: "L5-1",
+              text: "Bấm Trả hàng ở 1 đơn Hoàn thành trên trang Đơn hàng, nhập số lượng trả, chọn 'Giữ làm tiền cấn trừ đơn giao mới' → Hoàn thành.",
+              expect: "Tồn kho mặt hàng được cộng lại và số dư trả trước của khách tăng đúng bằng số tiền hàng trả.",
+              href: "02_Ban_hang_POS/orders.html",
+              hrefLabel: "Đơn hàng"
+            },
+            {
+              id: "L5-2",
+              text: "Sang Quầy POS chọn khách NPP Sỉ Hoàng Long (hoặc khách vừa trả hàng) → tick ô xanh 'Dùng tiền trả hàng cấn trừ đơn mới'.",
+              expect: "Tiền khách cần trả trên hóa đơn mới được giảm trừ ngay 2.400.000đ.",
+              href: "02_Ban_hang_POS/pos.html",
+              hrefLabel: "Quầy POS"
+            },
+            {
+              id: "L5-3",
+              text: "Thử lập thêm 1 phiếu Khách trả hàng chọn 'Hoàn tiền mặt / chuyển khoản' và chọn ví chi tiền.",
+              expect: "Ví được chọn bị trừ tiền và tự sinh 1 phiếu chi tương ứng trong Sổ quỹ."
+            }
+          ]
+        },
+        {
+          id: "L6",
+          badge: "Luồng 6",
+          title: "Nhập hàng Nhà cung cấp (Chiết khấu 2 tầng + Phí xe trả riêng) & Trả hàng NCC",
+          summary: "Tính đúng giá vốn bình quân sau chiết khấu & phí xe; trả lại hàng lỗi cho Nhà cung cấp.",
+          primaryHref: "04_Nhap_hang_Doi_tac/purchases.html",
+          primaryLabel: "Mở Nhập hàng NCC →",
+          steps: [
+            {
+              id: "L6-1",
+              text: "Tại Tab 1 Nhập hàng: thử + Thêm dòng hàng, bấm ✕ xóa 1 dòng, chỉnh Chiết khấu dòng (100.000đ) và Chiết khấu tổng phiếu (500.000đ hoặc %).",
+              expect: "Cột Giá vốn mới dự kiến tự động tính lại theo từng thay đổi; ngày hẹn trả tự cộng theo kỳ hạn."
+            },
+            {
+              id: "L6-2",
+              text: "Kiểm tra dòng phí Cước xe tải (450.000đ, Trả riêng nhà xe từ Tiền mặt) và thử đổi sang Trả cùng NCC (hoặc thêm chi phí mới chọn Trả cùng NCC), rồi nhập Trả ngay 10.000.000đ → bấm Hoàn thành nhập kho.",
+              expect: "Khi chọn Trả cùng NCC, khung Tổng kết tự hiện dòng Phí chênh lệch (trả cùng NCC) và cộng vào Tổng phải trả & Giá vốn cuối cùng."
+            },
+            {
+              id: "L6-3",
+              text: "Chuyển Tab 2 Phiếu Trả hàng cho NCC: nhập trả 1 Thùng Motul 7100, thử cả 2 hình thức trừ nợ hoặc thu tiền về Sổ quỹ → Hoàn thành.",
+              expect: "Tồn kho Motul giảm 12 Chai và công nợ Nhà cung cấp (hoặc ví tiền) cập nhật ngay.",
+              href: "04_Nhap_hang_Doi_tac/purchases.html?tab=return",
+              hrefLabel: "Trả hàng NCC"
+            }
+          ]
+        },
+        {
+          id: "L7",
+          badge: "Luồng 7",
+          title: "Quản lý Khách hàng, Cài giá riêng, Thu nợ Khách & Trả nợ Nhà cung cấp",
+          summary: "Thêm/sửa khách hàng, thêm giá riêng cho từng khách, thu nợ nhiều đơn và trả nợ bằng nhiều ví.",
+          primaryHref: "04_Nhap_hang_Doi_tac/customers.html",
+          primaryLabel: "Mở Khách hàng →",
+          steps: [
+            {
+              id: "L7-1",
+              text: "Bấm + Thêm khách hàng, đổi Nhóm khách kiểm tra hạn mức gợi ý tự thay đổi → Lưu. Sau đó mở Chi tiết khách Gara Tuấn Phát → bấm Lưu hồ sơ.",
+              expect: "Khách mới tô sáng trên đầu bảng và có mặt ngay trong danh sách chọn bên POS."
+            },
+            {
+              id: "L7-2",
+              text: "Trong Chi tiết khách Tab 2 Chính sách giá riêng: thử + Thêm giá riêng cho 1 mặt hàng bất kỳ (hoặc xóa 1 giá riêng) → sang POS kiểm chứng.",
+              expect: "Giá riêng mới tự động được chọn nếu rẻ hơn bảng giá niêm yết/nhóm khi bán cho khách đó tại POS."
+            },
+            {
+              id: "L7-3",
+              text: "Bấm Thu nợ cho Đại lý Minh Phát: thử đổi giữa Gạch nợ tự động từ cũ nhất và Chọn đơn thủ công → Xác nhận thu nợ.",
+              expect: "Số nợ khách giảm đi, banner hiện nút nhảy thẳng sang Sổ quỹ xem phiếu thu mới."
+            },
+            {
+              id: "L7-4",
+              text: "Mở trang NCC & Trả nợ: thử + Thêm Nhà cung cấp, sau đó mở Sổ nợ & Trả nợ của Phụ tùng Á Châu → + Thêm ví chi kết hợp → Xác nhận chi trả.",
+              expect: "Trừ đúng nợ từng phiếu nhập của NCC và tự tạo phiếu chi tương ứng từ các ví trong Sổ quỹ.",
+              href: "04_Nhap_hang_Doi_tac/suppliers.html",
+              hrefLabel: "Nhà cung cấp"
+            }
+          ]
+        },
+        {
+          id: "L8",
+          badge: "Luồng 8",
+          title: "Kiểm kho theo Kệ & Chặn cân bằng dưới mức Khách đặt giữ",
+          summary: "Kiểm đếm hàng theo đơn vị bất kỳ và bảo vệ số lượng hàng đang giữ chỗ cho khách.",
+          primaryHref: "03_Kho_hang_hoa/stock-takes.html",
+          primaryLabel: "Mở Kiểm kho →",
+          steps: [
+            {
+              id: "L8-1",
+              text: "Chọn Kệ B1 - Tầng 2 (Lọc nhớt Winner đang giữ 10 Cái), nhập SL đếm được = 7 (< 10) rồi bấm Hoàn thành & Cân bằng kho.",
+              expect: "Hiện khung báo lỗi đỏ chặn cân bằng vì thấp hơn hàng đang giữ ở đơn DH-20261207-004."
+            },
+            {
+              id: "L8-2",
+              text: "Bấm + Tạo phiếu kiểm kho mới, chọn Kệ C1 - Tầng 3 (Mỡ bò SKF tồn 9, giữ 0), sửa SL đếm = 8 → bấm Lưu tạm rồi Hoàn thành & Cân bằng kho.",
+              expect: "Phiếu mới nháy xanh ở danh sách trái, tồn thực tế Mỡ bò SKF đổi thành 8 Hộp khi sang Danh sách Sản phẩm."
+            }
+          ]
+        },
+        {
+          id: "L9",
+          badge: "Luồng 9",
+          title: "Sổ quỹ Đa ví, Chuyển quỹ nội bộ & Báo cáo Lãi/Lỗ – Xuất Excel/CSV",
+          summary: "Ghi thu chi hằng ngày, đảo ngược chứng từ sai, đối chiếu Lãi ròng Buôn vs Lẻ và tải bảng tính Excel.",
+          primaryHref: "05_Tai_chinh_Bao_cao/cashbook.html",
+          primaryLabel: "Mở Sổ quỹ →",
+          steps: [
+            {
+              id: "L9-1",
+              text: "Trên Sổ quỹ: lập Phiếu chi (chọn Rút tiền cá nhân để xem ô Tính vào Lãi/Lỗ tự tắt), sau đó lập ⇄ Chuyển quỹ nội bộ 2.000.000đ giữa 2 ví.",
+              expect: "Số dư từng ví cập nhật ngay và nháy sáng đầu bảng; Tổng Quỹ toàn tiệm ở Tổng quan vẫn giữ nguyên khi chuyển nội bộ."
+            },
+            {
+              id: "L9-2",
+              text: "Bấm Đảo ngược trên 1 phiếu thu/chi thủ công và xác nhận trên hộp thoại.",
+              expect: "Sinh thêm 1 phiếu đối ứng hoàn lại tiền ví mà vẫn giữ nguyên vết lịch sử gốc."
+            },
+            {
+              id: "L9-3",
+              text: "Vào Báo cáo Lãi/Lỗ: đổi kỳ, bật/tắt Tính hao hụt kiểm kho, bấm Mở rộng 3 nhóm Buôn và bấm Xuất Excel / Xuất CSV.",
+              expect: "Tải về máy file bảng tính .xls và .csv mở đúng tiếng Việt; nút Mở rộng đổi thành Thu gọn.",
+              href: "05_Tai_chinh_Bao_cao/reports-pnl.html",
+              hrefLabel: "Báo cáo Lãi/Lỗ"
+            },
+            {
+              id: "L9-4",
+              text: "Vào Báo cáo Kho & Tuổi nợ: chuyển thử 2 tab (Xuất–Nhập–Tồn, Tuổi nợ) và bấm Xuất Excel / Xuất CSV ở từng tab.",
+              expect: "Mỗi tab xuất đúng bảng dữ liệu đang xem.",
+              href: "05_Tai_chinh_Bao_cao/reports-other.html",
+              hrefLabel: "Báo cáo Kho & Nợ"
+            }
+          ]
+        },
+        {
+          id: "L10",
+          badge: "Luồng 10",
+          title: "Thêm/Sửa Danh mục Dùng chung, VietQR & Sao lưu – Khôi phục File JSON",
+          summary: "Kiểm tra tính linh hoạt toàn phần: thêm nhóm hàng/kệ/ví mới dùng ngay và sao lưu khôi phục từ file.",
+          primaryHref: "06_Cai_dat_He_thong/settings.html?tab=dicts",
+          primaryLabel: "Mở Cài đặt Danh mục →",
+          steps: [
+            {
+              id: "L10-1",
+              text: "Trong Tab 2 Danh mục Dùng chung & Tab 3 Ví tiền: thêm 1 Nhóm hàng mới, 1 Vị trí kệ mới và 1 Ví mới; thử Xóa 1 mục mới tạo chưa có giao dịch.",
+              expect: "Các mục vừa thêm hiện ngay ở màn Thêm SP & POS; bấm Xóa có hộp thoại xác nhận chống xóa nhầm."
+            },
+            {
+              id: "L10-2",
+              text: "Sang Tab 4 Cửa hàng & VietQR: gõ sửa STK ngân hàng, chọn ảnh Logo rồi bấm Lưu cấu hình Cửa hàng & VietQR.",
+              expect: "Dòng xem trước QR đổi tức thì theo từng phím gõ và Logo hiển thị ảnh thật."
+            },
+            {
+              id: "L10-3",
+              text: "Sang Tab 5 Sao lưu & Dữ liệu: bấm Sao lưu dữ liệu ngay & Tải về (.json), bấm Khôi phục dữ liệu mẫu, rồi bấm Khôi phục từ file (.json) nạp lại file vừa tải.",
+              expect: "File sao lưu tải về thành công; sau khi reset sạch dữ liệu về mặc định, nạp lại file sẽ khôi phục y nguyên toàn bộ dữ liệu bạn đã test."
+            }
+          ]
+        }
+      ];
+
+      var curFilter = "ALL";
+      var collapsedMap = {};
+
+      function updateStats() {
+        var totalSteps = 0;
+        var doneSteps = 0;
+        var doneFlows = 0;
+        FLOWS.forEach(function (f) {
+          totalSteps += f.steps.length;
+          var fDone = 0;
+          f.steps.forEach(function (s) {
+            if (checkedMap[s.id]) {
+              doneSteps++;
+              fDone++;
+            }
+          });
+          if (fDone === f.steps.length) doneFlows++;
+        });
+        var pct = totalSteps ? Math.round((doneSteps / totalSteps) * 100) : 0;
+        document.getElementById("tg-flow-progress").textContent = doneFlows + " / " + FLOWS.length + " luồng hoàn thành (" + pct + "%)";
+        document.getElementById("tg-step-progress").textContent = "Đã kiểm tra " + doneSteps + " / " + totalSteps + " bước thao tác";
+        document.getElementById("tg-progress-fill").style.width = pct + "%";
+      }
+
+      function renderFlows() {
+        var q = M.utils.unaccentVN(document.getElementById("tg-search").value);
+        var visible = FLOWS.filter(function (f) {
+          var doneCnt = f.steps.filter(function (s) { return !!checkedMap[s.id]; }).length;
+          var isDone = doneCnt === f.steps.length;
+          if (curFilter === "TODO" && isDone) return false;
+          if (curFilter === "DONE" && !isDone) return false;
+          if (q) {
+            var hay = M.utils.unaccentVN(f.badge + " " + f.title + " " + f.summary + " " + f.steps.map(function (s) { return s.text + " " + s.expect; }).join(" "));
+            if (hay.indexOf(q) === -1) return false;
+          }
+          return true;
+        });
+
+        var container = document.getElementById("tg-flows-container");
+        if (!visible.length) {
+          container.innerHTML = '<div class="card card-body text-center text-muted" style="padding:36px;">Không có luồng nào khớp bộ lọc hiện tại.</div>';
+          updateStats();
+          return;
+        }
+
+        container.innerHTML = visible.map(function (f) {
+          var doneCnt = f.steps.filter(function (s) { return !!checkedMap[s.id]; }).length;
+          var isDone = doneCnt === f.steps.length;
+          var isCollapsed = !!collapsedMap[f.id];
+
+          var stepsHtml = f.steps.map(function (s, idx) {
+            var isChk = !!checkedMap[s.id];
+            return (
+              '<label class="step-row' + (isChk ? " checked" : "") + '">' +
+              '  <input type="checkbox" class="tg-step-chk" data-step-id="' + s.id + '"' + (isChk ? " checked" : "") + " />" +
+              '  <div style="flex:1;min-width:0;">' +
+              '    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">' +
+              '      <div style="font-size:14px;font-weight:600;color:#0f172a;">Bước ' + (idx + 1) + ": " + s.text + "</div>" +
+              (s.href ? '<a class="btn btn-outline btn-sm" href="' + s.href + '" style="flex-shrink:0;">' + (s.hrefLabel || "Mở") + " →</a>" : "") +
+              "    </div>" +
+              '    <div class="step-expect"><strong>Kết quả cần thấy:</strong> ' + s.expect + "</div>" +
+              "  </div>" +
+              "</label>"
+            );
+          }).join("");
+
+          return (
+            '<section class="flow-card' + (isDone ? " is-done" : "") + '">' +
+            '  <div class="flow-head">' +
+            '    <div>' +
+            '      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+            '        <span class="badge ' + (isDone ? "badge-green" : "badge-blue") + '">' + f.badge + "</span>" +
+            '        <strong style="font-size:16px;color:#0f172a;">' + f.title + "</strong>" +
+            '        <span class="badge ' + (isDone ? "badge-green" : "badge-gray") + '">' + doneCnt + "/" + f.steps.length + " bước</span>" +
+            "      </div>" +
+            '      <div class="text-xs text-muted mt-1">' + f.summary + "</div>" +
+            "    </div>" +
+            '    <div class="flex gap-2 flex-wrap">' +
+            '      <button type="button" class="btn btn-ghost btn-sm tg-toggle-flow" data-flow-id="' + f.id + '">' + (isCollapsed ? "Mở bước" : "Thu gọn") + "</button>" +
+            '      <button type="button" class="btn ' + (isDone ? "btn-outline" : "btn-soft") + ' btn-sm tg-mark-flow" data-flow-id="' + f.id + '">' + (isDone ? "Bỏ tick luồng" : "Xong cả luồng") + "</button>" +
+            '      <a class="btn btn-primary btn-sm" href="' + f.primaryHref + '">' + f.primaryLabel + "</a>" +
+            "    </div>" +
+            "  </div>" +
+            (isCollapsed ? "" : '<div class="flow-steps">' + stepsHtml + "</div>") +
+            "</section>"
+          );
+        }).join("");
+
+        container.querySelectorAll(".tg-step-chk").forEach(function (chk) {
+          chk.addEventListener("change", function () {
+            var sid = chk.getAttribute("data-step-id");
+            if (chk.checked) checkedMap[sid] = true;
+            else delete checkedMap[sid];
+            saveProgress();
+            renderFlows();
+          });
+        });
+
+        container.querySelectorAll(".tg-toggle-flow").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var fid = btn.getAttribute("data-flow-id");
+            collapsedMap[fid] = !collapsedMap[fid];
+            renderFlows();
+          });
+        });
+
+        container.querySelectorAll(".tg-mark-flow").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var fid = btn.getAttribute("data-flow-id");
+            var f = FLOWS.find(function (x) { return x.id === fid; });
+            if (!f) return;
+            var allDone = f.steps.every(function (s) { return !!checkedMap[s.id]; });
+            f.steps.forEach(function (s) {
+              if (allDone) delete checkedMap[s.id];
+              else checkedMap[s.id] = true;
+            });
+            saveProgress();
+            renderFlows();
+            M.utils.showToast((allDone ? "Đã bỏ đánh dấu " : "Đã hoàn thành ") + f.badge + "!", allDone ? "warning" : "success");
+          });
+        });
+
+        updateStats();
+      }
+
+      document.querySelectorAll("#tg-filter-tabs .tab-btn").forEach(function (b) {
+        b.addEventListener("click", function () {
+          document.querySelectorAll("#tg-filter-tabs .tab-btn").forEach(function (x) { x.classList.remove("active"); });
+          b.classList.add("active");
+          curFilter = b.getAttribute("data-filter");
+          renderFlows();
+        });
+      });
+
+      document.getElementById("tg-search").addEventListener("input", renderFlows);
+
+      document.getElementById("tg-clear-checks-btn").addEventListener("click", function () {
+        M.utils.confirmDialog({
+          title: "Xóa toàn bộ dấu tích kiểm thử?",
+          message: "Các bước bạn đã tích sẽ trở về trạng thái chưa kiểm tra (không làm mất dữ liệu bán hàng).",
+          confirmText: "Bỏ hết dấu tích",
+          confirmTone: "danger",
+          onConfirm: function () {
+            checkedMap = {};
+            saveProgress();
+            renderFlows();
+            M.utils.showToast("Đã đặt lại toàn bộ checklist về 0.", "warning");
+          }
+        });
+      });
+
+      document.getElementById("tg-reset-demo-btn").addEventListener("click", function () {
+        M.utils.confirmDialog({
+          title: "Khôi phục dữ liệu mẫu ban đầu?",
+          message: "Tồn kho, đơn hàng, công nợ, ví tiền và mật khẩu (admin / 123456) sẽ quay về trạng thái gốc để bắt đầu test lại từ đầu.",
+          confirmText: "Khôi phục ngay",
+          confirmTone: "danger",
+          onConfirm: function () {
+            M.resetToDefault();
+            M.utils.showActionBanner("tg-action-banner", {
+              title: "Đã khôi phục toàn bộ số liệu mẫu gốc!",
+              detail: "Tài khoản: admin / 123456 • Dữ liệu sẵn sàng để test từ Luồng 1.",
+              links: [{ label: "Bắt đầu Luồng 1 (Đăng nhập) →", href: "00_Login/login.html", primary: true }]
+            });
+            M.utils.showToast("Đã khôi phục dữ liệu mẫu gốc!", "success");
+          }
+        });
+      });
+
+      renderFlows();
+    })();
+  </script>
+</body>
+
+</html>

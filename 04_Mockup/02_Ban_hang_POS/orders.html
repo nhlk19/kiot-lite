@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Đơn hàng & Trả hàng — kiot</title>
+  <link rel="stylesheet" href="../_shared/styles.css" />
+</head>
+<body>
+  <div id="app-header"></div>
+
+  <main class="kiot-main">
+    <div class="page-header">
+      <div class="page-title-wrap">
+        <h1>Đơn hàng & Trả hàng</h1>
+      </div>
+      <div class="page-actions">
+        <a class="btn btn-primary" href="pos.html">+ Tạo đơn bán POS</a>
+      </div>
+    </div>
+
+    <div id="ord-action-banner" class="hidden"></div>
+
+    <!-- Filter Bar -->
+    <div class="filter-bar">
+      <div class="filter-search">
+        <span id="ord-search-icon"></span>
+        <input class="input" id="ord-search" placeholder="Tìm mã đơn (DH-...), tên khách không dấu..." />
+      </div>
+      <select class="select" id="ord-status" style="width:170px;">
+        <option value="ALL">Tất cả trạng thái</option>
+        <option value="DRAFT">Nháp</option>
+        <option value="CONFIRMED">Đang giữ hàng</option>
+        <option value="COMPLETED">Hoàn thành</option>
+      </select>
+      <select class="select" id="ord-pay" style="width:165px;">
+        <option value="ALL">Mọi thanh toán</option>
+        <option value="PAID">Đã trả đủ</option>
+        <option value="DEBT">Còn nợ / Đặt cọc</option>
+        <option value="OVERDUE">Quá hạn</option>
+      </select>
+      <select class="select" id="ord-date-preset" style="width:145px;">
+        <option value="ALL">Mọi ngày</option>
+        <option value="TODAY">Hôm nay</option>
+        <option value="7D">7 ngày qua</option>
+        <option value="MONTH">Tháng này</option>
+        <option value="CUSTOM">Tùy chọn ngày</option>
+      </select>
+      <div style="display:inline-flex;align-items:center;gap:6px;">
+        <input type="date" class="input" id="ord-date-from" title="Từ ngày" aria-label="Từ ngày" style="width:142px;" />
+        <span class="text-xs text-muted">→</span>
+        <input type="date" class="input" id="ord-date-to" title="Đến ngày" aria-label="Đến ngày" style="width:142px;" />
+      </div>
+    </div>
+
+    <!-- Summary Bar -->
+    <div class="grid-4 mb-4">
+      <div class="kpi-card"><div class="kpi-label">Tổng số đơn</div><div class="kpi-value" id="stat-ord-count">0</div></div>
+      <div class="kpi-card"><div class="kpi-label">Tổng giá trị đơn</div><div class="kpi-value text-green" id="stat-ord-total">0đ</div></div>
+      <div class="kpi-card"><div class="kpi-label">Đã thu tiền</div><div class="kpi-value" id="stat-ord-paid">0đ</div></div>
+      <div class="kpi-card"><div class="kpi-label">Còn phải thu</div><div class="kpi-value text-red" id="stat-ord-debt">0đ</div></div>
+    </div>
+
+    <div class="card">
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Mã đơn & Ngày</th>
+              <th>Khách hàng</th>
+              <th>Trạng thái</th>
+              <th class="text-right">Tổng đơn</th>
+              <th class="text-right">Đã thu / Còn nợ</th>
+              <th class="text-right">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody id="ord-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <!-- Order Detail Drawer -->
+  <div class="drawer-backdrop" id="order-drawer">
+    <div class="drawer">
+      <div class="modal-header">
+        <h3 class="modal-title" id="drawer-order-title">Chi tiết đơn hàng</h3>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('order-drawer').classList.remove('open')">✕</button>
+      </div>
+      <div class="modal-body" id="drawer-order-body"></div>
+      <div class="modal-footer" id="drawer-order-footer"></div>
+    </div>
+  </div>
+
+  <!-- Sales Return Modal -->
+  <div class="modal-backdrop" id="modal-sales-return">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <h3 class="modal-title">Khách trả hàng</h3>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="window.KiotMock.utils.closeModal('modal-sales-return')">✕</button>
+      </div>
+      <div class="modal-body" id="sr-modal-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="window.KiotMock.utils.closeModal('modal-sales-return')">Hủy</button>
+        <button type="button" class="btn btn-primary" id="sr-confirm-btn">Hoàn thành Trả hàng & Nhập lại kho</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="../_shared/icons.js"></script>
+  <script src="../_shared/mock-data.js"></script>
+  <script src="../_shared/layout.js"></script>
+  <script src="../_shared/invoice-modal.js"></script>
+  <script>
+    (function () {
+      window.KiotLayout.renderAppShell({
+        basePath: "..",
+        activeMenu: "sales",
+        activeSub: "orders"
+      });
+
+      var M = window.KiotMock;
+      var fmt = M.utils.formatVND;
+      var highlightOrderKey = M.utils.getQueryParam("highlight") || null;
+      document.getElementById("ord-search-icon").innerHTML = window.KiotIcons.icon("search", 16);
+
+      if (highlightOrderKey) {
+        M.utils.showActionBanner("ord-action-banner", {
+          title: "Đang hiển thị đơn hàng " + highlightOrderKey + " vừa lưu từ POS!",
+          detail: "Dòng đơn hàng vừa tạo/cập nhật được tô sáng xanh trong bảng bên dưới.",
+          links: [{ label: "+ Tiếp tục bán hàng POS", href: "pos.html" }]
+        });
+      }
+
+      function statusBadge(st) {
+        if (st === "COMPLETED") return '<span class="badge badge-green">Hoàn thành</span>';
+        if (st === "CONFIRMED") return '<span class="badge badge-amber">Đang giữ hàng</span>';
+        if (st === "DRAFT") return '<span class="badge badge-gray">Lưu nháp</span>';
+        return '<span class="badge badge-red">Đã hủy</span>';
+      }
+
+      function parseOrderDateKey(o) {
+        var s = String((o && o.orderDate) || "").trim();
+        var iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (iso) return iso[1] + "-" + iso[2] + "-" + iso[3];
+        var dmy = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+        if (dmy) return dmy[3] + "-" + dmy[2] + "-" + dmy[1];
+        var dmyShort = s.match(/^(\d{2})\/(\d{2})/);
+        if (dmyShort) return "2026-" + dmyShort[2] + "-" + dmyShort[1];
+        var codeM = String((o && o.code) || "").match(/DH-(\d{4})(\d{2})(\d{2})/);
+        if (codeM) return codeM[1] + "-" + codeM[2] + "-" + codeM[3];
+        return "2026-12-07";
+      }
+
+      function applyDatePreset(preset) {
+        var fromEl = document.getElementById("ord-date-from");
+        var toEl = document.getElementById("ord-date-to");
+        if (preset === "ALL") {
+          fromEl.value = "";
+          toEl.value = "";
+        } else if (preset === "TODAY") {
+          fromEl.value = "2026-12-07";
+          toEl.value = "2026-12-07";
+        } else if (preset === "7D") {
+          fromEl.value = "2026-12-01";
+          toEl.value = "2026-12-07";
+        } else if (preset === "MONTH") {
+          fromEl.value = "2026-12-01";
+          toEl.value = "2026-12-31";
+        }
+      }
+
+      function renderOrders() {
+        var q = M.utils.unaccentVN(document.getElementById("ord-search").value);
+        var st = document.getElementById("ord-status").value;
+        var pay = document.getElementById("ord-pay").value;
+        var dateFrom = document.getElementById("ord-date-from").value;
+        var dateTo = document.getElementById("ord-date-to").value;
+
+        var rows = M.salesOrders.filter(function (o) {
+          if (q && M.utils.unaccentVN(o.code + " " + o.customerName).indexOf(q) === -1) return false;
+          if (st !== "ALL" && o.status !== st) return false;
+          if (pay === "PAID" && o.remainingDebt > 0) return false;
+          if (pay === "DEBT" && o.remainingDebt <= 0) return false;
+          if (pay === "OVERDUE" && !o.isOverdue) return false;
+          if (dateFrom || dateTo) {
+            var dKey = parseOrderDateKey(o);
+            if (dateFrom && dKey < dateFrom) return false;
+            if (dateTo && dKey > dateTo) return false;
+          }
+          return true;
+        });
+
+        var activeRows = rows.filter(function (o) { return o.status !== "CANCELLED"; });
+        var tot = activeRows.reduce(function (s, o) { return s + o.orderTotal; }, 0);
+        var paid = activeRows.reduce(function (s, o) { return s + o.paidAmount; }, 0);
+        var debt = activeRows.reduce(function (s, o) { return s + o.remainingDebt; }, 0);
+        document.getElementById("stat-ord-count").textContent = String(rows.length);
+        document.getElementById("stat-ord-total").textContent = fmt(tot);
+        document.getElementById("stat-ord-paid").textContent = fmt(paid);
+        document.getElementById("stat-ord-debt").textContent = fmt(debt);
+
+        document.getElementById("ord-tbody").innerHTML = rows.map(function (o) {
+          var isHi = highlightOrderKey && (o.code === highlightOrderKey || o.id === highlightOrderKey);
+          return (
+            '<tr' + (isHi ? ' class="row-flash row-highlight-saved"' : "") + ">" +
+            '<td><div class="font-bold">' + o.code + '</div><div class="text-xs text-muted">' + o.orderDate + "</div></td>" +
+            '<td><div class="font-semibold">' + o.customerName + "</div>" + (o.isCreditOverride ? '<span class="badge badge-red">Đã duyệt ngoại lệ nợ</span>' : "") + (o.hasReturn ? ' <span class="badge badge-amber">Có trả hàng</span>' : "") + "</td>" +
+            "<td>" + statusBadge(o.status) + (o.isOverdue ? ' <span class="badge badge-red">Quá hạn ' + o.overdueDays + "d</span>" : "") + "</td>" +
+            '<td class="text-right font-bold">' + fmt(o.orderTotal) + "</td>" +
+            '<td class="text-right"><div>Thu: <strong class="text-green">' + fmt(o.paidAmount) + '</strong></div><div class="text-xs ' + (o.remainingDebt > 0 ? "text-red font-semibold" : "text-muted") + '">Nợ: ' + fmt(o.remainingDebt) + "</div></td>" +
+            '<td class="text-right">' +
+            '  <div style="display:inline-flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">' +
+            '    <button type="button" class="btn btn-outline btn-sm" data-open-order="' + o.id + '">Chi tiết</button>' +
+            (o.status === "COMPLETED" ? '<button type="button" class="btn btn-soft btn-sm" data-print-order="' + o.id + '">PDF / In</button>' : "") +
+            (o.status === "COMPLETED" ? '<button type="button" class="btn btn-danger-outline btn-sm" data-return-order="' + o.id + '">Trả hàng</button>' : "") +
+            "  </div>" +
+            "</td>" +
+            "</tr>"
+          );
+        }).join("") || '<tr><td colspan="6" class="text-center text-muted" style="padding:22px;">Không có đơn hàng nào khớp điều kiện lọc.</td></tr>';
+
+        document.querySelectorAll("[data-open-order]").forEach(function (btn) {
+          btn.addEventListener("click", function () { openOrderDrawer(btn.getAttribute("data-open-order")); });
+        });
+        document.querySelectorAll("[data-print-order]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var o = M.salesOrders.find(function (x) { return x.id === btn.getAttribute("data-print-order"); });
+            window.KiotInvoice.openInvoice(o);
+          });
+        });
+        document.querySelectorAll("[data-return-order]").forEach(function (btn) {
+          btn.addEventListener("click", function () { openSalesReturn(btn.getAttribute("data-return-order")); });
+        });
+      }
+
+      function openOrderDrawer(id) {
+        var o = M.salesOrders.find(function (x) { return x.id === id; });
+        if (!o) return;
+        document.getElementById("drawer-order-title").innerHTML = "Đơn hàng " + o.code + " " + statusBadge(o.status);
+        var grossProfit = o.orderTotal - (o.cogsTotal || 0);
+        var itemsHtml = o.items.map(function (it) {
+          return (
+            "<tr>" +
+            '<td><div class="font-semibold">' + it.name + '</div><div class="text-xs text-muted">' + it.ruleLabel + "</div></td>" +
+            "<td>" + it.qty + " " + it.uomName + "</td>" +
+            '<td class="text-right">' + fmt(it.unitPrice) + "</td>" +
+            '<td class="text-right font-bold">' + fmt(it.total) + "</td>" +
+            "</tr>"
+          );
+        }).join("") || '<tr><td colspan="6" class="text-center text-muted" style="padding:22px;">Không có đơn hàng nào khớp điều kiện lọc.</td></tr>';
+
+        var payHtml = (o.payments && o.payments.length)
+          ? o.payments.map(function (p) { return '<div class="flex justify-between text-sm py-1"><span>' + p.date + " • " + p.accountName + " (" + p.phase + ")</span><strong>" + fmt(p.amount) + "</strong></div>"; }).join("")
+          : '<div class="text-sm text-muted">Chưa có giao dịch thu tiền nào.</div>';
+
+        document.getElementById("drawer-order-body").innerHTML =
+          '<div class="alert alert-green mb-3" style="justify-content:space-between;">' +
+          '  <div><strong>' + o.customerName + '</strong><div class="text-xs text-muted">Đơn bán hàng • ' + o.orderDate + "</div></div>" +
+          '  <div class="text-right"><div class="text-xs text-muted">Lãi gộp đơn</div><strong class="text-green">' + fmt(grossProfit) + "</strong></div>" +
+          "</div>" +
+          (o.isCreditOverride ? '<div class="alert alert-red mb-3"><strong>Vết duyệt ngoại lệ nợ:</strong> ' + o.creditOverrideNote + "</div>" : "") +
+          '<h4 style="margin:0 0 8px;">Danh sách hàng hóa</h4>' +
+          '<table class="data-table mb-4"><thead><tr><th>Sản phẩm</th><th>SL</th><th class="text-right">Đơn giá</th><th class="text-right">Thành tiền</th></tr></thead><tbody>' + itemsHtml + "</tbody></table>" +
+          '<h4 style="margin:0 0 8px;">Lịch sử Thu tiền / Đặt cọc theo ví</h4>' +
+          '<div class="card card-body" style="padding:12px;">' + payHtml + "</div>";
+
+        var footerHtml = "";
+        if (o.status === "DRAFT") {
+          footerHtml =
+            '<button type="button" class="btn btn-danger-outline" id="drw-del-draft">Xóa nháp</button>' +
+            '<a class="btn btn-outline" href="pos.html?draftId=' + encodeURIComponent(o.id) + '">Sửa tại POS</a>' +
+            '<button type="button" class="btn btn-soft" id="drw-confirm">Xác nhận giữ hàng</button>' +
+            '<button type="button" class="btn btn-primary" id="drw-complete">Hoàn thành đơn</button>';
+        } else if (o.status === "CONFIRMED") {
+          footerHtml =
+            '<button type="button" class="btn btn-danger-outline" id="drw-cancel">Hủy giữ hàng & Hoàn cọc</button>' +
+            '<button type="button" class="btn btn-soft" id="drw-deposit">+ Thu thêm cọc</button>' +
+            '<button type="button" class="btn btn-primary" id="drw-complete">Xuất kho Hoàn thành</button>';
+        } else if (o.status === "COMPLETED") {
+          footerHtml =
+            '<button type="button" class="btn btn-outline" id="drw-print">Tải PDF / In lại</button>' +
+            '<button type="button" class="btn btn-danger-outline" id="drw-return">Khách trả hàng</button>';
+        }
+        document.getElementById("drawer-order-footer").innerHTML = footerHtml;
+        document.getElementById("order-drawer").classList.add("open");
+
+        if (document.getElementById("drw-del-draft")) {
+          document.getElementById("drw-del-draft").onclick = function () {
+            M.utils.confirmDialog({
+              title: "Xóa đơn nháp " + o.code + "?",
+              message: "Đơn nháp chưa trừ tồn kho và sẽ bị xóa khỏi danh sách.",
+              confirmText: "Xóa nháp",
+              confirmTone: "danger",
+              onConfirm: function () {
+                var idx = M.salesOrders.findIndex(function (x) { return x.id === o.id; });
+                if (idx !== -1) M.salesOrders.splice(idx, 1);
+                M.persist();
+                document.getElementById("order-drawer").classList.remove("open");
+                renderOrders();
+                M.utils.showToast("Đã xóa đơn nháp " + o.code + ".", "warning");
+              }
+            });
+          };
+        }
+        if (document.getElementById("drw-confirm")) {
+          document.getElementById("drw-confirm").onclick = function () {
+            for (var i = 0; i < (o.items || []).length; i++) {
+              var it = o.items[i];
+              var prod = M.products.find(function (p) { return p.id === it.productId; });
+              var qtyBase = it.qty * (it.factor || 1);
+              if (prod && qtyBase > (prod.onHand - prod.reserved)) {
+                M.utils.showToast("Không đủ tồn khả dụng cho \"" + prod.name + "\" để giữ hàng!", "error");
+                return;
+              }
+            }
+            o.status = "CONFIRMED";
+            (o.items || []).forEach(function (it) {
+              var prod = M.products.find(function (p) { return p.id === it.productId; });
+              if (prod) prod.reserved = (prod.reserved || 0) + (it.qty * (it.factor || 1));
+            });
+            highlightOrderKey = o.id;
+            M.persist();
+            renderOrders();
+            openOrderDrawer(o.id);
+            M.utils.showToast("Đã chuyển sang Giữ hàng & khóa tồn kho.", "success");
+          };
+        }
+        if (document.getElementById("drw-complete")) {
+          document.getElementById("drw-complete").onclick = function () {
+            var wasConfirmed = o.status === "CONFIRMED";
+            for (var i = 0; i < (o.items || []).length; i++) {
+              var it = o.items[i];
+              var prod = M.products.find(function (p) { return p.id === it.productId; });
+              var qtyBase = it.qty * (it.factor || 1);
+              if (prod && (wasConfirmed ? prod.onHand < qtyBase : (prod.onHand - prod.reserved) < qtyBase)) {
+                M.utils.showToast("Không đủ tồn kho cho \"" + prod.name + "\" để hoàn thành!", "error");
+                return;
+              }
+            }
+            o.status = "COMPLETED";
+            (o.items || []).forEach(function (it) {
+              var prod = M.products.find(function (p) { return p.id === it.productId; });
+              if (prod) {
+                var qtyBase = it.qty * (it.factor || 1);
+                if (wasConfirmed) prod.reserved = Math.max(0, (prod.reserved || 0) - qtyBase);
+                prod.onHand = Math.max(0, (prod.onHand || 0) - qtyBase);
+                prod.hasTx = true;
+              }
+            });
+            var cust = M.customers.find(function (c) { return c.id === o.customerId; });
+            if (cust && o.creditUsed > 0) {
+              cust.creditBalance = Math.max(0, (cust.creditBalance || 0) - o.creditUsed);
+            }
+            if (cust && o.remainingDebt > 0) {
+              cust.currentDebt = (cust.currentDebt || 0) + o.remainingDebt;
+            }
+            highlightOrderKey = o.id;
+            M.persist();
+            renderOrders();
+            openOrderDrawer(o.id);
+            M.utils.showActionBanner("ord-action-banner", {
+              title: "Đã xuất kho hoàn thành đơn " + o.code + "!",
+              detail: "Tồn kho thực tế & công nợ khách hàng đã cập nhật tự động.",
+              links: [
+                { label: "Xem Tồn kho", href: "../03_Kho_hang_hoa/products.html" },
+                { label: "Xem Công nợ khách", href: "../04_Nhap_hang_Doi_tac/customers.html" }
+              ]
+            });
+            M.utils.showToast("Đã xuất kho hoàn thành đơn " + o.code + "!", "success");
+          };
+        }
+        if (document.getElementById("drw-deposit")) {
+          document.getElementById("drw-deposit").onclick = function () {
+            if (o.remainingDebt <= 0) {
+              M.utils.showToast("Đơn hàng này đã thu đủ 100% tiền!", "warning");
+              return;
+            }
+            var addAmt = Math.min(1000000, o.remainingDebt);
+            var defW = M.catalogs.getActive("fundAccounts")[0];
+            o.paidAmount += addAmt;
+            o.remainingDebt = Math.max(0, o.orderTotal - (o.creditUsed || 0) - o.paidAmount);
+            o.paymentStatus = o.remainingDebt <= 0 ? "PAID" : "PARTIAL";
+            o.payments.push({ phase: "DEPOSIT", accountId: defW ? defW.id : "ACC_CASH", accountName: defW ? defW.name : "Tiền mặt", amount: addAmt, date: "07/12 Vừa xong" });
+            if (defW) {
+              defW.currentBalance += addAmt;
+              defW.totalIn = (defW.totalIn || 0) + addAmt;
+              M.cashTransactions.unshift({
+                id: "TX-" + Date.now(), code: "PT-" + o.code.slice(-6), time: "07/12 Vừa xong",
+                accountId: defW.id, accountName: defW.name, type: "INCOME", amount: addAmt,
+                balanceAfter: defW.currentBalance, includeInPnl: false, segment: o.groupId === "RETAIL" ? "RETAIL" : "WHOLESALE",
+                source: "Tự động", refCode: o.code, note: "Thu thêm cọc đơn giữ hàng " + o.customerName
+              });
+            }
+            highlightOrderKey = o.id;
+            M.persist();
+            renderOrders();
+            openOrderDrawer(o.id);
+            M.utils.showToast("Đã thu thêm " + fmt(addAmt) + " tiền cọc vào " + (defW ? defW.name : "ví") + "!", "success");
+          };
+        }
+        if (document.getElementById("drw-cancel")) {
+          document.getElementById("drw-cancel").onclick = function () {
+            M.utils.confirmDialog({
+              title: "Hủy đơn giữ hàng " + o.code + "?",
+              message: "Thao tác này sẽ <strong>nhả toàn bộ hàng đang giữ</strong> về kho bán được" + (o.paidAmount > 0 ? " và hoàn cọc " + fmt(o.paidAmount) : "") + ".",
+              confirmText: "Xác nhận hủy đơn",
+              confirmTone: "danger",
+              onConfirm: function () {
+                o.status = "CANCELLED";
+                (o.items || []).forEach(function (it) {
+                  var prod = M.products.find(function (p) { return p.id === it.productId; });
+                  if (prod) prod.reserved = Math.max(0, (prod.reserved || 0) - (it.qty * (it.factor || 1)));
+                });
+                if (o.paidAmount > 0) {
+                  var defW = M.catalogs.getActive("fundAccounts")[0];
+                  var refundList = (o.payments && o.payments.length)
+                    ? o.payments
+                    : [{ accountId: defW ? defW.id : "ACC_CASH", accountName: defW ? defW.name : "Tiền mặt", amount: o.paidAmount }];
+                  refundList.forEach(function (pay, idx) {
+                    var amt = Number(pay.amount) || 0;
+                    if (amt <= 0) return;
+                    var acc = M.fundAccounts.find(function (a) { return (pay.accountId && a.id === pay.accountId) || (pay.accountName && a.name === pay.accountName); }) || defW;
+                    if (acc) {
+                      acc.currentBalance -= amt;
+                      acc.totalOut = (acc.totalOut || 0) + amt;
+                      M.cashTransactions.unshift({
+                        id: "TX-" + Date.now() + "-" + idx, code: "PC-HOAN-" + o.code.slice(-4), time: "07/12 Vừa xong",
+                        accountId: acc.id, accountName: acc.name, type: "EXPENSE", amount: amt,
+                        balanceAfter: acc.currentBalance, includeInPnl: false, segment: o.groupId === "RETAIL" ? "RETAIL" : "WHOLESALE",
+                        source: "Tự động", refCode: o.code, note: "Hoàn tiền cọc do hủy đơn giữ hàng " + o.customerName
+                      });
+                    }
+                  });
+                }
+                o.paidAmount = 0;
+                o.remainingDebt = 0;
+                o.paymentStatus = "UNPAID";
+                highlightOrderKey = o.id;
+                M.persist();
+                renderOrders();
+                document.getElementById("order-drawer").classList.remove("open");
+                M.utils.showActionBanner("ord-action-banner", {
+                  tone: "amber",
+                  title: "Đã hủy đơn giữ hàng " + o.code + "!",
+                  detail: "Hàng giữ chỗ đã được mở khóa lại vào tồn khả dụng.",
+                  links: [{ label: "Kiểm tra Kho hàng", href: "../03_Kho_hang_hoa/products.html" }]
+                });
+                M.utils.showToast("Đã hủy đơn giữ hàng & nhả tồn kho.", "warning");
+              }
+            });
+          };
+        }
+        if (document.getElementById("drw-print")) {
+          document.getElementById("drw-print").onclick = function () { window.KiotInvoice.openInvoice(o); };
+        }
+        if (document.getElementById("drw-return")) {
+          document.getElementById("drw-return").onclick = function () {
+            document.getElementById("order-drawer").classList.remove("open");
+            openSalesReturn(o.id);
+          };
+        }
+      }
+
+      function getReturnUnitPrice(it) {
+        if (it.discount > 0 && it.qty > 0) {
+          return Math.round((it.total || it.qty * it.unitPrice) / it.qty);
+        }
+        return it.unitPrice || 0;
+      }
+
+      var activeReturnOrder = null;
+      function openSalesReturn(orderId) {
+        var o = M.salesOrders.find(function (x) { return x.id === orderId; });
+        if (!o) return;
+        activeReturnOrder = o;
+        var rowsHtml = o.items.map(function (it, idx) {
+          var remQty = Math.max(0, (it.qty || 0) - (it.returnedQty || 0));
+          var effPrice = getReturnUnitPrice(it);
+          return (
+            "<tr>" +
+            "<td>" + it.name + " (" + it.uomName + ")" + (it.returnedQty ? '<div class="text-xs text-muted">Đã trả trước đó: ' + it.returnedQty + "</div>" : "") + "</td>" +
+            '<td class="text-right">' + remQty + " / " + it.qty + "</td>" +
+            '<td class="text-right">' + fmt(effPrice) + "</td>" +
+            '<td class="text-right"><input type="number" min="0" max="' + remQty + '" value="' + (remQty > 0 ? 1 : 0) + '" class="input sr-qty-inp" data-idx="' + idx + '" style="width:82px;text-align:right;min-height:34px;"' + (remQty === 0 ? " disabled" : "") + " /></td>" +
+            "</tr>"
+          );
+        }).join("") || '<tr><td colspan="6" class="text-center text-muted" style="padding:22px;">Không có đơn hàng nào khớp điều kiện lọc.</td></tr>';
+
+        var walletOpts = M.catalogs.getActive("fundAccounts").map(function (a) { return '<option value="' + a.id + '">' + a.name + "</option>"; }).join("");
+        document.getElementById("sr-modal-body").innerHTML =
+          '<div class="alert alert-blue mb-3">Đơn gốc: <strong>' + o.code + "</strong> • Khách: <strong>" + o.customerName + "</strong> • Đang nợ đơn này: <strong>" + fmt(o.remainingDebt) + "</strong></div>" +
+          '<table class="data-table mb-4"><thead><tr><th>Sản phẩm</th><th class="text-right">Còn trả được</th><th class="text-right">Đơn giá hoàn</th><th class="text-right">SL trả</th></tr></thead><tbody>' + rowsHtml + "</tbody></table>" +
+          '<div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:14px;">' +
+          '  <div class="flex justify-between font-bold mb-2"><span>Tổng tiền trả lại:</span><span id="sr-total-refund" class="text-green">0đ</span></div>' +
+          '  <div class="text-sm font-semibold mb-2">Cách xử lý tiền trả hàng:</div>' +
+          '  <div style="display:flex;flex-direction:column;gap:8px;font-size:13.5px;">' +
+          '    <label style="display:flex;align-items:center;gap:8px;"><input type="radio" name="sr-mode" value="OFFSET_AR" checked /> <span><strong>Cấn trừ thẳng vào công nợ</strong></span></label>' +
+          '    <label style="display:flex;align-items:center;gap:8px;"><input type="radio" name="sr-mode" value="CUSTOMER_CREDIT" /> <span><strong>Giữ làm tiền cấn trừ đơn giao mới</strong></span></label>' +
+          '    <label style="display:flex;align-items:center;gap:8px;"><input type="radio" name="sr-mode" value="REFUND" /> <span><strong>Hoàn tiền mặt / chuyển khoản</strong></span></label>' +
+          '    <div id="sr-wallet-row" class="hidden" style="padding-left:24px;"><select class="select" id="sr-wallet-sel" style="max-width:280px;">' + walletOpts + "</select></div>" +
+          "  </div>" +
+          "</div>";
+
+        document.querySelectorAll('input[name="sr-mode"]').forEach(function (r) {
+          r.addEventListener("change", function () {
+            document.getElementById("sr-wallet-row").classList.toggle("hidden", r.value !== "REFUND" || !r.checked);
+          });
+        });
+
+        function recalcSr() {
+          var sum = 0;
+          document.querySelectorAll(".sr-qty-inp").forEach(function (inp) {
+            var idx = Number(inp.getAttribute("data-idx"));
+            var it = o.items[idx];
+            var remQty = Math.max(0, (it.qty || 0) - (it.returnedQty || 0));
+            var q = Math.min(remQty, Math.max(0, Number(inp.value) || 0));
+            sum += q * getReturnUnitPrice(it);
+          });
+          document.getElementById("sr-total-refund").textContent = fmt(sum);
+        }
+        document.querySelectorAll(".sr-qty-inp").forEach(function (inp) { inp.addEventListener("input", recalcSr); });
+        recalcSr();
+        M.utils.openModal("modal-sales-return");
+      }
+
+      document.getElementById("sr-confirm-btn").addEventListener("click", function () {
+        if (!activeReturnOrder) return;
+        var mode = document.querySelector('input[name="sr-mode"]:checked').value;
+        var totalReturn = 0;
+        var returnedAny = false;
+        document.querySelectorAll(".sr-qty-inp").forEach(function (inp) {
+          var idx = Number(inp.getAttribute("data-idx"));
+          var it = activeReturnOrder.items[idx];
+          var remQty = Math.max(0, (it.qty || 0) - (it.returnedQty || 0));
+          var q = Math.min(remQty, Math.max(0, Number(inp.value) || 0));
+          if (q > 0) {
+            returnedAny = true;
+            totalReturn += q * getReturnUnitPrice(it);
+            it.returnedQty = (it.returnedQty || 0) + q;
+            var prod = M.products.find(function (p) { return p.id === it.productId; });
+            if (prod) prod.onHand += q * (it.factor || 1);
+          }
+        });
+        if (!returnedAny) {
+          M.utils.showToast("Vui lòng nhập số lượng trả lớn hơn 0!", "error");
+          return;
+        }
+        var cust = M.customers.find(function (c) { return c.id === activeReturnOrder.customerId; });
+        if (mode === "OFFSET_AR") {
+          var wasOverdue = !!activeReturnOrder.isOverdue;
+          var cutOrder = Math.min(activeReturnOrder.remainingDebt || 0, totalReturn);
+          activeReturnOrder.remainingDebt = Math.max(0, (activeReturnOrder.remainingDebt || 0) - cutOrder);
+          activeReturnOrder.paymentStatus = activeReturnOrder.remainingDebt <= 0 ? "PAID" : (activeReturnOrder.paidAmount > 0 ? "PARTIAL" : "UNPAID");
+          if (activeReturnOrder.remainingDebt <= 0) activeReturnOrder.isOverdue = false;
+          if (cust) {
+            cust.currentDebt = Math.max(0, (cust.currentDebt || 0) - totalReturn);
+            if (wasOverdue) {
+              cust.overdueDebt = Math.min(cust.currentDebt, Math.max(0, (cust.overdueDebt || 0) - cutOrder));
+            } else {
+              cust.overdueDebt = Math.min(cust.currentDebt, cust.overdueDebt || 0);
+            }
+          }
+        } else if (mode === "CUSTOMER_CREDIT") {
+          if (cust) cust.creditBalance = (cust.creditBalance || 0) + totalReturn;
+        } else if (mode === "REFUND") {
+          var walId = document.getElementById("sr-wallet-sel").value;
+          var acc = M.fundAccounts.find(function (a) { return a.id === walId; });
+          if (acc) {
+            acc.currentBalance -= totalReturn;
+            acc.totalOut = (acc.totalOut || 0) + totalReturn;
+            M.cashTransactions.unshift({
+              id: "TX-" + Date.now(), code: "PC-TH-" + String(Date.now()).slice(-4), time: "07/12 Vừa xong",
+              accountId: acc.id, accountName: acc.name, type: "EXPENSE", amount: totalReturn,
+              balanceAfter: acc.currentBalance, includeInPnl: false, segment: activeReturnOrder.groupId === "RETAIL" ? "RETAIL" : "WHOLESALE",
+              source: "Tự động", refCode: activeReturnOrder.code, note: "Hoàn tiền Khách trả hàng " + activeReturnOrder.customerName
+            });
+          }
+        }
+        activeReturnOrder.hasReturn = true;
+        highlightOrderKey = activeReturnOrder.id;
+        M.persist();
+        renderOrders();
+        var label = mode === "OFFSET_AR" ? "đã cấn trừ vào công nợ" : mode === "CUSTOMER_CREDIT" ? "đã giữ làm tiền cấn trừ đơn mới" : "đã chi hoàn tiền từ Sổ quỹ";
+        M.utils.closeModal("modal-sales-return");
+        M.utils.showActionBanner("ord-action-banner", {
+          title: "Hoàn tất Khách trả hàng (" + fmt(totalReturn) + ") cho đơn " + activeReturnOrder.code + "!",
+          detail: "Đã cộng lại hàng vào tồn kho và " + label + ".",
+          links: [
+            { label: "Xem Kho hàng", href: "../03_Kho_hang_hoa/products.html" },
+            { label: "Xem Sổ quỹ", href: "../05_Tai_chinh_Bao_cao/cashbook.html" }
+          ]
+        });
+        M.utils.showToast("Hoàn tất trả hàng: " + label + "!", "success");
+      });
+
+      ["ord-search", "ord-status", "ord-pay"].forEach(function (id) {
+        document.getElementById(id).addEventListener("input", renderOrders);
+        document.getElementById(id).addEventListener("change", renderOrders);
+      });
+      document.getElementById("ord-date-preset").addEventListener("change", function (e) {
+        applyDatePreset(e.target.value);
+        renderOrders();
+      });
+      ["ord-date-from", "ord-date-to"].forEach(function (id) {
+        var syncCustom = function () {
+          var f = document.getElementById("ord-date-from").value;
+          var t = document.getElementById("ord-date-to").value;
+          document.getElementById("ord-date-preset").value = (f || t) ? "CUSTOM" : "ALL";
+          renderOrders();
+        };
+        document.getElementById(id).addEventListener("input", syncCustom);
+        document.getElementById(id).addEventListener("change", syncCustom);
+      });
+      renderOrders();
+      var openParam = M.utils.getQueryParam("open");
+      if (openParam) openOrderDrawer(openParam);
+    })();
+  </script>
+</body>
+</html>

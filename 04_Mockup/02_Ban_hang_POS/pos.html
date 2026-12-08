@@ -1,0 +1,1350 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bán hàng POS — kiot</title>
+  <link rel="stylesheet" href="../_shared/styles.css" />
+  <style>
+    .pos-layout {
+      display: grid;
+      grid-template-columns: 1.48fr 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+    .pos-search-wrap {
+      position: relative;
+      flex: 1;
+    }
+    .pos-dropdown {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      right: 0;
+      background: #ffffff;
+      border: 1px solid var(--border-green);
+      border-radius: 14px;
+      box-shadow: var(--shadow-lg);
+      max-height: 360px;
+      overflow-y: auto;
+      z-index: 45;
+      display: none;
+      padding: 6px;
+    }
+    .pos-dropdown.open {
+      display: block;
+    }
+    .pos-pick-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 10px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: background 0.12s ease;
+    }
+    .pos-pick-row:hover {
+      background: var(--brand-50);
+    }
+    .pos-pick-row.out-stock {
+      opacity: 0.55;
+      background: #f8fafc;
+    }
+    .price-rule-pill {
+      display: inline-block;
+      margin-top: 3px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 7px;
+      border-radius: 6px;
+      background: var(--brand-50);
+      color: var(--brand-800);
+      border: 1px solid var(--brand-200);
+    }
+    .price-rule-pill.manual {
+      background: var(--warning-50);
+      color: var(--warning-700);
+      border-color: #fde68a;
+    }
+    .pos-mobile-tabs {
+      display: none;
+      margin-bottom: 12px;
+    }
+    .pos-sticky-mobile-footer {
+      display: none;
+    }
+    .pos-pay-btn-full-active {
+      background: var(--brand-600) !important;
+      color: #ffffff !important;
+      border-color: var(--brand-600) !important;
+      box-shadow: 0 2px 6px rgba(22, 163, 74, 0.25);
+    }
+    .pos-pay-btn-debt-active {
+      background: #d97706 !important;
+      color: #ffffff !important;
+      border-color: #d97706 !important;
+      box-shadow: 0 2px 6px rgba(217, 119, 6, 0.28);
+    }
+    @media (max-width: 1024px) {
+      .pos-layout {
+        grid-template-columns: 1fr;
+      }
+      .pos-mobile-tabs {
+        display: flex;
+      }
+      .pos-col-hidden-mobile {
+        display: none !important;
+      }
+      .pos-sticky-mobile-footer {
+        display: flex;
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 52;
+        background: #ffffff;
+        border-top: 2px solid var(--brand-600);
+        padding: 10px 14px;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        box-shadow: 0 -6px 20px rgba(15, 23, 42, 0.1);
+      }
+      .kiot-main {
+        padding-bottom: 88px;
+      }
+    }
+    @media (max-width: 768px) {
+      .pos-sticky-mobile-footer {
+        bottom: 62px;
+      }
+      .kiot-main {
+        padding-bottom: 146px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="app-header"></div>
+
+  <main class="kiot-main">
+    <div class="page-header" style="margin-bottom:12px;">
+      <div class="page-title-wrap">
+        <h1>Bán hàng tại quầy</h1>
+      </div>
+      <div class="page-actions">
+        <button type="button" class="btn btn-outline btn-sm" id="pos-reset-btn">Đơn mới</button>
+        <a class="btn btn-soft btn-sm" href="orders.html">Danh sách đơn</a>
+      </div>
+    </div>
+
+    <!-- Mobile 2 Tabs Switcher -->
+    <div id="pos-action-banner" class="hidden"></div>
+
+    <div class="tabs-pills pos-mobile-tabs w-full" id="pos-mobile-tabs">
+      <button type="button" class="tab-btn active" style="flex:1;" data-pos-tab="cart">1. Chọn hàng & Giỏ (<span id="mob-cart-count">0</span>)</button>
+      <button type="button" class="tab-btn" style="flex:1;" data-pos-tab="pay">2. Khách & Thanh toán</button>
+    </div>
+
+    <div class="pos-layout">
+      <!-- LEFT COLUMN: Product Search & Cart Lines -->
+      <section class="card" id="pos-col-cart">
+        <div class="card-header" style="gap:10px;">
+          <div class="pos-search-wrap">
+            <div class="filter-search" style="min-width:0;width:100%;">
+              <span id="pos-search-icon"></span>
+              <input class="input" id="pos-product-search" type="search" autocomplete="off" placeholder="Tìm tên hàng, mã hàng hoặc vị trí kệ..." style="height:42px;" />
+            </div>
+            <div class="pos-dropdown" id="pos-product-dropdown"></div>
+          </div>
+          <label class="switch-wrap text-xs text-muted" title="Dùng khi có máy quét mã vạch">
+            <input type="checkbox" class="switch-input" id="pos-scanner-mode" />
+            <span>Mã vạch</span>
+          </label>
+        </div>
+
+        <!-- Quick add chips for fast counter & demo testing -->
+        <div id="pos-quick-chips" style="padding:10px 18px;background:#f0fdf4;border-bottom:1px solid #dcfce7;display:flex;align-items:center;gap:8px;flex-wrap:wrap;"></div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Hàng hóa</th>
+                <th>Đơn vị</th>
+                <th class="text-center">Số lượng</th>
+                <th class="text-right">Đơn giá</th>
+                <th class="text-right">Giảm giá</th>
+                <th class="text-right">Thành tiền</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="pos-cart-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="card-body" style="background:#f8fafc;border-top:1px solid #e2e8f0;padding:10px 18px;display:flex;justify-content:flex-end;align-items:center;">
+          <div class="font-semibold text-sm text-muted" id="pos-cart-summary-items">0 dòng hàng</div>
+        </div>
+      </section>
+
+      <!-- RIGHT COLUMN: Customer, Debt Control & Multi-Wallet Payment -->
+      <section class="card pos-col-hidden-mobile" id="pos-col-pay">
+        <div class="card-header">
+          <h3 class="card-title">Khách hàng & Thanh toán</h3>
+          <button type="button" class="btn btn-soft btn-sm" id="pos-add-customer-btn">+ Thêm nhanh khách</button>
+        </div>
+
+        <div class="card-body" style="display:flex;flex-direction:column;gap:14px;">
+          <!-- Customer Search & Select -->
+          <div class="form-group">
+            <label class="form-label" for="pos-customer-search">Khách hàng</label>
+            <div class="pos-search-wrap" id="pos-cust-search-wrap" style="margin-bottom:8px;">
+              <div class="filter-search" style="min-width:0;width:100%;">
+                <span id="pos-cust-search-icon"></span>
+                <input class="input" id="pos-customer-search" type="search" autocomplete="off" placeholder="Tìm khách theo tên, SĐT, mã KH..." style="height:38px;" />
+              </div>
+              <div class="pos-dropdown" id="pos-customer-dropdown"></div>
+            </div>
+            <select class="select" id="pos-customer-select"></select>
+          </div>
+
+          <!-- Wholesale Info & Credit Warning Box -->
+          <div id="pos-customer-info-box" class="hidden"></div>
+
+          <!-- Return Credit Balance Usage -->
+          <div id="pos-credit-balance-box" class="alert alert-green hidden" style="justify-content:space-between;align-items:center;"></div>
+
+          <!-- Order Totals -->
+          <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;">
+            <div class="flex justify-between text-sm">
+              <span>Tổng tiền hàng:</span>
+              <strong id="pos-subtotal">0đ</strong>
+            </div>
+            <div class="flex items-center justify-between gap-2 text-sm">
+              <span>Chiết khấu toàn đơn:</span>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <input type="number" min="0" class="input" id="pos-order-discount-val" value="0" style="width:110px;min-height:32px;text-align:right;" />
+                <select class="select" id="pos-order-discount-type" style="width:74px;min-height:32px;padding:4px 8px;">
+                  <option value="VND">VNĐ</option>
+                  <option value="PCT">%</option>
+                </select>
+              </div>
+            </div>
+            <div id="pos-credit-used-row" class="flex justify-between text-sm text-green hidden">
+              <span>Cấn trừ tiền trả hàng:</span>
+              <strong id="pos-credit-used-val">-0đ</strong>
+            </div>
+            <div style="border-top:1px dashed #86efac;padding-top:8px;display:flex;justify-content:space-between;align-items:baseline;">
+              <span class="font-bold">Khách cần trả:</span>
+              <span id="pos-grand-total" style="font-size:22px;font-weight:800;color:#15803d;">0đ</span>
+            </div>
+          </div>
+
+          <!-- Multi-Wallet Payment Block -->
+          <div style="border:1px solid var(--border);border-radius:12px;padding:12px 14px;">
+            <div class="flex items-center justify-between mb-2">
+              <span class="font-bold text-sm">Thanh toán</span>
+              <div class="flex gap-1">
+                <button type="button" class="btn btn-outline btn-sm" id="pos-pay-full-btn">Trả đủ</button>
+                <button type="button" class="btn btn-outline btn-sm" id="pos-pay-zero-btn">Ghi nợ</button>
+              </div>
+            </div>
+
+            <div id="pos-debt-mode-note" class="alert alert-amber hidden mb-2" style="padding:8px 10px;font-size:12px;">
+              <span id="pos-debt-mode-text">Chế độ <strong>Ghi nợ</strong>: nhập số tiền khách đã nộp vào ô bên dưới (để <strong>0</strong> nếu nợ hết), phần còn thiếu sẽ tự trừ đi.</span>
+            </div>
+
+            <div class="text-xs font-semibold text-muted" style="display:flex;justify-content:space-between;margin-bottom:4px;">
+              <span>Ví nhận tiền</span>
+              <span id="pos-pay-col-label">Số tiền thanh toán</span>
+            </div>
+
+            <div id="pos-wallets-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+
+            <button type="button" class="btn btn-outline btn-sm mt-2 w-full" id="pos-add-wallet-btn">+ Thêm ví thanh toán</button>
+
+            <div id="pos-cash-tendered-row" class="mt-3" style="padding-top:10px;border-top:1px dashed var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <span class="text-xs font-semibold text-muted">Tiền mặt khách đưa:</span>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <input type="number" min="0" class="input" id="pos-cash-tendered" value="0" style="width:120px;min-height:32px;text-align:right;" />
+                <span class="text-xs">Thối lại: <strong id="pos-change-amount" class="text-green">0đ</strong></span>
+              </div>
+            </div>
+
+            <div class="mt-2" style="background:#f8fafc;border:1px solid var(--border);border-radius:10px;padding:9px 11px;display:flex;flex-direction:column;gap:5px;">
+              <div class="flex items-center justify-between text-xs text-muted">
+                <span>Số tiền khách đã nộp:</span>
+                <strong id="pos-paid-total" class="text-green">0đ</strong>
+              </div>
+              <div class="flex items-center justify-between text-sm">
+                <span>Còn thiếu (Ghi nợ):</span>
+                <strong id="pos-debt-remain" class="text-red">0đ</strong>
+              </div>
+            </div>
+
+            <div id="pos-due-date-row" class="mt-2 hidden">
+              <label class="form-label">Ngày hẹn trả nợ</label>
+              <input type="date" class="input" id="pos-due-date" value="2026-12-22" />
+            </div>
+          </div>
+
+          <!-- 3 Action Buttons -->
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <button type="button" class="btn btn-outline" id="pos-btn-draft">Lưu nháp</button>
+            <button type="button" class="btn btn-soft" id="pos-btn-confirm">Xác nhận giữ hàng (Cọc)</button>
+          </div>
+          <button type="button" class="btn btn-primary btn-lg w-full" id="pos-btn-complete">
+            Hoàn thành & Xuất Hóa đơn
+          </button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Mobile Sticky Footer -->
+  <div class="pos-sticky-mobile-footer">
+    <div>
+      <div class="text-xs text-muted">Khách cần trả</div>
+      <div class="font-bold text-green" style="font-size:18px;" id="mob-sticky-total">0đ</div>
+    </div>
+    <button type="button" class="btn btn-primary" id="mob-sticky-next">Thanh toán →</button>
+  </div>
+
+  <!-- Quick Add Customer Modal -->
+  <div class="modal-backdrop" id="modal-quick-cust">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title">Thêm nhanh Khách hàng</h3>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="window.KiotMock.utils.closeModal('modal-quick-cust')">✕</button>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="form-group">
+          <label class="form-label">Tên khách hàng / Gara <span class="required">*</span></label>
+          <input class="input" id="qc-name" placeholder="VD: Gara Thành Công" />
+        </div>
+        <div class="grid-2" style="gap:10px;">
+          <div class="form-group">
+            <label class="form-label">Số điện thoại <span class="required">*</span></label>
+            <input class="input" id="qc-phone" placeholder="09xx xxx xxx" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Nhóm khách</label>
+            <select class="select" id="qc-group"></select>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="window.KiotMock.utils.closeModal('modal-quick-cust')">Hủy</button>
+        <button type="button" class="btn btn-primary" id="qc-save-btn">Lưu & Chọn ngay</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Credit Limit / Overdue Override Modal (BR-08) -->
+  <div class="modal-backdrop" id="modal-credit-override">
+    <div class="modal">
+      <div class="modal-header" style="background:#fef2f2;border-bottom-color:#fecaca;">
+        <h3 class="modal-title text-red">Cảnh báo Công nợ — Chặn mặc định</h3>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="window.KiotMock.utils.closeModal('modal-credit-override')">✕</button>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="alert alert-red" id="override-reason-text"></div>
+        <div style="border:1px solid #fecaca;border-radius:10px;padding:12px;background:#fff;">
+          <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-weight:600;">
+            <input type="checkbox" id="override-confirm-chk" style="margin-top:3px;accent-color:#dc2626;" />
+            <span>Chủ shop đồng ý cho lấy tiếp (ghi nhận vết ngoại lệ lên đơn)</span>
+          </label>
+          <input class="input mt-2" id="override-note" placeholder="Lý do ngoại lệ (VD: Khách hẹn chuyển khoản cuối tuần)..." />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" onclick="window.KiotMock.utils.closeModal('modal-credit-override')">Quay lại thu thêm tiền</button>
+        <button type="button" class="btn btn-danger" id="override-proceed-btn" disabled>Duyệt ngoại lệ & Xuất đơn</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="../_shared/icons.js"></script>
+  <script src="../_shared/mock-data.js"></script>
+  <script src="../_shared/layout.js"></script>
+  <script src="../_shared/invoice-modal.js"></script>
+  <script>
+    (function () {
+      window.KiotLayout.renderAppShell({
+        basePath: "..",
+        activeMenu: "sales",
+        activeSub: "pos"
+      });
+
+      var M = window.KiotMock;
+      var I = window.KiotIcons.icon;
+      var fmt = M.utils.formatVND;
+      document.getElementById("pos-search-icon").innerHTML = I("search", 16);
+      document.getElementById("pos-cust-search-icon").innerHTML = I("search", 16);
+
+      var state = {
+        customerId: "CUST-01",
+        useCreditBalance: false,
+        orderDiscountVal: 0,
+        orderDiscountType: "VND",
+        cart: [
+          { productId: "SP-0001", uomId: "UOM-1-1", qty: 5, isManual: false, manualPrice: 0, lineDisc: 0 },
+          { productId: "SP-0002", uomId: "UOM-2-1", qty: 10, isManual: false, manualPrice: 0, lineDisc: 0 }
+        ],
+        payments: [{ accountId: "ACC_CASH", amount: 500000 }],
+        payMode: "DEBT",
+        pendingAction: null,
+        flashProductId: null,
+        pulsePrices: false
+      };
+
+      function getCustomer() {
+        return M.customers.find(function (c) { return c.id === state.customerId; }) || M.customers[0];
+      }
+
+      function populateCustomers() {
+        var sel = document.getElementById("pos-customer-select");
+        sel.innerHTML = M.customers.filter(function (c) { return c.isActive !== false; }).map(function (c) {
+          var g = M.customerGroups.find(function (gr) { return gr.id === c.groupId; });
+          var label = c.name + " — " + (g ? g.name : c.groupId) + (c.currentDebt > 0 ? " (Nợ " + fmt(c.currentDebt) + ")" : "");
+          return '<option value="' + c.id + '"' + (c.id === state.customerId ? " selected" : "") + ">" + label + "</option>";
+        }).join("");
+
+        var qcGroupSel = document.getElementById("qc-group");
+        qcGroupSel.innerHTML = M.catalogs.getActive("customerGroups").map(function (g) {
+          return '<option value="' + g.id + '"' + (g.id === "MECHANIC_GARAGE" ? " selected" : "") + ">" + g.name + "</option>";
+        }).join("");
+      }
+
+      function computeCartLine(item) {
+        var prod = M.products.find(function (p) { return p.id === item.productId; });
+        var uom = prod.uoms.find(function (u) { return u.id === item.uomId; }) || prod.uoms[0];
+        var resolved = M.utils.resolveUnitPrice(state.customerId, item.productId, uom.id, item.qty);
+        var unitPrice = item.isManual ? item.manualPrice : resolved.unitPrice;
+        var ruleLabel = item.isManual ? "Giá sửa tay" : resolved.ruleLabel;
+        var lineTotal = Math.max(0, Math.round(item.qty * unitPrice) - (Number(item.lineDisc) || 0));
+        return {
+          prod: prod,
+          uom: uom,
+          resolved: resolved,
+          unitPrice: unitPrice,
+          ruleLabel: ruleLabel,
+          lineTotal: lineTotal,
+          baseQty: item.qty * uom.factor
+        };
+      }
+
+      function computeTotals() {
+        var subtotal = 0;
+        state.cart.forEach(function (it) {
+          subtotal += computeCartLine(it).lineTotal;
+        });
+        var rawDisc = Number(state.orderDiscountVal) || 0;
+        var discAmt = state.orderDiscountType === "PCT" ? Math.round(subtotal * rawDisc / 100) : rawDisc;
+        discAmt = Math.min(subtotal, Math.max(0, discAmt));
+        var afterDisc = Math.max(0, subtotal - discAmt);
+        var cust = getCustomer();
+        var creditUsed = state.useCreditBalance && cust.creditBalance > 0 ? Math.min(afterDisc, cust.creditBalance) : 0;
+        var payable = afterDisc - creditUsed;
+        var paid = state.payments.reduce(function (s, p) { return s + (Number(p.amount) || 0); }, 0);
+        var remain = Math.max(0, payable - paid);
+        return { subtotal: subtotal, discAmt: discAmt, creditUsed: creditUsed, payable: payable, paid: paid, remain: remain };
+      }
+
+      function renderCustomerPanels() {
+        var cust = getCustomer();
+        var infoBox = document.getElementById("pos-customer-info-box");
+        var creditBox = document.getElementById("pos-credit-balance-box");
+        var g = M.customerGroups.find(function (gr) { return gr.id === cust.groupId; });
+
+        if (cust.groupId === "RETAIL") {
+          infoBox.classList.add("hidden");
+          creditBox.classList.add("hidden");
+          state.useCreditBalance = false;
+        } else {
+          var isOverLimit = cust.creditLimit > 0 && cust.currentDebt >= cust.creditLimit * 0.9;
+          var hasOverdue = cust.overdueDebt > 0;
+          infoBox.classList.remove("hidden");
+          infoBox.className = "alert " + (hasOverdue || isOverLimit ? "alert-red" : "alert-blue");
+          infoBox.innerHTML =
+            '<div style="width:100%;">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
+            '  <strong>' + cust.name + ' <span class="badge ' + (g ? g.badge : "badge-blue") + '">' + (g ? g.name : "") + "</span></strong>" +
+            '  <span class="text-xs font-semibold">Nợ: ' + fmt(cust.currentDebt) + " / Hạn mức: " + fmt(cust.creditLimit) + "</span>" +
+            "</div>" +
+            (hasOverdue ? '<div class="text-xs mt-2 font-bold">⚠ Khách đang có nợ quá hạn ' + cust.overdueDays + " ngày (" + fmt(cust.overdueDebt) + "). Chốt nợ sẽ cần Chủ shop duyệt ngoại lệ!</div>" : "") +
+            (!hasOverdue && isOverLimit ? '<div class="text-xs mt-2 font-bold">⚠ Đang sát/chạm hạn mức nợ tối đa!</div>' : "") +
+            "</div>";
+
+          if (cust.creditBalance > 0) {
+            creditBox.classList.remove("hidden");
+            creditBox.innerHTML =
+              '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;">' +
+              '  <input type="checkbox" id="pos-use-credit-chk"' + (state.useCreditBalance ? " checked" : "") + ' style="accent-color:#16a34a;" />' +
+              "  <span>Dùng tiền trả hàng cấn trừ đơn mới (Có sẵn: " + fmt(cust.creditBalance) + ")</span>" +
+              "</label>";
+            document.getElementById("pos-use-credit-chk").addEventListener("change", function (e) {
+              state.useCreditBalance = e.target.checked;
+              if (state.useCreditBalance) {
+                var tAfter = computeTotals();
+                if (tAfter.paid > tAfter.payable && state.payments.length === 1) {
+                  state.payments[0].amount = tAfter.payable;
+                }
+              }
+              renderTotalsAndPayments();
+            });
+          } else {
+            creditBox.classList.add("hidden");
+            state.useCreditBalance = false;
+          }
+        }
+      }
+
+      function renderCart() {
+        var tbody = document.getElementById("pos-cart-tbody");
+        if (!state.cart.length) {
+          tbody.innerHTML = '<tr><td colspan="7" class="text-center" style="padding:36px;color:#64748b;">Giỏ hàng trống — hãy gõ tìm tên sản phẩm, vị trí kệ hoặc bấm nút chọn nhanh ở trên.</td></tr>';
+        } else {
+          tbody.innerHTML = state.cart.map(function (item, idx) {
+            var c = computeCartLine(item);
+            var avail = c.prod.onHand - c.prod.reserved;
+            var overAvail = c.baseQty > avail;
+            var uomOptions = c.prod.uoms.filter(function (u) { return u.allowSale; }).map(function (u) {
+              return '<option value="' + u.id + '"' + (u.id === c.uom.id ? " selected" : "") + ">" + u.name + "</option>";
+            }).join("");
+
+            var shouldFlash = state.flashProductId === item.productId;
+            var pillAnim = state.pulsePrices ? " value-pop" : "";
+            return (
+              '<tr' + (shouldFlash ? ' class="row-flash"' : "") + ">" +
+              "<td>" +
+              '  <div class="flex items-center gap-2">' +
+              '    <div class="thumb-box">' + M.utils.renderProductThumb(c.prod, 44) + "</div>" +
+              "    <div>" +
+              '      <div class="font-semibold" style="max-width:210px;">' + c.prod.name + "</div>" +
+              '      <div class="text-xs text-muted">' + c.prod.sku + " • <strong>" + c.prod.location + "</strong> • Khả dụng: <strong class='" + (overAvail ? "text-red" : "text-green") + "'>" + avail + " " + c.prod.baseUom + "</strong></div>" +
+              (overAvail ? '<div class="text-xs text-red font-bold">Vượt tồn khả dụng (' + c.baseQty + " > " + avail + ")!</div>" : "") +
+              "    </div>" +
+              "  </div>" +
+              "</td>" +
+              '<td><select class="select pos-uom-sel" data-idx="' + idx + '" style="min-width:118px;min-height:34px;padding:4px 8px;">' + uomOptions + "</select></td>" +
+              '<td class="text-center"><div class="qty-stepper"><button type="button" data-qty-step="-1" data-idx="' + idx + '">-</button><input type="number" min="1" class="pos-qty-input" data-idx="' + idx + '" value="' + item.qty + '"/><button type="button" data-qty-step="1" data-idx="' + idx + '">+</button></div></td>' +
+              '<td class="text-right">' +
+              '  <div class="input-money-wrap" style="width:146px;min-height:34px;margin-left:auto;">' +
+              '    <input type="text" inputmode="numeric" class="pos-price-input" data-idx="' + idx + '" data-raw="' + c.unitPrice + '" value="' + fmt(c.unitPrice, false) + '" />' +
+              '    <span class="input-money-unit">VNĐ</span>' +
+              '  </div>' +
+              '  <div><span class="price-rule-pill' + (item.isManual ? " manual" : "") + pillAnim + '">' + c.ruleLabel + "</span>" +
+              (item.isManual ? ' <button type="button" class="text-xs text-green" data-reset-price="' + idx + '" style="border:none;background:none;cursor:pointer;text-decoration:underline;">Auto</button>' : "") +
+              "</div>" +
+              "</td>" +
+              '<td class="text-right"><input type="number" min="0" class="input pos-disc-input" data-idx="' + idx + '" value="' + (item.lineDisc || 0) + '" style="width:90px;min-height:34px;text-align:right;" /></td>' +
+              '<td class="text-right font-bold text-green">' + fmt(c.lineTotal) + "</td>" +
+              '<td class="text-right"><button type="button" class="btn btn-ghost btn-sm text-red" data-del-row="' + idx + '" title="Xóa dòng">' + I("trash", 15) + "</button></td>" +
+              "</tr>"
+            );
+          }).join("");
+        }
+
+        document.getElementById("pos-cart-summary-items").textContent = state.cart.length + " dòng hàng";
+        document.getElementById("mob-cart-count").textContent = String(state.cart.length);
+        state.flashProductId = null;
+        state.pulsePrices = false;
+
+        // Bind row events
+        tbody.querySelectorAll(".pos-uom-sel").forEach(function (sel) {
+          sel.addEventListener("change", function () {
+            var idx = Number(sel.getAttribute("data-idx"));
+            state.cart[idx].uomId = sel.value;
+            state.cart[idx].isManual = false;
+            state.pulsePrices = true;
+            renderCart();
+            renderTotalsAndPayments();
+          });
+        });
+        tbody.querySelectorAll("[data-qty-step]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var idx = Number(btn.getAttribute("data-idx"));
+            var delta = Number(btn.getAttribute("data-qty-step"));
+            state.cart[idx].qty = Math.max(1, state.cart[idx].qty + delta);
+            renderCart();
+            renderTotalsAndPayments();
+          });
+        });
+        tbody.querySelectorAll(".pos-qty-input").forEach(function (inp) {
+          inp.addEventListener("change", function () {
+            var idx = Number(inp.getAttribute("data-idx"));
+            state.cart[idx].qty = Math.max(1, Number(inp.value) || 1);
+            renderCart();
+            renderTotalsAndPayments();
+          });
+        });
+        function commitPriceInput(inp) {
+          var idx = Number(inp.getAttribute("data-idx"));
+          if (!state.cart[idx]) return;
+          var oldRaw = Number(inp.getAttribute("data-raw")) || 0;
+          var parsed = Math.max(0, Number(String(inp.value).replace(/[^\d]/g, "")) || 0);
+          if (parsed === oldRaw) {
+            inp.value = fmt(oldRaw, false);
+            return;
+          }
+          inp.setAttribute("data-raw", String(parsed));
+          state.cart[idx].isManual = true;
+          state.cart[idx].manualPrice = parsed;
+          renderCart();
+          renderTotalsAndPayments();
+        }
+        tbody.querySelectorAll(".pos-price-input").forEach(function (inp) {
+          inp.addEventListener("focus", function () {
+            var raw = Number(inp.getAttribute("data-raw")) || 0;
+            inp.value = String(raw);
+            inp.select();
+          });
+          inp.addEventListener("blur", function () {
+            commitPriceInput(inp);
+          });
+          inp.addEventListener("keydown", function (e) {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              inp.blur();
+            }
+          });
+          inp.addEventListener("change", function () {
+            commitPriceInput(inp);
+          });
+        });
+        tbody.querySelectorAll("[data-reset-price]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var idx = Number(btn.getAttribute("data-reset-price"));
+            state.cart[idx].isManual = false;
+            renderCart();
+            renderTotalsAndPayments();
+          });
+        });
+        tbody.querySelectorAll(".pos-disc-input").forEach(function (inp) {
+          inp.addEventListener("change", function () {
+            var idx = Number(inp.getAttribute("data-idx"));
+            state.cart[idx].lineDisc = Math.max(0, Number(inp.value) || 0);
+            renderCart();
+            renderTotalsAndPayments();
+          });
+        });
+        tbody.querySelectorAll("[data-del-row]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var idx = Number(btn.getAttribute("data-del-row"));
+            var removed = state.cart.splice(idx, 1)[0];
+            var p = removed ? M.products.find(function (x) { return x.id === removed.productId; }) : null;
+            renderCart();
+            renderTotalsAndPayments();
+            if (p) M.utils.showToast("Đã bỏ \"" + p.name + "\" khỏi giỏ hàng.", "warning");
+          });
+        });
+      }
+
+      function renderPaymentsList() {
+        var wrap = document.getElementById("pos-wallets-list");
+        wrap.innerHTML = state.payments.map(function (p, idx) {
+          var accOpts = M.catalogs.getActive("fundAccounts").map(function (a) {
+            return '<option value="' + a.id + '"' + (a.id === p.accountId ? " selected" : "") + ">" + a.name + "</option>";
+          }).join("");
+          return (
+            '<div style="display:flex;gap:6px;align-items:center;">' +
+            '  <select class="select pos-pay-acc" data-idx="' + idx + '" style="flex:1;min-height:36px;">' + accOpts + "</select>" +
+            '  <input type="number" min="0" class="input pos-pay-amt" data-idx="' + idx + '" value="' + p.amount + '" style="width:125px;min-height:36px;text-align:right;font-weight:700;" />' +
+            (state.payments.length > 1 ? '<button type="button" class="btn btn-ghost btn-sm text-red pos-pay-del" data-idx="' + idx + '">✕</button>' : "") +
+            "</div>"
+          );
+        }).join("");
+
+        wrap.querySelectorAll(".pos-pay-acc").forEach(function (sel) {
+          sel.addEventListener("change", function () {
+            state.payments[Number(sel.getAttribute("data-idx"))].accountId = sel.value;
+            renderTotalsAndPayments();
+          });
+        });
+        wrap.querySelectorAll(".pos-pay-amt").forEach(function (inp) {
+          inp.addEventListener("focus", function () {
+            if (typeof inp.select === "function") inp.select();
+          });
+          inp.addEventListener("input", function () {
+            state.payments[Number(inp.getAttribute("data-idx"))].amount = Math.max(0, Number(inp.value) || 0);
+            var tNow = computeTotals();
+            state.payMode = (tNow.payable > 0 && tNow.paid >= tNow.payable) ? "FULL" : "DEBT";
+            updateTotalsNumbers();
+          });
+        });
+        wrap.querySelectorAll(".pos-pay-del").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            state.payments.splice(Number(btn.getAttribute("data-idx")), 1);
+            renderTotalsAndPayments();
+            M.utils.showToast("Đã bỏ bớt 1 ví thanh toán.", "warning");
+          });
+        });
+      }
+
+      function updateTotalsNumbers() {
+        var t = computeTotals();
+        var cust = getCustomer();
+        var grandEl = document.getElementById("pos-grand-total");
+        var newGrandTxt = fmt(t.payable);
+        var changed = grandEl.textContent !== newGrandTxt;
+        document.getElementById("pos-subtotal").textContent = fmt(t.subtotal);
+        grandEl.textContent = newGrandTxt;
+        document.getElementById("mob-sticky-total").textContent = newGrandTxt;
+        if (changed) {
+          grandEl.classList.remove("value-pop");
+          void grandEl.offsetWidth;
+          grandEl.classList.add("value-pop");
+        }
+
+        var credRow = document.getElementById("pos-credit-used-row");
+        if (t.creditUsed > 0) {
+          credRow.classList.remove("hidden");
+          document.getElementById("pos-credit-used-val").textContent = "-" + fmt(t.creditUsed);
+        } else {
+          credRow.classList.add("hidden");
+        }
+
+        document.getElementById("pos-paid-total").textContent = fmt(t.paid);
+        document.getElementById("pos-debt-remain").textContent = fmt(t.remain);
+
+        var isDebtActive = state.payMode === "DEBT" || (t.payable > 0 && t.remain > 0);
+        var isFullActive = !isDebtActive && t.payable > 0 && t.remain === 0;
+        var fullBtn = document.getElementById("pos-pay-full-btn");
+        var debtBtn = document.getElementById("pos-pay-zero-btn");
+        if (fullBtn && debtBtn) {
+          fullBtn.className = "btn btn-sm " + (isFullActive ? "pos-pay-btn-full-active" : "btn-outline");
+          debtBtn.className = "btn btn-sm " + (isDebtActive ? "pos-pay-btn-debt-active" : "btn-outline");
+        }
+        var colLbl = document.getElementById("pos-pay-col-label");
+        if (colLbl) colLbl.textContent = isDebtActive ? "Số tiền khách đã nộp" : "Số tiền thanh toán";
+        var debtNote = document.getElementById("pos-debt-mode-note");
+        var debtText = document.getElementById("pos-debt-mode-text");
+        if (debtNote && debtText) {
+          if (state.payMode === "DEBT" || (cust.groupId === "RETAIL" && t.remain > 0)) {
+            debtNote.classList.remove("hidden");
+            debtText.innerHTML = cust.groupId === "RETAIL"
+              ? "⚠ <strong>Khách lẻ</strong> phải thanh toán đủ 100% khi hoàn thành đơn (chọn Khách buôn ở trên nếu muốn ghi nợ)."
+              : "Đang bật <strong>Ghi nợ</strong>: nhập số tiền khách đã nộp ở dưới (để <strong>0</strong> nếu nợ hết), phần còn thiếu sẽ tự trừ đi.";
+          } else {
+            debtNote.classList.add("hidden");
+          }
+        }
+
+        var cashRow = document.getElementById("pos-cash-tendered-row");
+        var cashAmt = state.payments.reduce(function (s, p) { return p.accountId === "ACC_CASH" ? s + (Number(p.amount) || 0) : s; }, 0);
+        if (cashAmt > 0) {
+          cashRow.classList.remove("hidden");
+          var tendered = Number(document.getElementById("pos-cash-tendered").value) || 0;
+          if (tendered < cashAmt) {
+            document.getElementById("pos-cash-tendered").value = cashAmt;
+            tendered = cashAmt;
+          }
+          document.getElementById("pos-change-amount").textContent = fmt(Math.max(0, tendered - cashAmt));
+        } else {
+          cashRow.classList.add("hidden");
+        }
+
+        var dueRow = document.getElementById("pos-due-date-row");
+        if (cust.groupId !== "RETAIL" && t.remain > 0) {
+          dueRow.classList.remove("hidden");
+        } else {
+          dueRow.classList.add("hidden");
+        }
+      }
+
+      function renderTotalsAndPayments() {
+        renderPaymentsList();
+        updateTotalsNumbers();
+      }
+
+      function addProductToCart(productId) {
+        var prod = M.products.find(function (p) { return p.id === productId; });
+        if (!prod) return;
+        var avail = prod.onHand - prod.reserved;
+        if (avail <= 0) {
+          M.utils.showToast("Sản phẩm \"" + prod.name + "\" hiện đã hết tồn khả dụng!", "warning");
+          return;
+        }
+        var existing = state.cart.find(function (c) { return c.productId === productId && c.uomId === prod.uoms[0].id; });
+        if (existing) {
+          existing.qty += 1;
+        } else {
+          state.cart.push({ productId: prod.id, uomId: prod.uoms[0].id, qty: 1, isManual: false, manualPrice: 0, lineDisc: 0 });
+        }
+        state.flashProductId = productId;
+        renderCart();
+        renderTotalsAndPayments();
+      }
+
+      // Product search dropdown
+      var searchInp = document.getElementById("pos-product-search");
+      var dropdown = document.getElementById("pos-product-dropdown");
+      function updateDropdown() {
+        var q = M.utils.unaccentVN(searchInp.value);
+        var list = M.products.filter(function (p) {
+          if (!p.isActive) return false;
+          if (!q) return true;
+          return M.utils.unaccentVN(p.name + " " + p.sku + " " + p.location).indexOf(q) !== -1;
+        });
+        if (!list.length) {
+          dropdown.innerHTML = '<div style="padding:14px;text-align:center;color:#64748b;">Không tìm thấy sản phẩm phù hợp</div>';
+        } else {
+          dropdown.innerHTML = list.map(function (p) {
+            var avail = p.onHand - p.reserved;
+            var res = M.utils.resolveUnitPrice(state.customerId, p.id, p.uoms[0].id, 1);
+            return (
+              '<div class="pos-pick-row' + (avail <= 0 ? " out-stock" : "") + '" data-pick-id="' + p.id + '">' +
+              '  <div class="flex items-center gap-2">' +
+              '    <div class="thumb-box">' + M.utils.renderProductThumb(p, 44) + "</div>" +
+              '    <div>' +
+              '      <div class="font-semibold text-sm">' + p.name + "</div>" +
+              '      <div class="text-xs text-muted">' + p.sku + " • <strong>" + p.location + "</strong> • " +
+              (avail <= 0 ? '<span class="badge badge-red">Hết khả dụng</span>' : 'Khả dụng: <strong class="text-green">' + avail + " " + p.baseUom + "</strong>") +
+              "      </div>" +
+              "    </div>" +
+              "  </div>" +
+              '  <div class="text-right">' +
+              '    <div class="font-bold text-green">' + fmt(res.unitPrice) + "</div>" +
+              '    <div class="text-xs text-muted">/' + p.baseUom + " (" + res.ruleLabel + ")</div>" +
+              "  </div>" +
+              "</div>"
+            );
+          }).join("");
+        }
+        dropdown.classList.add("open");
+        dropdown.querySelectorAll("[data-pick-id]").forEach(function (row) {
+          row.addEventListener("click", function () {
+            addProductToCart(row.getAttribute("data-pick-id"));
+            dropdown.classList.remove("open");
+            searchInp.value = "";
+          });
+        });
+      }
+
+      searchInp.addEventListener("focus", updateDropdown);
+      searchInp.addEventListener("input", updateDropdown);
+      searchInp.addEventListener("keydown", function (e) {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        var rawQ = searchInp.value.trim();
+        var q = M.utils.unaccentVN(rawQ);
+        if (!q) return;
+        var exactBarcodeProd = M.products.find(function (p) {
+          return p.isActive && (M.utils.unaccentVN(p.sku) === q || (p.uoms || []).some(function (u) { return u.barcode && u.barcode === rawQ; }));
+        });
+        var pick = exactBarcodeProd || M.products.find(function (p) {
+          return p.isActive && M.utils.unaccentVN(p.name + " " + p.sku + " " + p.location).indexOf(q) !== -1;
+        });
+        if (!pick) {
+          M.utils.showToast("Không tìm thấy sản phẩm khớp mã \"" + rawQ + "\"!", "warning");
+          return;
+        }
+        addProductToCart(pick.id);
+        dropdown.classList.remove("open");
+        searchInp.value = "";
+        M.utils.showToast("Đã thêm \"" + pick.name + "\" vào giỏ.", "success");
+      });
+      document.getElementById("pos-scanner-mode").addEventListener("change", function (e) {
+        var isScan = e.target.checked;
+        searchInp.placeholder = isScan
+          ? "Quét mã vạch hoặc gõ mã hàng rồi nhấn Enter..."
+          : "Tìm tên hàng, mã hàng hoặc vị trí kệ...";
+        searchInp.focus();
+        M.utils.showToast(isScan ? "Đã bật chế độ Quét mã vạch." : "Đã chuyển về Tìm kiếm thường.", "success");
+      });
+      var custSearchInp = document.getElementById("pos-customer-search");
+      var custDropdown = document.getElementById("pos-customer-dropdown");
+
+      function selectCustomer(custId) {
+        state.customerId = custId;
+        state.useCreditBalance = false;
+        state.pulsePrices = true;
+        var sel = document.getElementById("pos-customer-select");
+        if (sel) sel.value = custId;
+        renderCustomerPanels();
+        renderCart();
+        renderTotalsAndPayments();
+      }
+
+      function updateCustomerDropdown() {
+        var q = M.utils.unaccentVN(custSearchInp.value);
+        var list = M.customers.filter(function (c) {
+          if (c.isActive === false) return false;
+          if (!q) return true;
+          var g = M.customerGroups.find(function (gr) { return gr.id === c.groupId; });
+          var hay = c.name + " " + (c.phone || "") + " " + (c.code || "") + " " + (g ? g.name : "");
+          return M.utils.unaccentVN(hay).indexOf(q) !== -1;
+        });
+        if (!list.length) {
+          custDropdown.innerHTML = '<div style="padding:12px;text-align:center;color:#64748b;font-size:13px;">Không tìm thấy khách hàng phù hợp</div>';
+        } else {
+          custDropdown.innerHTML = list.map(function (c) {
+            var g = M.customerGroups.find(function (gr) { return gr.id === c.groupId; });
+            var isSelected = c.id === state.customerId;
+            var debtText = c.currentDebt > 0
+              ? '<span class="text-xs font-semibold ' + (c.overdueDebt > 0 ? "text-red" : "text-amber") + '">Nợ: ' + fmt(c.currentDebt) + "</span>"
+              : '<span class="text-xs text-muted">Không nợ</span>';
+            return (
+              '<div class="pos-pick-row" data-pick-cust="' + c.id + '" style="' + (isSelected ? "background:var(--brand-50);" : "") + '">' +
+              '  <div>' +
+              '    <div class="font-semibold text-sm">' + c.name + (isSelected ? ' <span class="badge badge-green">Đang chọn</span>' : "") + "</div>" +
+              '    <div class="text-xs text-muted">' + (c.code || "—") + " • " + (c.phone || "—") + " • " + (g ? g.name : c.groupId) + "</div>" +
+              "  </div>" +
+              '  <div class="text-right">' + debtText + "</div>" +
+              "</div>"
+            );
+          }).join("");
+        }
+        custDropdown.classList.add("open");
+        custDropdown.querySelectorAll("[data-pick-cust]").forEach(function (row) {
+          row.addEventListener("click", function () {
+            var id = row.getAttribute("data-pick-cust");
+            custDropdown.classList.remove("open");
+            custSearchInp.value = "";
+            selectCustomer(id);
+            var cObj = getCustomer();
+            M.utils.showToast("Đã chọn khách \"" + (cObj ? cObj.name : "") + "\".", "success");
+          });
+        });
+      }
+
+      custSearchInp.addEventListener("focus", updateCustomerDropdown);
+      custSearchInp.addEventListener("input", updateCustomerDropdown);
+      custSearchInp.addEventListener("keydown", function (e) {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        var first = custDropdown.querySelector("[data-pick-cust]");
+        if (first) first.click();
+      });
+
+      document.addEventListener("click", function (e) {
+        if (!e.target.closest("#pos-col-cart .pos-search-wrap")) dropdown.classList.remove("open");
+        if (!e.target.closest("#pos-cust-search-wrap")) custDropdown.classList.remove("open");
+      });
+
+      var quickBox = document.getElementById("pos-quick-chips");
+      var quickProds = M.products.filter(function (p) { return p.isActive && (p.onHand - p.reserved) > 0; }).slice(0, 4);
+      quickBox.innerHTML = '<span class="text-xs font-bold text-green">Chọn nhanh:</span>' + quickProds.map(function (p) {
+        return '<button type="button" class="btn btn-outline btn-sm" data-quick-add="' + p.id + '">+ ' + p.sku + " (" + p.location + ")</button>";
+      }).join("");
+      quickBox.querySelectorAll("[data-quick-add]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          addProductToCart(btn.getAttribute("data-quick-add"));
+        });
+      });
+
+      // Customer change
+      document.getElementById("pos-customer-select").addEventListener("change", function (e) {
+        selectCustomer(e.target.value);
+      });
+
+      // Order discount
+      document.getElementById("pos-order-discount-val").addEventListener("input", function (e) {
+        state.orderDiscountVal = Math.max(0, Number(e.target.value) || 0);
+        updateTotalsNumbers();
+      });
+      document.getElementById("pos-order-discount-type").addEventListener("change", function (e) {
+        state.orderDiscountType = e.target.value;
+        updateTotalsNumbers();
+      });
+
+      // Cash tendered
+      document.getElementById("pos-cash-tendered").addEventListener("input", updateTotalsNumbers);
+
+      // Quick payment buttons
+      document.getElementById("pos-pay-full-btn").addEventListener("click", function () {
+        state.payMode = "FULL";
+        var t = computeTotals();
+        state.payments = [{ accountId: state.payments[0] ? state.payments[0].accountId : "ACC_CASH", amount: t.payable }];
+        renderTotalsAndPayments();
+        M.utils.showToast("Đã chọn Trả đủ (" + fmt(t.payable) + ").", "success");
+      });
+      document.getElementById("pos-pay-zero-btn").addEventListener("click", function () {
+        state.payMode = "DEBT";
+        var firstAcc = state.payments[0] ? state.payments[0].accountId : "ACC_CASH";
+        state.payments = [{ accountId: firstAcc, amount: 0 }];
+        document.getElementById("pos-cash-tendered").value = 0;
+        renderTotalsAndPayments();
+        var firstAmtInp = document.querySelector(".pos-pay-amt");
+        if (firstAmtInp) {
+          if (typeof firstAmtInp.focus === "function") firstAmtInp.focus();
+          if (typeof firstAmtInp.select === "function") firstAmtInp.select();
+        }
+        var cust = getCustomer();
+        if (cust && cust.groupId === "RETAIL") {
+          M.utils.showToast("Đã bật Ghi nợ — Khách lẻ cần chọn Khách buôn nếu muốn ghi nợ.", "warning");
+        } else {
+          M.utils.showToast("Đã bật Ghi nợ — hãy nhập số tiền khách đã nộp (nếu có).", "success");
+        }
+      });
+      document.getElementById("pos-add-wallet-btn").addEventListener("click", function () {
+        var activeWallets = M.catalogs.getActive("fundAccounts");
+        var usedIds = state.payments.map(function (p) { return p.accountId; });
+        var nextAccObj = activeWallets.find(function (a) { return usedIds.indexOf(a.id) === -1; }) || activeWallets[1] || activeWallets[0];
+        state.payments.push({ accountId: nextAccObj ? nextAccObj.id : "ACC_BUSINESS", amount: 0 });
+        renderTotalsAndPayments();
+        M.utils.showToast("Đã thêm ví thanh toán kết hợp.", "success");
+      });
+
+      // Quick Add Customer Modal
+      document.getElementById("pos-add-customer-btn").addEventListener("click", function () {
+        M.utils.openModal("modal-quick-cust");
+      });
+      document.getElementById("qc-save-btn").addEventListener("click", function () {
+        var name = document.getElementById("qc-name").value.trim();
+        var phone = document.getElementById("qc-phone").value.trim();
+        var groupId = document.getElementById("qc-group").value;
+        if (!name) { M.utils.showToast("Vui lòng nhập tên khách hàng!", "error"); return; }
+        var grpObj = M.customerGroups.find(function (g) { return g.id === groupId; });
+        var newId = "CUST-" + (M.customers.length + 1);
+        M.customers.push({
+          id: newId, code: "KH-00" + (M.customers.length + 1), name: name, phone: phone || "—",
+          groupId: groupId, address: "", fixedDiscountPct: 0,
+          creditLimit: grpObj ? (grpObj.defaultCreditLimit || 0) : (groupId === "RETAIL" ? 0 : 20000000),
+          defaultPaymentDays: grpObj ? (grpObj.defaultPaymentDays || 15) : 15,
+          currentDebt: 0, overdueDebt: 0, overdueDays: 0, creditBalance: 0, customPrices: [], isActive: true
+        });
+        state.customerId = newId;
+        M.persist();
+        populateCustomers();
+        renderCustomerPanels();
+        renderCart();
+        renderTotalsAndPayments();
+        M.utils.closeModal("modal-quick-cust");
+        M.utils.showToast("Đã lưu khách \"" + name + "\" và áp dụng bảng giá mới!", "success");
+      });
+
+      // Execute checkout / confirm / draft
+      function buildOrderObject(status, isOverride) {
+        var t = computeTotals();
+        var cust = getCustomer();
+        var cogsTotal = 0;
+        var items = state.cart.map(function (it) {
+          var c = computeCartLine(it);
+          cogsTotal += c.baseQty * (c.prod.avgCost || 0);
+          return {
+            productId: c.prod.id,
+            name: c.prod.name,
+            uomName: c.uom.name,
+            factor: c.uom.factor || 1,
+            qty: it.qty,
+            unitPrice: c.unitPrice,
+            ruleLabel: c.ruleLabel,
+            discount: Number(it.lineDisc) || 0,
+            total: c.lineTotal,
+            costSnap: c.prod.avgCost || 0
+          };
+        });
+        var payStatus = t.remain <= 0 ? "PAID" : t.paid > 0 ? "PARTIAL" : "UNPAID";
+        var seq = String(M.salesOrders.length + 1).padStart(3, "0");
+        var code = "DH-20261207-" + seq + "-" + String(Date.now()).slice(-2);
+        return {
+          id: "SO-" + Date.now(),
+          isNewOrder: true,
+          oldDebtSnapshot: cust.currentDebt || 0,
+          code: code,
+          orderDate: "07/12/2026 Vừa xong",
+          dueDate: document.getElementById("pos-due-date").value || null,
+          customerId: cust.id,
+          customerName: cust.name,
+          groupId: cust.groupId,
+          status: status,
+          paymentStatus: payStatus,
+          subtotal: t.subtotal,
+          orderDiscount: t.discAmt,
+          creditUsed: t.creditUsed,
+          orderTotal: t.payable + t.creditUsed,
+          paidAmount: t.paid,
+          remainingDebt: t.remain,
+          cogsTotal: Math.round(cogsTotal),
+          isCreditOverride: !!isOverride,
+          creditOverrideNote: isOverride ? ((document.getElementById("override-note") && document.getElementById("override-note").value.trim()) || "Chủ shop duyệt ngoại lệ trực tiếp tại POS") : "",
+          payments: state.payments.filter(function (p) { return p.amount > 0; }).map(function (p) {
+            var acc = M.fundAccounts.find(function (a) { return a.id === p.accountId; });
+            return {
+              phase: status === "CONFIRMED" ? "DEPOSIT" : "CHECKOUT",
+              accountId: p.accountId,
+              accountName: acc ? acc.name : "Ví",
+              amount: p.amount,
+              date: "07/12 Vừa xong"
+            };
+          }),
+          items: items
+        };
+      }
+
+      var editingDraftId = M.utils.getQueryParam("draftId") || null;
+
+      function clearCartAfterSave() {
+        editingDraftId = null;
+        state.cart = [];
+        state.orderDiscountVal = 0;
+        state.useCreditBalance = false;
+        document.getElementById("pos-order-discount-val").value = 0;
+        document.getElementById("pos-cash-tendered").value = 0;
+        if (custSearchInp) custSearchInp.value = "";
+        if (custDropdown) custDropdown.classList.remove("open");
+        if (document.getElementById("override-note")) document.getElementById("override-note").value = "";
+        var defW = M.catalogs.getActive("fundAccounts")[0];
+        state.payments = [{ accountId: defW ? defW.id : "ACC_CASH", amount: 0 }];
+        state.payMode = "FULL";
+        populateCustomers();
+        renderCustomerPanels();
+        renderCart();
+        renderTotalsAndPayments();
+      }
+
+      function finalizeOrder(status, isOverride) {
+        var orderObj = buildOrderObject(status, isOverride);
+        var cust = getCustomer();
+        if (editingDraftId) {
+          var draftIdx = M.salesOrders.findIndex(function (x) { return x.id === editingDraftId; });
+          if (draftIdx !== -1) {
+            orderObj.id = M.salesOrders[draftIdx].id;
+            orderObj.code = M.salesOrders[draftIdx].code;
+            M.salesOrders[draftIdx] = orderObj;
+          } else {
+            M.salesOrders.unshift(orderObj);
+          }
+        } else {
+          M.salesOrders.unshift(orderObj);
+        }
+
+        if (status === "DRAFT") {
+          M.persist();
+          clearCartAfterSave();
+          M.utils.showActionBanner("pos-action-banner", {
+            tone: "blue",
+            title: "Đã lưu đơn nháp " + orderObj.code + "!",
+            detail: "Đơn nháp chưa trừ tồn kho. Bạn có thể mở lại sửa sau.",
+            links: [
+              { label: "Xem Danh sách Đơn →", href: "orders.html?highlight=" + encodeURIComponent(orderObj.code), primary: true }
+            ]
+          });
+          M.utils.showToast("Đã lưu đơn nháp " + orderObj.code + " vào Danh sách đơn!", "success");
+          return;
+        }
+
+        if (status === "CONFIRMED") {
+          state.cart.forEach(function (it) {
+            var c = computeCartLine(it);
+            c.prod.reserved = (c.prod.reserved || 0) + c.baseQty;
+          });
+          orderObj.payments.forEach(function (pay) {
+            var acc = M.fundAccounts.find(function (a) { return a.id === pay.accountId; });
+            if (acc) {
+              acc.currentBalance += pay.amount;
+              acc.totalIn = (acc.totalIn || 0) + pay.amount;
+              M.cashTransactions.unshift({
+                id: "TX-" + Date.now() + "-" + Math.floor(Math.random() * 100),
+                code: "PT-" + orderObj.code.slice(-6),
+                time: "07/12 Vừa xong",
+                accountId: acc.id,
+                accountName: acc.name,
+                type: "INCOME",
+                amount: pay.amount,
+                balanceAfter: acc.currentBalance,
+                includeInPnl: false,
+                segment: cust.groupId === "RETAIL" ? "RETAIL" : "WHOLESALE",
+                source: "Tự động",
+                refCode: orderObj.code,
+                note: "Thu cọc giữ hàng " + cust.name
+              });
+            }
+          });
+          M.persist();
+          clearCartAfterSave();
+          M.utils.showActionBanner("pos-action-banner", {
+            tone: "amber",
+            title: "Đã xác nhận giữ hàng " + orderObj.code + "!",
+            detail: "Đã khóa giữ hàng trong kho" + (orderObj.paidAmount > 0 ? " và cộng tiền cọc " + fmt(orderObj.paidAmount) + " vào Sổ quỹ" : "") + ".",
+            links: [
+              { label: "In phiếu giữ hàng", actionId: "pos-ban-print", onClick: function () { window.KiotInvoice.openInvoice(orderObj); } },
+              { label: "Xem Đơn giữ hàng →", href: "orders.html?highlight=" + encodeURIComponent(orderObj.code), primary: true }
+            ]
+          });
+          M.utils.showToast("Đã xác nhận giữ hàng " + orderObj.code + "!", "success");
+          return;
+        }
+
+        // COMPLETED
+        state.cart.forEach(function (it) {
+          var c = computeCartLine(it);
+          c.prod.onHand = Math.max(0, (c.prod.onHand || 0) - c.baseQty);
+          c.prod.hasTx = true;
+        });
+        if (orderObj.creditUsed > 0) {
+          cust.creditBalance = Math.max(0, (cust.creditBalance || 0) - orderObj.creditUsed);
+        }
+        if (orderObj.remainingDebt > 0) {
+          cust.currentDebt = (cust.currentDebt || 0) + orderObj.remainingDebt;
+        }
+        orderObj.payments.forEach(function (pay) {
+          var acc = M.fundAccounts.find(function (a) { return a.id === pay.accountId; });
+          if (acc) {
+            acc.currentBalance += pay.amount;
+            acc.totalIn = (acc.totalIn || 0) + pay.amount;
+            M.cashTransactions.unshift({
+              id: "TX-" + Date.now() + "-" + Math.floor(Math.random() * 100),
+              code: "PT-" + orderObj.code.slice(-6),
+              time: "07/12 Vừa xong",
+              accountId: acc.id,
+              accountName: acc.name,
+              type: "INCOME",
+              amount: pay.amount,
+              balanceAfter: acc.currentBalance,
+              includeInPnl: false,
+              segment: cust.groupId === "RETAIL" ? "RETAIL" : "WHOLESALE",
+              source: "Tự động",
+              refCode: orderObj.code,
+              note: "Thu tiền bán hàng " + cust.name
+            });
+          }
+        });
+        M.persist();
+        clearCartAfterSave();
+        M.utils.showActionBanner("pos-action-banner", {
+          title: "Hoàn thành đơn " + orderObj.code + (isOverride ? " (Đã duyệt ngoại lệ nợ)" : "") + "!",
+          detail: "Đã trừ tồn kho, cập nhật ví tiền" + (orderObj.remainingDebt > 0 ? " & ghi nợ " + fmt(orderObj.remainingDebt) : "") + ".",
+          links: [
+            { label: "In lại / Tải PDF", actionId: "pos-ban-reprint", onClick: function () { window.KiotInvoice.openInvoice(orderObj); } },
+            { label: "Xem trong Đơn hàng →", href: "orders.html?highlight=" + encodeURIComponent(orderObj.code), primary: true }
+          ]
+        });
+        M.utils.showToast("Hoàn thành đơn " + orderObj.code + "!", "success");
+        window.KiotInvoice.openInvoice(orderObj);
+      }
+
+      function trySubmitOrder(status) {
+        if (!state.cart.length) {
+          M.utils.showToast("Vui lòng thêm ít nhất 1 sản phẩm vào giỏ!", "error");
+          return;
+        }
+        if (status !== "DRAFT") {
+          for (var i = 0; i < state.cart.length; i++) {
+            var c = computeCartLine(state.cart[i]);
+            if (c.baseQty > (c.prod.onHand - c.prod.reserved)) {
+              M.utils.showToast("Không đủ tồn khả dụng cho \"" + c.prod.name + "\"!", "error");
+              return;
+            }
+          }
+        }
+        var cust = getCustomer();
+        var t = computeTotals();
+        if (status !== "DRAFT" && t.paid > t.payable) {
+          M.utils.showToast("Tổng tiền thu các ví (" + fmt(t.paid) + ") đang vượt Khách cần trả (" + fmt(t.payable) + ")! Vui lòng chỉnh lại số tiền từng ví hoặc bấm Trả đủ.", "error");
+          return;
+        }
+        if (status === "COMPLETED" && cust.groupId === "RETAIL" && t.remain > 0) {
+          M.utils.showToast("Khách lẻ bắt buộc thanh toán đủ 100% trước khi xuất kho!", "error");
+          return;
+        }
+        if (status !== "DRAFT" && cust.groupId !== "RETAIL" && t.remain > 0) {
+          var willExceed = cust.creditLimit > 0 && (cust.currentDebt + t.remain > cust.creditLimit);
+          if (willExceed || cust.overdueDebt > 0) {
+            state.pendingAction = status;
+            document.getElementById("override-confirm-chk").checked = false;
+            document.getElementById("override-proceed-btn").disabled = true;
+            document.getElementById("override-reason-text").innerHTML =
+              "<div><strong>" + cust.name + "</strong> đang vi phạm kiểm soát công nợ:<ul>" +
+              (cust.overdueDebt > 0 ? "<li>Có nợ quá hạn <strong>" + cust.overdueDays + " ngày</strong> (" + fmt(cust.overdueDebt) + ")</li>" : "") +
+              (willExceed ? "<li>Tổng nợ sau đơn (<strong>" + fmt(cust.currentDebt + t.remain) + "</strong>) vượt hạn mức (<strong>" + fmt(cust.creditLimit) + "</strong>)</li>" : "") +
+              "</ul></div>";
+            M.utils.openModal("modal-credit-override");
+            return;
+          }
+        }
+        finalizeOrder(status, false);
+      }
+
+      document.getElementById("override-confirm-chk").addEventListener("change", function (e) {
+        document.getElementById("override-proceed-btn").disabled = !e.target.checked;
+      });
+      document.getElementById("override-proceed-btn").addEventListener("click", function () {
+        M.utils.closeModal("modal-credit-override");
+        finalizeOrder(state.pendingAction || "COMPLETED", true);
+      });
+
+      document.getElementById("pos-btn-draft").addEventListener("click", function () { trySubmitOrder("DRAFT"); });
+      document.getElementById("pos-btn-confirm").addEventListener("click", function () { trySubmitOrder("CONFIRMED"); });
+      document.getElementById("pos-btn-complete").addEventListener("click", function () { trySubmitOrder("COMPLETED"); });
+      document.getElementById("pos-reset-btn").addEventListener("click", function () {
+        state.cart = [];
+        state.orderDiscountVal = 0;
+        document.getElementById("pos-order-discount-val").value = 0;
+        state.payments = [{ accountId: "ACC_CASH", amount: 0 }];
+        state.payMode = "FULL";
+        renderCart();
+        renderTotalsAndPayments();
+        M.utils.showToast("Đã làm mới giỏ hàng POS.", "success");
+      });
+
+      // Mobile 2-tab switch
+      var mobTabs = document.querySelectorAll("[data-pos-tab]");
+      var colCart = document.getElementById("pos-col-cart");
+      var colPay = document.getElementById("pos-col-pay");
+      var stickyNext = document.getElementById("mob-sticky-next");
+      var currentMobTab = "cart";
+      function switchMobileTab(tab) {
+        currentMobTab = tab;
+        mobTabs.forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-pos-tab") === tab); });
+        if (tab === "cart") {
+          colCart.classList.remove("pos-col-hidden-mobile");
+          colPay.classList.add("pos-col-hidden-mobile");
+          stickyNext.textContent = "Thanh toán →";
+        } else {
+          colCart.classList.add("pos-col-hidden-mobile");
+          colPay.classList.remove("pos-col-hidden-mobile");
+          stickyNext.textContent = "Hoàn thành đơn";
+        }
+      }
+      mobTabs.forEach(function (b) {
+        b.addEventListener("click", function () { switchMobileTab(b.getAttribute("data-pos-tab")); });
+      });
+      stickyNext.addEventListener("click", function () {
+        if (currentMobTab === "cart") switchMobileTab("pay");
+        else trySubmitOrder("COMPLETED");
+      });
+
+      if (editingDraftId) {
+        var dOrd = M.salesOrders.find(function (x) { return x.id === editingDraftId; });
+        if (dOrd) {
+          state.customerId = dOrd.customerId || "CUST-00";
+          state.useCreditBalance = !!(dOrd.creditUsed && dOrd.creditUsed > 0);
+          state.orderDiscountVal = dOrd.orderDiscount || 0;
+          state.orderDiscountType = "VND";
+          state.cart = (dOrd.items || []).map(function (it) {
+            var prod = M.products.find(function (p) { return p.id === it.productId; });
+            var uom = prod && (prod.uoms.find(function (u) { return u.name === it.uomName; }) || prod.uoms[0]);
+            return prod ? {
+              productId: prod.id,
+              uomId: uom.id,
+              qty: it.qty || 1,
+              isManual: it.ruleLabel === "Giá sửa tay",
+              manualPrice: it.unitPrice || 0,
+              lineDisc: it.discount || 0
+            } : null;
+          }).filter(Boolean);
+          var defW = M.catalogs.getActive("fundAccounts")[0];
+          state.payments = dOrd.paidAmount > 0 ? [{ accountId: defW ? defW.id : "ACC_CASH", amount: dOrd.paidAmount }] : [{ accountId: defW ? defW.id : "ACC_CASH", amount: 0 }];
+          state.payMode = (dOrd.remainingDebt || 0) > 0 ? "DEBT" : "FULL";
+          document.getElementById("pos-order-discount-val").value = state.orderDiscountVal;
+          M.utils.showActionBanner("pos-action-banner", {
+            tone: "blue",
+            title: "Đang mở sửa đơn nháp " + dOrd.code + "!",
+            detail: "Chỉnh sửa giỏ hàng/tiền thanh toán bên dưới rồi bấm Lưu nháp, Giữ hàng hoặc Hoàn thành."
+          });
+        }
+      }
+
+      populateCustomers();
+      renderCustomerPanels();
+      renderCart();
+      renderTotalsAndPayments();
+    })();
+  </script>
+</body>
+</html>

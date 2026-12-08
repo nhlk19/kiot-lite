@@ -1,0 +1,123 @@
+# KẾ HOẠCH TRIỂN KHAI LOCAL & RIÊNG TƯ (`kiot-lite`)
+
+| Thông tin | Chi tiết |
+| :--- | :--- |
+| **Mục đích** | Hướng dẫn kiến trúc mạng, đóng gói Docker và quy trình 6 bước triển khai `kiot-lite` chạy hoàn toàn **local & ẩn danh riêng tư** tại máy của Chủ cửa hàng |
+| **Hạ tầng cố định** | `Reverse Proxy (Caddy/Nginx)` + `Web App` + `PostgreSQL (unaccent)` + `MinIO (Private Bucket)` trong **Docker Compose** |
+| **Tài liệu liên quan** | [BRD.md](../01_BRD/BRD.md) · [AGENTS.md](../AGENTS.md) |
+| **Giai đoạn sử dụng** | Đầu vào trực tiếp cho `03_SDD` (Kiến trúc hệ thống) và bước đóng gói `Code` |
+
+---
+
+## 1. So sánh 3 Mô hình Chạy Local & Ẩn danh ("Không ai biết")
+
+| Tiêu chí | Option A: 1 Máy duy nhất (`127.0.0.1`) | Option B: Wi-Fi nội bộ tiệm (LAN Only) | Option C (Khuyên dùng): Local + VPN riêng (Tailscale) |
+| :--- | :--- | :--- | :--- |
+| **Phạm vi truy cập** | Chỉ 1 máy tính cài Docker (`http://localhost`) | Máy tính & điện thoại bắt cùng Wi-Fi cửa hàng | Chỉ đúng 2–3 thiết bị (PC tiệm + ĐT bạn bạn + ĐT mẹ) đăng nhập cùng Tailnet riêng |
+| **Dùng điện thoại tại tiệm** | Không | Có (cần cấp HTTPS nội bộ cho camera) | Có (HTTPS tự động chuẩn) |
+| **Dùng điện thoại ngoài 4G** | Không | Không | **Có** (đi giao hàng vẫn lên đơn/tải PDF gửi Zalo được) |
+| **Mức độ ẩn danh** | Tuyệt đối | Cao (nhưng người bắt chung Wi-Fi tiệm có thể quét thấy IP LAN nếu không lọc Firewall) | **Tuyệt đối** (`0` port mở ra Internet và `0` port lộ ra Wi-Fi tiệm) |
+
+> **Khuyến nghị mặc định cho dự án:** Chọn **Option C (Local + Tailscale VPN)** vì giải quyết trọn vẹn yêu cầu *"chạy local không ai biết"* lẫn nhu cầu thực tế ở `DECISION-10` (*"bấm trên máy tính và điện thoại, tải PDF gửi Zalo, in giấy A4/A5"*).
+
+---
+
+## 2. Kiến trúc Mạng & Cô lập Dịch vụ
+
+```mermaid
+flowchart TB
+    subgraph DEVICES["Thiết bị Chủ cửa hàng"]
+        PC["Máy tính tại quầy"]
+        PHONE["Điện thoại (Wi-Fi / 4G)"]
+    end
+
+    subgraph HOST["Máy chạy Local tại cửa hàng / nhà (0 Open Internet Ports)"]
+        TS["Tailscale VPN (Chỉ thiết bị được cấp quyền)"]
+        PROXY["Caddy / Nginx Reverse Proxy (Bind 127.0.0.1)"]
+        subgraph DOCKER_NET["Docker Internal Network (Không expose DB/MinIO)"]
+            APP["kiot-lite App (Frontend + Backend)"]
+            PG[("PostgreSQL 16 + unaccent")]
+            MINIO[("MinIO - Private Bucket")]
+        end
+        VOL[("Persistent Data + Daily Backup")]
+    end
+
+    PC -->|"127.0.0.1 / Tailscale HTTPS"| PROXY
+    PHONE -->|"Tailscale HTTPS"| TS --> PROXY
+    PROXY --> APP
+    APP --> PG
+    APP -->|"Đọc/Ghi ảnh qua Proxy nội bộ"| MINIO
+    PG -.-> VOL
+    MINIO -.-> VOL
+```
+
+### Quy tắc Bảo mật Bắt buộc
+1. **Zero Port Forwarding:** Không mở cổng trên Modem/Router nhà mạng, không trỏ tên miền công cộng về IP tiệm.
+2. **Cô lập PostgreSQL & MinIO:** Trong `docker-compose.yml`, container `postgres` (`5432`) và `minio` (`9000`/`9001`) **tuyệt đối không khai báo `ports:` ra ngoài host** — chỉ giao tiếp bên trong mạng Docker nội bộ.
+3. **Bảo vệ Ảnh sản phẩm:** MinIO bucket đặt quyền `Private` (cấm public URL). Ảnh được Backend phục vụ qua endpoint nội bộ (VD: `/api/files/:key`) có kiểm tra session đăng nhập `MH-00`.
+4. **Mật khẩu & Bí mật cục bộ:** File `.env` chỉ tạo trên máy tiệm (không commit lên Git), dùng chuỗi ngẫu nhiên ≥ 24 ký tự cho `POSTGRES_PASSWORD`, `MINIO_ROOT_PASSWORD`, `SESSION_SECRET`.
+
+---
+
+## 3. Khung `docker-compose.yml` chuẩn bị cho `03_SDD`
+
+*(Khung kiến trúc dịch vụ mẫu để chi tiết hóa tại giai đoạn `03_SDD` & `Code`)*
+
+- **`proxy` (Caddy/Nginx):** Điểm vào duy nhất, chỉ listen `127.0.0.1:8080` (hoặc IP Tailscale/LAN được phép).
+- **`app` (Web + API):** Chứa giao diện Responsive Desktop/Mobile, API xử lý Transaction (`SELECT ... FOR UPDATE`), nén ảnh + tạo thumbnail trước khi đẩy lên MinIO.
+- **`postgres` (PostgreSQL 16):** Lưu vào volume `./data/postgres`; tự chạy script bật extension `unaccent` khi khởi tạo DB lần đầu.
+- **`minio` (MinIO):** Lưu vào volume `./data/minio`; kèm job khởi tạo `mc` tạo private bucket `kiot-lite-images`.
+- Tất cả container đặt **`restart: unless-stopped`** và có `healthcheck` đầy đủ.
+
+---
+
+## 4. Quy trình 6 Bước Triển khai (Deploy) lên Máy Bạn của Bạn
+
+### Bước 1 — Chuẩn bị máy chạy Local (Host)
+- **Nếu dùng máy tính Windows tại quầy:**
+  - Bật **WSL2** và cài **Docker Desktop for Windows**.
+  - Trong Docker Desktop Settings: bật *Start Docker Desktop when you sign in to your computer*.
+  - Trong Windows Power Settings: tắt chế độ tự động Sleep khi cắm điện (nếu cần dùng điện thoại truy cập từ xa).
+- **Nếu dùng Mini PC / máy riêng chạy Linux (Khuyên dùng cho ổn định 24/7):**
+  - Cài Ubuntu Server LTS + Docker Engine + Docker Compose plugin (`systemctl enable docker`).
+
+### Bước 2 — Chép bộ cài & Tạo file `.env` riêng
+- Clone repo hoặc chép gói cài đặt (hỗ trợ cả chép file Docker image `.tar` qua USB nếu máy tiệm không muốn cài môi trường build).
+- Copy `.env.example` thành `.env`, sinh mật khẩu ngẫu nhiên riêng cho `POSTGRES_PASSWORD`, `MINIO_ROOT_PASSWORD`, `SESSION_SECRET`.
+
+### Bước 3 — Khởi chạy cụm Docker & Khởi tạo dữ liệu gốc
+- Chạy `docker compose up -d`.
+- Xác nhận toàn bộ container ở trạng thái `healthy`:
+  - PostgreSQL đã bật `unaccent` và chạy xong schema migration.
+  - MinIO đã tạo xong bucket private.
+  - Seed sẵn 1 tài khoản Chủ cửa hàng (`VT-01`), 4 nhóm khách hàng và 2 ví Sổ quỹ mặc định (`CASH`, `BUSINESS_BANK`).
+- Đăng nhập lần đầu (`MH-00`) và **đổi mật khẩu mặc định ngay lập tức**.
+
+### Bước 4 — Thiết lập truy cập riêng tư cho Máy tính & Điện thoại
+- **Với Option C (Tailscale — Khuyên dùng):**
+  1. Cài **Tailscale** trên máy host + điện thoại bạn của bạn + điện thoại mẹ bạn bạn (đăng nhập cùng 1 tài khoản Tailnet riêng, bật khoá thiết bị/không share ra ngoài).
+  2. Chạy lệnh trên máy host: `tailscale serve --bg https / http://127.0.0.1:8080`.
+  3. Trên trình duyệt máy tính & điện thoại: mở đúng link nội bộ Tailscale (có sẵn HTTPS ổ khóa xanh), bấm **Add to Home Screen / Install as App** để tạo biểu tượng mở 1 chạm như app cài sẵn.
+- **Với Option A (Chỉ 1 PC):** Mở `http://127.0.0.1:8080` trên Chrome/Edge và dùng *Install as App* đưa shortcut ra Desktop.
+- **Với Option B (Wi-Fi tiệm):** Gán IP tĩnh LAN cho máy host, cấu hình Caddy HTTPS nội bộ và bật Firewall chỉ mở port cho IP/MAC thiết bị của chủ shop.
+
+### Bước 5 — Thiết lập Sao lưu Tự động (Sống còn cho Dữ liệu Tiệm)
+Tạo script sao lưu chạy tự động mỗi ngày lúc **23:00** (qua **Windows Task Scheduler** hoặc **Linux Cron**):
+1. Dump toàn bộ PostgreSQL bằng `pg_dump` và nén thành file `db_YYYYMMDD.sql.gz`.
+2. Đồng bộ/nén toàn bộ dữ liệu ảnh trong volume MinIO thành `minio_YYYYMMDD.tar.gz` (hoặc `mc mirror`).
+3. Lưu cục bộ theo chính sách giữ 30 ngày gần nhất và **đồng bộ bản sao lưu đã nén/mã hóa sang Google Drive cá nhân hoặc ổ cứng ngoài** để phòng trường hợp máy tiệm hư ổ cứng.
+
+### Bước 6 — Đóng gói thao tác 1-Click & Quy trình Cập nhật Code
+- Tạo sẵn bộ script đơn giản cho người không rành IT:
+  - `KhoiDong_Kiot.bat` / `.sh` (`docker compose up -d`)
+  - `SaoLuu_Ngay.bat` / `.sh` (chạy backup DB + MinIO thủ công trước khi sửa lớn)
+  - `CapNhat_BanMoi.bat` / `.sh` (bắt buộc chạy Backup trước -> pull/load bản mới -> `docker compose up -d` -> chạy migration an toàn).
+
+---
+
+## 5. Checklist Kiểm thử Nghiệm thu Triển khai (Verification Checklist)
+
+- [ ] **Kiểm tra cô lập mạng:** Từ máy tính/điện thoại khác (ngoài Tailscale / ngoài mạng được phép), xác nhận **không thể truy cập** ứng dụng, không quét thấy cổng `5432` (PostgreSQL) hay `9000`/`9001` (MinIO).
+- [ ] **Kiểm tra khởi động lại:** Tắt hẳn máy host và mở lại → tất cả container tự lên `healthy`, dữ liệu đơn hàng/tồn kho/ảnh vẫn nguyên vẹn.
+- [ ] **Kiểm tra đa thiết bị:** Trên điện thoại (thử cả Wi-Fi và 4G nếu dùng Option C), đăng nhập `MH-00`, chụp ảnh sản phẩm upload lên MinIO thành công, lên 1 đơn POS, tải file PDF gửi Zalo và in thử khổ A4/A5 từ máy tính.
+- [ ] **Kiểm tra Sao lưu & Khôi phục:** Chạy script Backup, tạo thử dữ liệu rác/xóa dữ liệu test, rồi chạy Restore lại từ bản backup → xác nhận khớp 100% cả số liệu PostgreSQL lẫn ảnh sản phẩm MinIO.

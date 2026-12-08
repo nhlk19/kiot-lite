@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kiểm kho — kiot</title>
+  <link rel="stylesheet" href="../_shared/styles.css" />
+</head>
+<body>
+  <div id="app-header"></div>
+
+  <main class="kiot-main">
+    <div class="page-header">
+      <div class="page-title-wrap">
+        <h1>Kiểm kho & Cân bằng Tồn</h1>
+      </div>
+      <div class="page-actions">
+        <button type="button" class="btn btn-primary" id="st-new-btn">+ Tạo phiếu kiểm kho mới</button>
+      </div>
+    </div>
+
+    <div id="st-action-banner" class="hidden"></div>
+
+    <div class="grid-split-wide">
+      <!-- Left: Stock take list -->
+      <section class="card">
+        <div class="card-header"><h3 class="card-title">Danh sách Phiếu kiểm kho</h3></div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Mã & Phạm vi</th>
+                <th class="text-right">Lệch giá trị</th>
+                <th>Trạng thái</th>
+              </tr>
+            </thead>
+            <tbody id="st-list-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Right: Active Stock Take Form -->
+      <section class="card">
+        <div class="card-header">
+          <h3 class="card-title">Phiếu kiểm: <span class="text-green" id="st-active-code">KK-20261207-001</span></h3>
+          <span class="badge badge-amber" id="st-status-badge">Đang kiểm</span>
+        </div>
+        <div class="card-body">
+          <div id="st-reserved-block-err" class="alert alert-red mb-3 hidden"></div>
+
+          <div class="grid-3 mb-4" style="gap:10px;align-items:end;">
+            <div class="form-group">
+              <label class="form-label">Phạm vi kiểm</label>
+              <select class="select" id="st-scope-type">
+                <option value="LOCATION">Theo Vị trí kệ</option>
+                <option value="ALL">Toàn kho</option>
+              </select>
+            </div>
+            <div class="form-group" id="st-loc-group">
+              <label class="form-label">Chọn Vị trí kệ</label>
+              <select class="select" id="st-scope-loc"></select>
+            </div>
+            <button type="button" class="btn btn-soft" id="st-load-btn">Tải danh sách hàng</button>
+          </div>
+
+          <div class="table-wrap mb-4">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Sản phẩm & Vị trí</th>
+                  <th class="text-right">Tồn máy / Giữ chỗ</th>
+                  <th>ĐVT đếm</th>
+                  <th class="text-right">SL đếm được *</th>
+                  <th class="text-right">Chênh lệch</th>
+                  <th class="text-right">Giá trị lệch</th>
+                </tr>
+              </thead>
+              <tbody id="st-items-tbody"></tbody>
+            </table>
+          </div>
+
+          <div class="flex justify-between items-center flex-wrap gap-3" style="background:#f0fdf4;border:1px solid #bbf7d0;padding:12px 16px;border-radius:12px;">
+            <div>
+              <span class="text-sm">Chênh lệch giá trị:</span>
+              <strong id="st-total-diff-val" style="font-size:17px;margin-left:6px;">0đ</strong>
+            </div>
+            <div class="flex gap-2 flex-wrap">
+              <button type="button" class="btn btn-outline" id="st-draft-btn">Lưu tạm</button>
+              <button type="button" class="btn btn-primary" id="st-balance-btn">Hoàn thành & Cân bằng kho</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="../_shared/icons.js"></script>
+  <script src="../_shared/mock-data.js"></script>
+  <script src="../_shared/layout.js"></script>
+  <script>
+    (function () {
+      window.KiotLayout.renderAppShell({
+        basePath: "..",
+        activeMenu: "inventory",
+        activeSub: "stock-takes"
+      });
+
+      var M = window.KiotMock;
+      var fmt = M.utils.formatVND;
+      var activeStockTakeCode = "KK-20261207-001";
+      var flashStockTakeId = null;
+
+      var activeLocs = M.catalogs.getActive("locations");
+      document.getElementById("st-scope-loc").innerHTML = activeLocs.map(function (l) {
+        return '<option value="' + l.name + '">' + l.name + "</option>";
+      }).join("");
+      var initSt = M.stockTakes.find(function (x) { return x.code === activeStockTakeCode; });
+      if (initSt && activeLocs.some(function (l) { return l.name === initSt.scopeLocation; })) {
+        document.getElementById("st-scope-loc").value = initSt.scopeLocation;
+      } else if (activeLocs[1]) {
+        document.getElementById("st-scope-loc").value = activeLocs[1].name;
+      }
+
+      function renderStockTakeList() {
+        document.getElementById("st-list-tbody").innerHTML = M.stockTakes.map(function (s) {
+          var isFlash = flashStockTakeId && (s.id === flashStockTakeId || s.code === flashStockTakeId);
+          return (
+            '<tr data-st-pick="' + s.code + '" style="cursor:pointer;"' + (isFlash ? ' class="row-flash row-highlight-saved"' : "") + ">" +
+            '<td><div class="font-bold">' + s.code + '</div><div class="text-xs text-muted">' + s.scopeType + " • " + s.scopeLocation + "</div></td>" +
+            '<td class="text-right font-semibold ' + (s.totalDiffValue < 0 ? "text-red" : "text-green") + '">' + fmt(s.totalDiffValue) + "</td>" +
+            '<td><span class="badge ' + (s.status === "BALANCED" ? "badge-green" : "badge-amber") + '">' + (s.status === "BALANCED" ? "Đã cân bằng" : "Đang kiểm") + "</span></td>" +
+            "</tr>"
+          );
+        }).join("");
+
+        document.querySelectorAll("[data-st-pick]").forEach(function (tr) {
+          tr.addEventListener("click", function () {
+            var code = tr.getAttribute("data-st-pick");
+            var st = M.stockTakes.find(function (x) { return x.code === code; });
+            if (!st) return;
+            activeStockTakeCode = st.code;
+            flashStockTakeId = st.code;
+            document.getElementById("st-active-code").textContent = st.code;
+            document.getElementById("st-status-badge").textContent = st.status === "BALANCED" ? "Đã cân bằng" : "Đang kiểm";
+            document.getElementById("st-status-badge").className = "badge " + (st.status === "BALANCED" ? "badge-green" : "badge-amber");
+            if (st.scopeType === "Toàn kho") {
+              document.getElementById("st-scope-type").value = "ALL";
+              document.getElementById("st-loc-group").classList.add("hidden");
+            } else {
+              document.getElementById("st-scope-type").value = "LOCATION";
+              document.getElementById("st-loc-group").classList.remove("hidden");
+              if (activeLocs.some(function (l) { return l.name === st.scopeLocation; })) {
+                document.getElementById("st-scope-loc").value = st.scopeLocation;
+              }
+            }
+            var isBal = st.status === "BALANCED";
+            document.getElementById("st-draft-btn").disabled = isBal;
+            document.getElementById("st-balance-btn").disabled = isBal;
+            loadItemsForCount();
+            renderStockTakeList();
+          });
+        });
+      }
+      renderStockTakeList();
+
+      var countRows = [];
+      function loadItemsForCount() {
+        var scopeType = document.getElementById("st-scope-type").value;
+        var loc = document.getElementById("st-scope-loc").value;
+        var list = M.products.filter(function (p) {
+          if (!p.isActive) return false;
+          if (scopeType === "LOCATION" && p.location !== loc) return false;
+          return true;
+        });
+        countRows = list.map(function (p) {
+          return { prod: p, uomId: p.uoms[0].id, countedQty: p.onHand };
+        });
+        renderCountRows();
+      }
+
+      function updateCountCalculations() {
+        var errEl = document.getElementById("st-reserved-block-err");
+        errEl.classList.add("hidden");
+        var totalDiffVal = 0;
+        countRows.forEach(function (r, idx) {
+          var uom = r.prod.uoms.find(function (u) { return u.id === r.uomId; }) || r.prod.uoms[0];
+          var actualBase = r.countedQty * uom.factor;
+          var diffBase = actualBase - r.prod.onHand;
+          var diffVal = Math.round(diffBase * r.prod.avgCost);
+          totalDiffVal += diffVal;
+          var belowReserved = actualBase < r.prod.reserved;
+
+          var tr = document.querySelector('#st-items-tbody tr[data-st-row="' + idx + '"]');
+          if (!tr) return;
+          var inp = tr.querySelector(".st-cnt-inp");
+          if (inp) inp.style.borderColor = belowReserved ? "#dc2626" : "";
+          var warn = tr.querySelector('[data-st-cell="warn"]');
+          if (warn) {
+            warn.textContent = belowReserved ? "Thực tế < Giữ chỗ (" + r.prod.reserved + ")!" : "";
+            warn.classList.toggle("hidden", !belowReserved);
+          }
+          var diffBaseEl = tr.querySelector('[data-st-cell="diffBase"]');
+          if (diffBaseEl) {
+            diffBaseEl.textContent = (diffBase > 0 ? "+" : "") + diffBase + " " + r.prod.baseUom;
+            diffBaseEl.className = "text-right font-bold " + (diffBase < 0 ? "text-red" : diffBase > 0 ? "text-green" : "text-muted");
+          }
+          var diffValEl = tr.querySelector('[data-st-cell="diffVal"]');
+          if (diffValEl) {
+            diffValEl.textContent = fmt(diffVal);
+            diffValEl.className = "text-right font-bold " + (diffVal < 0 ? "text-red" : diffVal > 0 ? "text-green" : "text-muted");
+          }
+        });
+        document.getElementById("st-total-diff-val").textContent = fmt(totalDiffVal);
+        document.getElementById("st-total-diff-val").className = totalDiffVal < 0 ? "text-red" : "text-green";
+      }
+
+      function renderCountRows() {
+        var errEl = document.getElementById("st-reserved-block-err");
+        errEl.classList.add("hidden");
+
+        document.getElementById("st-items-tbody").innerHTML = countRows.map(function (r, idx) {
+          var uom = r.prod.uoms.find(function (u) { return u.id === r.uomId; }) || r.prod.uoms[0];
+          var actualBase = r.countedQty * uom.factor;
+          var diffBase = actualBase - r.prod.onHand;
+          var diffVal = Math.round(diffBase * r.prod.avgCost);
+          var belowReserved = actualBase < r.prod.reserved;
+
+          var uomOpts = r.prod.uoms.map(function (u) {
+            return '<option value="' + u.id + '"' + (u.id === uom.id ? " selected" : "") + ">" + u.name + "</option>";
+          }).join("");
+
+          return (
+            '<tr data-st-row="' + idx + '">' +
+            '<td><div class="font-semibold">' + r.prod.name + '</div><div class="text-xs text-muted">' + r.prod.sku + " • <strong>" + r.prod.location + "</strong></div></td>" +
+            '<td class="text-right"><div><strong>' + r.prod.onHand + "</strong> " + r.prod.baseUom + '</div><div class="text-xs text-amber">Giữ chỗ: ' + r.prod.reserved + "</div></td>" +
+            '<td><select class="select st-uom-sel" data-idx="' + idx + '" style="min-height:34px;min-width:110px;">' + uomOpts + "</select></td>" +
+            '<td class="text-right"><input type="number" min="0" class="input st-cnt-inp" data-idx="' + idx + '" value="' + r.countedQty + '" style="width:90px;text-align:right;min-height:34px;' + (belowReserved ? "border-color:#dc2626;" : "") + '" />' +
+            '<div class="text-xs text-red font-bold' + (belowReserved ? "" : " hidden") + '" data-st-cell="warn">Thực tế &lt; Giữ chỗ (' + r.prod.reserved + ")!</div>" +
+            "</td>" +
+            '<td class="text-right font-bold ' + (diffBase < 0 ? "text-red" : diffBase > 0 ? "text-green" : "text-muted") + '" data-st-cell="diffBase">' + (diffBase > 0 ? "+" : "") + diffBase + " " + r.prod.baseUom + "</td>" +
+            '<td class="text-right font-bold ' + (diffVal < 0 ? "text-red" : diffVal > 0 ? "text-green" : "text-muted") + '" data-st-cell="diffVal">' + fmt(diffVal) + "</td>" +
+            "</tr>"
+          );
+        }).join("");
+
+        updateCountCalculations();
+
+        document.querySelectorAll(".st-uom-sel").forEach(function (sel) {
+          sel.addEventListener("change", function () {
+            var idx = Number(sel.getAttribute("data-idx"));
+            var oldFactor = (countRows[idx].prod.uoms.find(function (u) { return u.id === countRows[idx].uomId; }) || { factor: 1 }).factor;
+            var newUom = countRows[idx].prod.uoms.find(function (u) { return u.id === sel.value; });
+            var curBase = countRows[idx].countedQty * oldFactor;
+            countRows[idx].uomId = sel.value;
+            countRows[idx].countedQty = Number((curBase / newUom.factor).toFixed(2));
+            renderCountRows();
+          });
+        });
+        document.querySelectorAll(".st-cnt-inp").forEach(function (inp) {
+          inp.addEventListener("input", function () {
+            countRows[Number(inp.getAttribute("data-idx"))].countedQty = Math.max(0, Number(inp.value) || 0);
+            updateCountCalculations();
+          });
+        });
+      }
+
+      function saveStockTakeRecord(status) {
+        var scopeType = document.getElementById("st-scope-type").value;
+        var scopeTypeLabel = scopeType === "ALL" ? "Toàn kho" : "Theo Vị trí kệ";
+        var scopeLoc = scopeType === "ALL" ? "Tất cả kệ" : document.getElementById("st-scope-loc").value;
+        var diffQty = 0;
+        var diffVal = 0;
+        countRows.forEach(function (r) {
+          var uom = r.prod.uoms.find(function (u) { return u.id === r.uomId; }) || r.prod.uoms[0];
+          var actualBase = Math.round(r.countedQty * uom.factor);
+          var d = actualBase - r.prod.onHand;
+          diffQty += d;
+          diffVal += Math.round(d * r.prod.avgCost);
+          if (status === "BALANCED") {
+            r.prod.onHand = actualBase;
+            r.countedQty = actualBase;
+            r.uomId = r.prod.uoms[0].id;
+          }
+        });
+
+        var existing = M.stockTakes.find(function (s) { return s.code === activeStockTakeCode; });
+        if (existing) {
+          existing.scopeType = scopeTypeLabel;
+          existing.scopeLocation = scopeLoc;
+          existing.totalDiffQty = diffQty;
+          existing.totalDiffValue = diffVal;
+          existing.status = status;
+        } else {
+          M.stockTakes.unshift({
+            id: "ST-" + Date.now(),
+            code: activeStockTakeCode,
+            date: "07/12/2026 Vừa xong",
+            scopeType: scopeTypeLabel,
+            scopeLocation: scopeLoc,
+            totalDiffQty: diffQty,
+            totalDiffValue: diffVal,
+            status: status,
+            note: status === "BALANCED" ? "Đã cân bằng tồn kho thực tế" : "Phiếu kiểm lưu tạm"
+          });
+        }
+        flashStockTakeId = activeStockTakeCode;
+        M.persist();
+        renderStockTakeList();
+        renderCountRows();
+      }
+
+      document.getElementById("st-scope-type").addEventListener("change", function (e) {
+        document.getElementById("st-loc-group").classList.toggle("hidden", e.target.value === "ALL");
+        loadItemsForCount();
+      });
+      document.getElementById("st-scope-loc").addEventListener("change", loadItemsForCount);
+      document.getElementById("st-load-btn").addEventListener("click", loadItemsForCount);
+      document.getElementById("st-new-btn").addEventListener("click", function () {
+        activeStockTakeCode = "KK-20261207-" + String(M.stockTakes.length + 1).padStart(3, "0");
+        flashStockTakeId = null;
+        document.getElementById("st-active-code").textContent = activeStockTakeCode;
+        document.getElementById("st-status-badge").textContent = "Đang kiểm";
+        document.getElementById("st-status-badge").className = "badge badge-amber";
+        document.getElementById("st-action-banner").classList.add("hidden");
+        document.getElementById("st-draft-btn").disabled = false;
+        document.getElementById("st-balance-btn").disabled = false;
+        loadItemsForCount();
+        M.utils.showToast("Đã khởi tạo phiếu kiểm mới " + activeStockTakeCode + ".", "success");
+      });
+      document.getElementById("st-draft-btn").addEventListener("click", function () {
+        saveStockTakeRecord("DRAFT");
+        document.getElementById("st-status-badge").textContent = "Đang kiểm";
+        document.getElementById("st-status-badge").className = "badge badge-amber";
+        M.utils.showActionBanner("st-action-banner", {
+          tone: "blue",
+          title: "Đã lưu tạm phiếu kiểm " + activeStockTakeCode + "!",
+          detail: "Phiếu kiểm đang nằm ở danh sách bên trái (chưa cộng/trừ tồn kho).",
+          links: [{ label: "Mở Danh sách Sản phẩm", href: "products.html" }]
+        });
+        M.utils.showToast("Đã lưu tạm phiếu " + activeStockTakeCode + " vào danh sách bên trái.", "success");
+      });
+      document.getElementById("st-balance-btn").addEventListener("click", function () {
+        var blocked = countRows.filter(function (r) {
+          var uom = r.prod.uoms.find(function (u) { return u.id === r.uomId; });
+          return r.countedQty * uom.factor < r.prod.reserved;
+        });
+        var errEl = document.getElementById("st-reserved-block-err");
+        if (blocked.length) {
+          var blkProd = blocked[0].prod;
+          var holdOrd = M.salesOrders.find(function (o) {
+            return o.status === "CONFIRMED" && (o.items || []).some(function (it) { return it.productId === blkProd.id; });
+          });
+          var holdCode = holdOrd ? holdOrd.code : "DH-20261207-004";
+          var holdHref = holdOrd ? "../02_Ban_hang_POS/orders.html?open=" + encodeURIComponent(holdOrd.id) : "../02_Ban_hang_POS/orders.html";
+          errEl.classList.remove("hidden");
+          errEl.innerHTML =
+            "<strong>Không thể cân bằng kho:</strong> " + blkProd.name +
+            " có số lượng đếm thấp hơn hàng đang giữ chỗ (" + blkProd.reserved + " " + blkProd.baseUom +
+            " tại đơn <a href='" + holdHref + "' style='text-decoration:underline;'>" + holdCode + "</a>). Hãy hủy giữ hàng trước khi cân bằng!";
+          return;
+        }
+        errEl.classList.add("hidden");
+        saveStockTakeRecord("BALANCED");
+        document.getElementById("st-status-badge").textContent = "Đã cân bằng";
+        document.getElementById("st-status-badge").className = "badge badge-green";
+        document.getElementById("st-draft-btn").disabled = true;
+        document.getElementById("st-balance-btn").disabled = true;
+        M.utils.showActionBanner("st-action-banner", {
+          title: "Đã cân bằng tồn kho theo phiếu " + activeStockTakeCode + "!",
+          detail: "Số lượng thực tế mới đã được cập nhật vào kho hàng.",
+          links: [
+            { label: "Xem Tồn kho mới →", href: "products.html", primary: true },
+            { label: "+ Tạo phiếu kiểm tiếp theo", actionId: "st-ban-new", onClick: function () { document.getElementById("st-new-btn").click(); } }
+          ]
+        });
+        M.utils.showToast("Đã cân bằng tồn kho & lưu phiếu " + activeStockTakeCode + "!", "success");
+      });
+
+      loadItemsForCount();
+    })();
+  </script>
+</body>
+</html>

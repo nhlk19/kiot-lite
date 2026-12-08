@@ -1,0 +1,763 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nhập hàng & Trả hàng NCC — kiot</title>
+  <link rel="stylesheet" href="../_shared/styles.css" />
+</head>
+<body>
+  <div id="app-header"></div>
+
+  <main class="kiot-main">
+    <div class="page-header">
+      <div class="page-title-wrap">
+        <h1>Nhập hàng & Trả hàng NCC</h1>
+      </div>
+      <div class="page-actions">
+        <a class="btn btn-outline" href="suppliers.html">Công nợ Nhà cung cấp</a>
+      </div>
+    </div>
+
+    <div id="po-action-banner" class="hidden"></div>
+
+    <div class="card">
+      <div class="tabs" id="pu-main-tabs">
+        <button type="button" class="tab-btn active" data-tab="import">1. Phiếu nhập kho</button>
+        <button type="button" class="tab-btn" data-tab="return">2. Trả hàng cho NCC</button>
+      </div>
+
+      <!-- TAB 1: PURCHASE IMPORT -->
+      <div class="card-body tab-panel active" id="panel-import">
+        <div class="grid-4 mb-4" style="gap:12px;">
+          <div class="form-group">
+            <label class="form-label">Nhà cung cấp <span class="required">*</span></label>
+            <select class="select" id="po-supplier"></select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Ngày nhập kho <span class="required">*</span></label>
+            <input type="date" class="input" id="po-date" value="2026-12-07" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Kỳ hạn thanh toán (ngày)</label>
+            <input type="number" class="input" id="po-terms" value="15" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Ngày đến hạn dự kiến</label>
+            <input class="input" id="po-due-date" value="2026-12-22" readonly />
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between mb-2">
+          <h3 style="margin:0;font-size:15px;">Bảng hàng hóa nhập kho & Giá vốn cuối cùng</h3>
+          <button type="button" class="btn btn-soft btn-sm" id="po-add-row-btn">+ Thêm dòng hàng</button>
+        </div>
+
+        <div class="table-wrap mb-4">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Sản phẩm</th>
+                <th>ĐVT nhập</th>
+                <th class="text-right">SL</th>
+                <th class="text-right">Giá NCC</th>
+                <th class="text-right">CK dòng (đ)</th>
+                <th class="text-right">SL cơ sở</th>
+                <th class="text-right">Phân bổ Ship</th>
+                <th class="text-right">Giá vốn cuối cùng</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="po-items-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="grid-2" style="gap:16px;">
+          <!-- Left: Discount & Costs -->
+          <div style="display:flex;flex-direction:column;gap:14px;">
+            <div class="card card-body" style="background:#f8fafc;padding:14px;">
+              <div class="flex items-center justify-between gap-2 mb-2">
+                <span class="font-bold text-sm">Chiết khấu tổng phiếu</span>
+                <div class="flex gap-1 items-center">
+                  <input type="number" min="0" class="input" id="po-order-disc" value="500000" style="width:120px;min-height:34px;text-align:right;font-weight:700;" />
+                  <select class="select" id="po-order-disc-type" style="width:74px;min-height:34px;padding:4px 8px;">
+                    <option value="VND">VNĐ</option>
+                    <option value="PCT">%</option>
+                  </select>
+                </div>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-bold text-sm">Cách chia phí vận chuyển:</span>
+                <select class="select" id="po-alloc-method" style="width:200px;min-height:34px;">
+                  <option value="BY_VALUE">Theo giá trị tiền hàng</option>
+                  <option value="BY_QUANTITY">Theo số lượng</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="card card-body" style="padding:14px;">
+              <div class="flex items-center justify-between mb-2">
+                <span class="font-bold text-sm">Chi phí mua hàng (Vận chuyển, bốc dỡ)</span>
+                <button type="button" class="btn btn-outline btn-sm" id="po-add-cost-btn">+ Thêm chi phí</button>
+              </div>
+              <div id="po-costs-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+            </div>
+          </div>
+
+          <!-- Right: Payment to Supplier -->
+          <div class="card card-body" style="background:#f0fdf4;border-color:#bbf7d0;display:flex;flex-direction:column;gap:10px;">
+            <h3 style="margin:0;font-size:15px;color:#15803d;">Tổng kết & Thanh toán Nhà cung cấp</h3>
+            <div class="flex justify-between text-sm"><span>Tiền hàng thuần (sau CK dòng & phiếu):</span><strong id="po-net-goods">0đ</strong></div>
+            <div class="flex justify-between text-sm text-green hidden" id="po-sup-diff-row">
+              <span id="po-sup-diff-label">Phí chênh lệch (trả cùng NCC):</span>
+              <strong id="po-sup-cost">+0đ</strong>
+            </div>
+            <div class="flex justify-between text-sm text-amber"><span>Chi phí trả riêng nhà xe (trừ ví ngay):</span><strong id="po-car-cost">0đ</strong></div>
+            <div style="border-top:1px dashed #86efac;padding-top:8px;display:flex;justify-content:space-between;font-size:16px;">
+              <strong>Tổng phải trả NCC:</strong>
+              <strong id="po-total-payable" class="text-green">0đ</strong>
+            </div>
+            <div class="grid-2" style="gap:10px;margin-top:4px;">
+              <div class="form-group">
+                <label class="form-label">Ví trả ngay NCC</label>
+                <select class="select" id="po-pay-wallet"></select>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Số tiền trả ngay NCC</label>
+                <input type="number" min="0" class="input" id="po-paid-now" value="10000000" style="text-align:right;font-weight:700;" />
+              </div>
+            </div>
+            <div class="flex justify-between text-sm">
+              <span>Còn nợ nhà cung cấp:</span>
+              <strong id="po-remain-debt" class="text-red">0đ</strong>
+            </div>
+            <div class="flex justify-end gap-2 mt-2">
+              <button type="button" class="btn btn-outline" id="po-save-draft">Lưu nháp</button>
+              <button type="button" class="btn btn-primary" id="po-complete-btn">Hoàn thành nhập kho</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: PURCHASE RETURN -->
+      <div class="card-body tab-panel" id="panel-return">
+        <div class="grid-3 mb-3" style="gap:12px;">
+          <div class="form-group">
+            <label class="form-label">Nhà cung cấp <span class="required">*</span></label>
+            <select class="select" id="pr-supplier"></select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Đối chiếu phiếu nhập gốc (nếu có)</label>
+            <select class="select" id="pr-po-ref"></select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Hình thức xử lý tiền hoàn</label>
+            <select class="select" id="pr-mode">
+              <option value="OFFSET_AP">Trừ thẳng vào nợ nhà cung cấp</option>
+              <option value="CASH_REFUND">Thu tiền hoàn về ví</option>
+            </select>
+          </div>
+        </div>
+        <div id="pr-wallet-wrap" class="form-group mb-4 hidden" style="max-width:340px;">
+          <label class="form-label">Ví nhận tiền hoàn từ NCC</label>
+          <select class="select" id="pr-wallet"></select>
+        </div>
+
+        <div class="table-wrap mb-4">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Sản phẩm</th>
+                <th>ĐVT trả</th>
+                <th class="text-right">Tồn khả dụng</th>
+                <th class="text-right">SL trả *</th>
+                <th class="text-right">Đơn giá NCC nhận lại</th>
+                <th class="text-right">Thành tiền hoàn</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="font-semibold">Dầu nhớt Motul 7100 10W-50 (1L)</td>
+                <td>Thùng (12 Chai)</td>
+                <td class="text-right text-green font-bold" id="pr-motul-avail">0 Chai (0 Thùng)</td>
+                <td class="text-right"><input type="number" min="1" max="10" value="1" id="pr-qty" class="input" style="width:85px;text-align:right;min-height:34px;" /></td>
+                <td class="text-right"><input type="number" value="2300000" id="pr-price" class="input" style="width:130px;text-align:right;min-height:34px;" /></td>
+                <td class="text-right font-bold text-green" id="pr-line-total">2.300.000đ</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="flex justify-end">
+          <button type="button" class="btn btn-primary" id="pr-complete-btn">Hoàn thành Trả hàng NCC</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card mt-4">
+      <div class="card-header">
+        <h3 class="card-title">Lịch sử Phiếu nhập kho</h3>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Mã phiếu & Ngày</th>
+              <th>Nhà cung cấp</th>
+              <th>Trạng thái</th>
+              <th class="text-right">Tổng phải trả NCC</th>
+              <th class="text-right">Đã trả</th>
+              <th class="text-right">Còn nợ</th>
+              <th>Hạn trả</th>
+              <th class="text-right">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody id="po-history-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <script src="../_shared/icons.js"></script>
+  <script src="../_shared/mock-data.js"></script>
+  <script src="../_shared/layout.js"></script>
+  <script>
+    (function () {
+      window.KiotLayout.renderAppShell({
+        basePath: "..",
+        activeMenu: "partners",
+        activeSub: "purchases"
+      });
+
+      var M = window.KiotMock;
+      var fmt = M.utils.formatVND;
+
+      // Tabs
+      function switchTab(tab) {
+        document.querySelectorAll("#pu-main-tabs .tab-btn").forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-tab") === tab); });
+        document.querySelectorAll(".tab-panel").forEach(function (p) { p.classList.toggle("active", p.id === "panel-" + tab); });
+      }
+      document.querySelectorAll("#pu-main-tabs .tab-btn").forEach(function (btn) {
+        btn.addEventListener("click", function () { switchTab(btn.getAttribute("data-tab")); });
+      });
+      if (M.utils.getQueryParam("tab") === "return") switchTab("return");
+
+      // Populate selects
+      var supOpts = M.suppliers.map(function (s) { return '<option value="' + s.id + '">' + s.name + "</option>"; }).join("");
+      document.getElementById("po-supplier").innerHTML = supOpts;
+      document.getElementById("pr-supplier").innerHTML = supOpts;
+      var activeWallets = M.catalogs.getActive("fundAccounts");
+      document.getElementById("po-pay-wallet").innerHTML = activeWallets.map(function (a) {
+        return '<option value="' + a.id + '">' + a.name + "</option>";
+      }).join("");
+      if (activeWallets.some(function (a) { return a.id === "ACC_BUSINESS"; })) {
+        document.getElementById("po-pay-wallet").value = "ACC_BUSINESS";
+      }
+
+      var costTypes = M.catalogs.getActive("purchaseCostTypes");
+      var qpProdId = M.utils.getQueryParam("productId");
+      var initProd = qpProdId ? M.products.find(function (p) { return p.id === qpProdId; }) : null;
+      var poItems = initProd
+        ? [{ productId: initProd.id, uomId: (initProd.uoms.find(function (u) { return u.isDefaultPurchase; }) || initProd.uoms[initProd.uoms.length - 1]).id, qty: 10, vendorCost: Math.round((initProd.avgCost || 50000) * ((initProd.uoms.find(function (u) { return u.isDefaultPurchase; }) || initProd.uoms[0]).factor || 1)), itemDisc: 0 }]
+        : [
+            { productId: "SP-0001", uomId: "UOM-1-3", qty: 5, vendorCost: 1980000, itemDisc: 100000 },
+            { productId: "SP-0002", uomId: "UOM-2-2", qty: 8, vendorCost: 330000, itemDisc: 0 }
+          ];
+      var poCosts = [
+        { type: costTypes[0] ? costTypes[0].name : "Cước xe tải", amount: 450000, paidTo: costTypes[0] ? costTypes[0].defaultPaidTo : "CARRIER", walletId: activeWallets[0] ? activeWallets[0].id : "ACC_CASH" }
+      ];
+
+      function recalcDueDate() {
+        var dtStr = document.getElementById("po-date").value;
+        var days = Math.max(0, Number(document.getElementById("po-terms").value) || 0);
+        if (!dtStr) return;
+        var d = new Date(dtStr + "T00:00:00Z");
+        if (isNaN(d.getTime())) return;
+        d.setUTCDate(d.getUTCDate() + days);
+        document.getElementById("po-due-date").value = d.toISOString().slice(0, 10);
+      }
+      document.getElementById("po-date").addEventListener("change", recalcDueDate);
+      document.getElementById("po-terms").addEventListener("input", recalcDueDate);
+
+      function computePoCalculation() {
+        var rawDisc = Math.max(0, Number(document.getElementById("po-order-disc").value) || 0);
+        var discType = document.getElementById("po-order-disc-type").value;
+        var method = document.getElementById("po-alloc-method").value;
+
+        var rows = poItems.map(function (it) {
+          var prod = M.products.find(function (p) { return p.id === it.productId; });
+          var uom = prod.uoms.find(function (u) { return u.id === it.uomId; }) || prod.uoms[0];
+          var baseQty = it.qty * uom.factor;
+          var gross = Math.round(it.qty * it.vendorCost);
+          var afterItemCk = Math.max(0, gross - (Number(it.itemDisc) || 0));
+          return { it: it, prod: prod, uom: uom, baseQty: baseQty, afterItemCk: afterItemCk };
+        });
+
+        var S = rows.reduce(function (s, r) { return s + r.afterItemCk; }, 0);
+        var orderDisc = discType === "PCT" ? Math.round(S * rawDisc / 100) : rawDisc;
+        orderDisc = Math.min(S, orderDisc);
+        var sumAllocCk = 0;
+        rows.forEach(function (r, idx) {
+          var allocCk = 0;
+          if (S > 0 && orderDisc > 0) {
+            allocCk = idx === rows.length - 1 ? orderDisc - sumAllocCk : Math.round(orderDisc * r.afterItemCk / S);
+            sumAllocCk += allocCk;
+          }
+          r.allocCk = allocCk;
+          r.netGoods = Math.max(0, r.afterItemCk - allocCk);
+        });
+
+        var netGoodsTotal = rows.reduce(function (s, r) { return s + r.netGoods; }, 0);
+        var qBaseTotal = rows.reduce(function (s, r) { return s + r.baseQty; }, 0);
+        var totalCost = poCosts.reduce(function (s, c) { return s + (Number(c.amount) || 0); }, 0);
+        var sumAllocCost = 0;
+
+        rows.forEach(function (r, idx) {
+          var ac = 0;
+          if (totalCost > 0) {
+            if (idx === rows.length - 1) {
+              ac = totalCost - sumAllocCost;
+            } else if (method === "BY_QUANTITY" && qBaseTotal > 0) {
+              ac = Math.round(totalCost * r.baseQty / qBaseTotal);
+            } else if (netGoodsTotal > 0) {
+              ac = Math.round(totalCost * r.netGoods / netGoodsTotal);
+            }
+            sumAllocCost += ac;
+          }
+          r.allocCost = ac;
+          r.actualUnitCost = r.baseQty > 0 ? Math.round((r.netGoods + r.allocCost) / r.baseQty) : 0;
+          r.newAvgCost = (r.prod.onHand + r.baseQty) > 0
+            ? Math.round(((r.prod.onHand * r.prod.avgCost) + r.netGoods + r.allocCost) / (r.prod.onHand + r.baseQty))
+            : r.actualUnitCost;
+        });
+
+        var supCosts = poCosts.filter(function (c) { return c.paidTo === "SUPPLIER"; });
+        var supCost = supCosts.reduce(function (s, c) { return s + (Number(c.amount) || 0); }, 0);
+        var supTypes = supCosts.map(function (c) { return c.type; }).filter(function (v, i, a) { return v && a.indexOf(v) === i; });
+        var carCost = poCosts.filter(function (c) { return c.paidTo === "CARRIER"; }).reduce(function (s, c) { return s + (Number(c.amount) || 0); }, 0);
+        var totalPayable = netGoodsTotal + supCost;
+        var paidNow = Math.min(totalPayable, Math.max(0, Number(document.getElementById("po-paid-now").value) || 0));
+        return {
+          rows: rows,
+          netGoodsTotal: netGoodsTotal,
+          hasSupCostRow: supCosts.length > 0,
+          supTypes: supTypes,
+          supCost: supCost,
+          carCost: carCost,
+          totalPayable: totalPayable,
+          paidNow: paidNow,
+          remain: Math.max(0, totalPayable - paidNow)
+        };
+      }
+
+      function updatePurchaseNumbers() {
+        var calc = computePoCalculation();
+        calc.rows.forEach(function (r, idx) {
+          var tr = document.querySelector('#po-items-tbody tr[data-row-idx="' + idx + '"]');
+          if (!tr) return;
+          tr.querySelector('[data-cell="baseQty"]').textContent = r.baseQty + " " + r.prod.baseUom;
+          tr.querySelector('[data-cell="allocCost"]').textContent = "+" + fmt(r.allocCost);
+          tr.querySelector('[data-cell="newAvgCost"]').textContent = fmt(r.newAvgCost);
+        });
+        document.getElementById("po-net-goods").textContent = fmt(calc.netGoodsTotal);
+        var supDiffRow = document.getElementById("po-sup-diff-row");
+        if (supDiffRow) supDiffRow.classList.toggle("hidden", !calc.hasSupCostRow);
+        var supDiffLbl = document.getElementById("po-sup-diff-label");
+        if (supDiffLbl) {
+          supDiffLbl.textContent = calc.supTypes.length
+            ? "Phí chênh lệch (" + calc.supTypes.join(", ") + " — trả cùng NCC):"
+            : "Phí chênh lệch (trả cùng NCC):";
+        }
+        document.getElementById("po-sup-cost").textContent = "+" + fmt(calc.supCost);
+        document.getElementById("po-car-cost").textContent = fmt(calc.carCost);
+        document.getElementById("po-total-payable").textContent = fmt(calc.totalPayable);
+        document.getElementById("po-remain-debt").textContent = fmt(calc.remain);
+      }
+
+      function renderPurchaseCalc() {
+        var calc = computePoCalculation();
+        document.getElementById("po-items-tbody").innerHTML = calc.rows.map(function (r, idx) {
+          var prodOpts = M.products.map(function (p) { return '<option value="' + p.id + '"' + (p.id === r.prod.id ? " selected" : "") + ">" + p.name + "</option>"; }).join("");
+          var uomOpts = r.prod.uoms.map(function (u) { return '<option value="' + u.id + '"' + (u.id === r.uom.id ? " selected" : "") + ">" + u.name + "</option>"; }).join("");
+          return (
+            '<tr data-row-idx="' + idx + '">' +
+            '<td><select class="select po-prod-sel" data-idx="' + idx + '" style="min-width:170px;min-height:34px;">' + prodOpts + "</select></td>" +
+            '<td><select class="select po-uom-sel" data-idx="' + idx + '" style="min-width:110px;min-height:34px;">' + uomOpts + "</select></td>" +
+            '<td class="text-right"><input type="number" min="1" class="input po-qty-inp" data-idx="' + idx + '" value="' + r.it.qty + '" style="width:65px;min-height:34px;text-align:right;" /></td>' +
+            '<td class="text-right"><input type="number" min="0" class="input po-cost-inp" data-idx="' + idx + '" value="' + r.it.vendorCost + '" style="width:105px;min-height:34px;text-align:right;" /></td>' +
+            '<td class="text-right"><input type="number" min="0" class="input po-disc-inp" data-idx="' + idx + '" value="' + r.it.itemDisc + '" style="width:92px;min-height:34px;text-align:right;" /></td>' +
+            '<td class="text-right text-muted" data-cell="baseQty">' + r.baseQty + " " + r.prod.baseUom + "</td>" +
+            '<td class="text-right text-blue" data-cell="allocCost">+' + fmt(r.allocCost) + "</td>" +
+            '<td class="text-right"><strong class="text-green" data-cell="newAvgCost">' + fmt(r.newAvgCost) + '</strong><div class="text-xs text-muted">Cũ: ' + fmt(r.prod.avgCost) + "</div></td>" +
+            '<td class="text-right">' + (poItems.length > 1 ? '<button type="button" class="btn btn-ghost btn-sm text-red po-del-row" data-idx="' + idx + '" title="Xóa dòng hàng">✕</button>' : "") + "</td>" +
+            "</tr>"
+          );
+        }).join("");
+
+        // Bind row listeners (without rebuilding DOM during numeric typing)
+        document.querySelectorAll(".po-prod-sel").forEach(function (s) {
+          s.addEventListener("change", function () {
+            var idx = Number(s.getAttribute("data-idx"));
+            var p = M.products.find(function (x) { return x.id === s.value; });
+            poItems[idx].productId = p.id;
+            poItems[idx].uomId = p.uoms[p.uoms.length - 1].id;
+            renderPurchaseCalc();
+          });
+        });
+        document.querySelectorAll(".po-uom-sel").forEach(function (s) {
+          s.addEventListener("change", function () { poItems[Number(s.getAttribute("data-idx"))].uomId = s.value; renderPurchaseCalc(); });
+        });
+        document.querySelectorAll(".po-qty-inp").forEach(function (i) {
+          i.addEventListener("input", function () { poItems[Number(i.getAttribute("data-idx"))].qty = Math.max(1, Number(i.value) || 1); updatePurchaseNumbers(); });
+        });
+        document.querySelectorAll(".po-cost-inp").forEach(function (i) {
+          i.addEventListener("input", function () { poItems[Number(i.getAttribute("data-idx"))].vendorCost = Math.max(0, Number(i.value) || 0); updatePurchaseNumbers(); });
+        });
+        document.querySelectorAll(".po-disc-inp").forEach(function (i) {
+          i.addEventListener("input", function () { poItems[Number(i.getAttribute("data-idx"))].itemDisc = Math.max(0, Number(i.value) || 0); updatePurchaseNumbers(); });
+        });
+        document.querySelectorAll(".po-del-row").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var idx = Number(btn.getAttribute("data-idx"));
+            var removed = poItems.splice(idx, 1)[0];
+            var rp = removed ? M.products.find(function (p) { return p.id === removed.productId; }) : null;
+            renderPurchaseCalc();
+            M.utils.showToast("Đã bỏ \"" + (rp ? rp.name : "dòng hàng") + "\" khỏi phiếu nhập.", "warning");
+          });
+        });
+
+        updatePurchaseNumbers();
+      }
+
+      function renderCostsList() {
+        var costTypes = M.catalogs.getActive("purchaseCostTypes");
+        var wallets = M.catalogs.getActive("fundAccounts");
+        document.getElementById("po-costs-list").innerHTML = poCosts.map(function (c, idx) {
+          var walletOpts = wallets.map(function (a) { return '<option value="' + a.id + '"' + (a.id === c.walletId ? " selected" : "") + ">" + a.name + "</option>"; }).join("");
+          var typeOpts = costTypes.map(function (ct) {
+            return '<option value="' + ct.name + '"' + (ct.name === c.type ? " selected" : "") + ">" + ct.name + "</option>";
+          }).join("");
+          return (
+            '<div class="cost-row-grid">' +
+            '  <select class="select po-c-type" data-idx="' + idx + '" style="min-height:34px;">' + typeOpts + "</select>" +
+            '  <input type="number" class="input po-c-amt" data-idx="' + idx + '" value="' + c.amount + '" style="min-height:34px;text-align:right;" />' +
+            '  <select class="select po-c-to" data-idx="' + idx + '" style="min-height:34px;">' +
+            '    <option value="CARRIER"' + (c.paidTo === "CARRIER" ? " selected" : "") + '>Trả riêng nhà xe</option>' +
+            '    <option value="SUPPLIER"' + (c.paidTo === "SUPPLIER" ? " selected" : "") + '>Trả cùng NCC</option>' +
+            "  </select>" +
+            (c.paidTo === "CARRIER"
+              ? '<select class="select po-c-wal" data-idx="' + idx + '" style="min-height:34px;">' + walletOpts + "</select>"
+              : '<span class="badge badge-green">Cộng vào nợ NCC</span>') +
+            '  <button type="button" class="btn btn-ghost btn-sm text-red po-c-del" data-idx="' + idx + '" title="Xóa phí">✕</button>' +
+            "</div>"
+          );
+        }).join("");
+
+        document.querySelectorAll(".po-c-type").forEach(function (sel) {
+          sel.addEventListener("change", function () {
+            var idx = Number(sel.getAttribute("data-idx"));
+            poCosts[idx].type = sel.value;
+            var match = M.purchaseCostTypes.find(function (ct) { return ct.name === sel.value; });
+            if (match && match.defaultPaidTo) poCosts[idx].paidTo = match.defaultPaidTo;
+            renderCostsList();
+            renderPurchaseCalc();
+          });
+        });
+        document.querySelectorAll(".po-c-amt").forEach(function (inp) {
+          inp.addEventListener("input", function () { poCosts[Number(inp.getAttribute("data-idx"))].amount = Math.max(0, Number(inp.value) || 0); updatePurchaseNumbers(); });
+        });
+        document.querySelectorAll(".po-c-to").forEach(function (sel) {
+          sel.addEventListener("change", function () {
+            poCosts[Number(sel.getAttribute("data-idx"))].paidTo = sel.value;
+            renderCostsList();
+            renderPurchaseCalc();
+          });
+        });
+        document.querySelectorAll(".po-c-wal").forEach(function (sel) {
+          sel.addEventListener("change", function () {
+            poCosts[Number(sel.getAttribute("data-idx"))].walletId = sel.value;
+          });
+        });
+        document.querySelectorAll(".po-c-del").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var removed = poCosts.splice(Number(btn.getAttribute("data-idx")), 1)[0];
+            renderCostsList();
+            renderPurchaseCalc();
+            if (removed) M.utils.showToast("Đã xóa chi phí \"" + removed.type + "\".", "warning");
+          });
+        });
+      }
+
+      var flashPoCode = null;
+      function renderPoHistory() {
+        document.getElementById("po-history-tbody").innerHTML = M.purchaseOrders.map(function (p) {
+          var isHi = flashPoCode && p.code === flashPoCode;
+          var badge = p.status === "DRAFT"
+            ? '<span class="badge badge-gray">Lưu nháp</span>'
+            : p.remainingDebt > 0
+              ? '<span class="badge badge-amber">Đã nhập • Còn nợ</span>'
+              : '<span class="badge badge-green">Đã thanh toán đủ</span>';
+          return (
+            '<tr' + (isHi ? ' class="row-flash row-highlight-saved"' : "") + ">" +
+            '<td><div class="font-bold">' + p.code + '</div><div class="text-xs text-muted">' + p.date + "</div></td>" +
+            '<td class="font-semibold">' + p.supplierName + "</td>" +
+            "<td>" + badge + "</td>" +
+            '<td class="text-right font-bold">' + fmt(p.totalPayable) + "</td>" +
+            '<td class="text-right text-green font-semibold">' + fmt(p.paidAmount) + "</td>" +
+            '<td class="text-right font-bold ' + (p.remainingDebt > 0 ? "text-red" : "text-muted") + '">' + fmt(p.remainingDebt) + "</td>" +
+            '<td class="text-xs text-muted">' + (p.dueDate || "—") + "</td>" +
+            '<td class="text-right">' +
+            (p.status === "DRAFT"
+              ? '<button type="button" class="btn btn-danger-outline btn-sm po-del-draft" data-po-id="' + p.id + '">Xóa nháp</button>'
+              : '<a class="btn btn-ghost btn-sm" href="suppliers.html">Sổ nợ →</a>') +
+            "</td>" +
+            "</tr>"
+          );
+        }).join("");
+
+        document.querySelectorAll(".po-del-draft").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var id = btn.getAttribute("data-po-id");
+            var po = M.purchaseOrders.find(function (x) { return x.id === id; });
+            M.utils.confirmDialog({
+              title: "Xóa phiếu nhập nháp " + (po ? po.code : "") + "?",
+              message: "Phiếu nháp chưa cộng tồn kho và sẽ bị xóa khỏi danh sách.",
+              confirmText: "Xóa nháp",
+              confirmTone: "danger",
+              onConfirm: function () {
+                var idx = M.purchaseOrders.findIndex(function (x) { return x.id === id; });
+                if (idx !== -1) M.purchaseOrders.splice(idx, 1);
+                M.persist();
+                renderPoHistory();
+                M.utils.showToast("Đã xóa phiếu nháp " + (po ? po.code : "") + ".", "warning");
+              }
+            });
+          });
+        });
+      }
+
+      document.getElementById("po-add-row-btn").addEventListener("click", function () {
+        var usedIds = poItems.map(function (x) { return x.productId; });
+        var nextProd = M.products.find(function (p) { return p.isActive && usedIds.indexOf(p.id) === -1; }) || M.products.find(function (p) { return p.isActive; });
+        if (!nextProd) return;
+        var defUom = nextProd.uoms.find(function (u) { return u.isDefaultPurchase; }) || nextProd.uoms[nextProd.uoms.length - 1];
+        poItems.push({ productId: nextProd.id, uomId: defUom.id, qty: 2, vendorCost: Math.round(nextProd.avgCost * defUom.factor * 0.95), itemDisc: 0 });
+        renderPurchaseCalc();
+        M.utils.showToast("Đã thêm dòng \"" + nextProd.name + "\" vào phiếu nhập.", "success");
+      });
+      document.getElementById("po-add-cost-btn").addEventListener("click", function () {
+        var cts = M.catalogs.getActive("purchaseCostTypes");
+        var tpl = cts[1] || cts[0] || { name: "Chi phí khác", defaultPaidTo: "CARRIER" };
+        var defW = M.catalogs.getActive("fundAccounts")[0];
+        poCosts.push({ type: tpl.name, amount: 150000, paidTo: tpl.defaultPaidTo || "CARRIER", walletId: defW ? defW.id : "ACC_CASH" });
+        renderCostsList();
+        renderPurchaseCalc();
+        M.utils.showToast("Đã thêm dòng chi phí \"" + tpl.name + "\".", "success");
+      });
+      ["po-order-disc", "po-order-disc-type", "po-alloc-method", "po-paid-now"].forEach(function (id) {
+        document.getElementById(id).addEventListener("input", updatePurchaseNumbers);
+        document.getElementById(id).addEventListener("change", updatePurchaseNumbers);
+      });
+
+      function computePoSnapshot() {
+        return computePoCalculation();
+      }
+
+      function savePurchaseOrder(status) {
+        var supId = document.getElementById("po-supplier").value;
+        var sup = M.suppliers.find(function (s) { return s.id === supId; }) || M.suppliers[0];
+        var snap = computePoSnapshot();
+        var code = "PN-20261207-0" + String(M.purchaseOrders.length + 1).padStart(2, "0");
+        var poDateVal = document.getElementById("po-date").value || "2026-12-07";
+        var poDueVal = document.getElementById("po-due-date").value || "2026-12-22";
+        var poRemainVal = status === "DRAFT" ? snap.totalPayable : snap.remain;
+        var poObj = {
+          id: "PO-" + Date.now(),
+          code: code,
+          date: poDateVal,
+          dueDate: poDueVal,
+          supplierId: sup.id,
+          supplierName: sup.name,
+          status: status,
+          paymentStatus: status === "DRAFT" ? "UNPAID" : (snap.remain <= 0 ? "PAID" : snap.paidNow > 0 ? "PARTIAL" : "UNPAID"),
+          allocationMethod: document.getElementById("po-alloc-method").value,
+          netGoodsTotal: snap.netGoodsTotal,
+          supplierCostTotal: snap.supCost,
+          carrierCostTotal: snap.carCost,
+          totalPayable: snap.totalPayable,
+          paidAmount: status === "DRAFT" ? 0 : snap.paidNow,
+          remainingDebt: poRemainVal,
+          dueBadge: status === "DRAFT" ? "Trong hạn" : M.utils.computePoDueBadge(poDueVal, poRemainVal),
+          itemsCount: snap.rows.length
+        };
+        M.purchaseOrders.unshift(poObj);
+        flashPoCode = code;
+
+        if (status === "COMPLETED") {
+          snap.rows.forEach(function (r) {
+            r.prod.onHand += r.baseQty;
+            r.prod.avgCost = r.newAvgCost;
+            r.prod.hasTx = true;
+          });
+          sup.totalPurchased = (sup.totalPurchased || 0) + snap.totalPayable;
+          sup.currentDebt = (sup.currentDebt || 0) + snap.remain;
+          M.utils.refreshSupplierDueCounts(sup.id);
+
+          var payWalId = document.getElementById("po-pay-wallet").value;
+          var payAcc = M.fundAccounts.find(function (a) { return a.id === payWalId; });
+          if (snap.paidNow > 0 && payAcc) {
+            payAcc.currentBalance -= snap.paidNow;
+            payAcc.totalOut = (payAcc.totalOut || 0) + snap.paidNow;
+            M.cashTransactions.unshift({
+              id: "TX-" + Date.now(), code: "PC-NH-" + code.slice(-3), time: "07/12 Vừa xong",
+              accountId: payAcc.id, accountName: payAcc.name, type: "EXPENSE", amount: snap.paidNow,
+              balanceAfter: payAcc.currentBalance, includeInPnl: false, segment: "SHARED",
+              source: "Tự động", refCode: code, note: "Thanh toán nhập hàng " + sup.name
+            });
+          }
+          poCosts.forEach(function (c, i) {
+            var amt = Number(c.amount) || 0;
+            if (c.paidTo === "CARRIER" && amt > 0) {
+              var w = M.fundAccounts.find(function (a) { return a.id === c.walletId; });
+              if (w) {
+                w.currentBalance -= amt;
+                w.totalOut = (w.totalOut || 0) + amt;
+                M.cashTransactions.unshift({
+                  id: "TX-SHIP-" + Date.now() + "-" + i, code: "PC-XE-" + code.slice(-3), time: "07/12 Vừa xong",
+                  accountId: w.id, accountName: w.name, type: "EXPENSE", amount: amt,
+                  balanceAfter: w.currentBalance, includeInPnl: false, segment: "SHARED",
+                  source: "Tự động", refCode: code, note: "Trả riêng nhà xe (" + c.type + ") cho phiếu " + code
+                });
+              }
+            }
+          });
+        }
+
+        M.persist();
+        renderPoHistory();
+        renderPurchaseCalc();
+        renderPurchaseReturnPanel();
+
+        if (status === "DRAFT") {
+          M.utils.showActionBanner("po-action-banner", {
+            tone: "blue",
+            title: "Đã lưu nháp phiếu nhập " + code + "!",
+            detail: "Phiếu nháp đã xuất hiện ở bảng Lịch sử bên dưới (chưa cộng tồn kho & chưa ghi nợ).",
+            links: []
+          });
+          M.utils.showToast("Đã lưu nháp phiếu nhập " + code + ".", "success");
+        } else {
+          M.utils.showActionBanner("po-action-banner", {
+            title: "Hoàn thành nhập kho phiếu " + code + " (" + sup.name + ")!",
+            detail: "Đã cộng tồn kho, cập nhật Giá vốn BQ mới" + (snap.remain > 0 ? ", ghi nợ NCC " + fmt(snap.remain) : "") + " & trừ ví Sổ quỹ.",
+            links: [
+              { label: "Xem Tồn kho & Giá vốn mới", href: "../03_Kho_hang_hoa/products.html", primary: true },
+              { label: "Xem Công nợ NCC", href: "suppliers.html" },
+              { label: "Xem Sổ quỹ", href: "../05_Tai_chinh_Bao_cao/cashbook.html" }
+            ]
+          });
+          M.utils.showToast("Hoàn thành nhập kho phiếu " + code + "!", "success");
+        }
+      }
+
+      document.getElementById("po-save-draft").addEventListener("click", function () { savePurchaseOrder("DRAFT"); });
+      document.getElementById("po-complete-btn").addEventListener("click", function () { savePurchaseOrder("COMPLETED"); });
+
+      // Purchase Return calc & dynamic state
+      document.getElementById("pr-wallet").innerHTML = activeWallets.map(function (a) {
+        return '<option value="' + a.id + '">' + a.name + "</option>";
+      }).join("");
+
+      function renderPurchaseReturnPanel() {
+        var supId = document.getElementById("pr-supplier").value;
+        var pos = M.purchaseOrders.filter(function (p) { return p.supplierId === supId && p.status !== "DRAFT" && p.remainingDebt > 0; });
+        document.getElementById("pr-po-ref").innerHTML =
+          pos.map(function (p) {
+            return '<option value="' + p.code + '">' + p.code + " (Còn nợ " + fmt(p.remainingDebt) + ")</option>";
+          }).join("") +
+          '<option value="">Trả hàng tự do theo NCC</option>';
+
+        var motul = M.products.find(function (x) { return x.id === "SP-0005"; });
+        var availBase = motul ? Math.max(0, (motul.onHand || 0) - (motul.reserved || 0)) : 0;
+        var maxBox = Math.floor(availBase / 12);
+        document.getElementById("pr-motul-avail").textContent = availBase + " Chai (" + maxBox + " Thùng)";
+        var qtyInp = document.getElementById("pr-qty");
+        qtyInp.max = String(Math.max(1, maxBox));
+        document.getElementById("pr-wallet-wrap").classList.toggle("hidden", document.getElementById("pr-mode").value !== "CASH_REFUND");
+      }
+
+      function recalcPr() {
+        var q = Math.max(1, Number(document.getElementById("pr-qty").value) || 1);
+        var p = Math.max(0, Number(document.getElementById("pr-price").value) || 0);
+        document.getElementById("pr-line-total").textContent = fmt(q * p);
+      }
+      document.getElementById("pr-supplier").addEventListener("change", renderPurchaseReturnPanel);
+      document.getElementById("pr-mode").addEventListener("change", renderPurchaseReturnPanel);
+      document.getElementById("pr-qty").addEventListener("input", recalcPr);
+      document.getElementById("pr-price").addEventListener("input", recalcPr);
+      document.getElementById("pr-complete-btn").addEventListener("click", function () {
+        var supId = document.getElementById("pr-supplier").value;
+        var sup = M.suppliers.find(function (s) { return s.id === supId; }) || M.suppliers[0];
+        var mode = document.getElementById("pr-mode").value;
+        var poRefCode = document.getElementById("pr-po-ref").value;
+        var q = Math.max(1, Number(document.getElementById("pr-qty").value) || 1);
+        var p = Math.max(0, Number(document.getElementById("pr-price").value) || 0);
+        var total = q * p;
+        var motul = M.products.find(function (x) { return x.id === "SP-0005"; });
+        var availBase = motul ? Math.max(0, (motul.onHand || 0) - (motul.reserved || 0)) : 0;
+        if (motul && q * 12 > availBase) {
+          M.utils.showToast("Vượt tồn khả dụng Motul (" + availBase + " Chai = " + Math.floor(availBase / 12) + " Thùng)!", "error");
+          return;
+        }
+        if (motul) motul.onHand = Math.max(0, motul.onHand - q * 12);
+        if (mode === "OFFSET_AP") {
+          sup.currentDebt = Math.max(0, (sup.currentDebt || 0) - total);
+          var left = total;
+          var targetPos = poRefCode
+            ? M.purchaseOrders.filter(function (po) { return po.code === poRefCode; })
+            : M.purchaseOrders.filter(function (po) { return po.supplierId === sup.id && po.status !== "DRAFT" && po.remainingDebt > 0; });
+          targetPos.forEach(function (po) {
+            if (left <= 0 || po.remainingDebt <= 0) return;
+            var cut = Math.min(po.remainingDebt, left);
+            po.remainingDebt -= cut;
+            po.paymentStatus = po.remainingDebt <= 0 ? "PAID" : "PARTIAL";
+            if (po.remainingDebt <= 0) po.dueBadge = "Đã thanh toán";
+            left -= cut;
+          });
+          M.utils.refreshSupplierDueCounts(sup.id);
+        } else {
+          var walId = document.getElementById("pr-wallet").value;
+          var defW = M.fundAccounts.find(function (a) { return a.id === walId; }) || M.catalogs.getActive("fundAccounts")[0];
+          if (defW) {
+            defW.currentBalance += total;
+            defW.totalIn = (defW.totalIn || 0) + total;
+            M.cashTransactions.unshift({
+              id: "TX-TN-" + Date.now(), code: "PT-TN-" + String(Date.now()).slice(-3), time: "07/12 Vừa xong",
+              accountId: defW.id, accountName: defW.name, type: "INCOME", amount: total,
+              balanceAfter: defW.currentBalance, includeInPnl: false, segment: "SHARED",
+              source: "Tự động", refCode: "TN-20261207-001", note: "Thu tiền NCC hoàn trả hàng " + sup.name
+            });
+          }
+        }
+        M.persist();
+        renderPurchaseReturnPanel();
+        renderPoHistory();
+        M.utils.showActionBanner("po-action-banner", {
+          title: "Hoàn thành Trả hàng NCC (" + fmt(total) + ") cho " + sup.name + "!",
+          detail: mode === "OFFSET_AP" ? "Đã trừ tồn kho & giảm trừ công nợ nhà cung cấp." : "Đã trừ tồn kho & thu tiền hoàn về Sổ quỹ.",
+          links: [
+            { label: "Xem Sổ nợ NCC", href: "suppliers.html", primary: true },
+            { label: "Xem Tồn kho", href: "../03_Kho_hang_hoa/products.html" }
+          ]
+        });
+        M.utils.showToast("Đã hoàn thành phiếu Trả hàng NCC (TN-20261207-001)!", "success");
+      });
+
+      renderCostsList();
+      renderPurchaseCalc();
+      renderPoHistory();
+      renderPurchaseReturnPanel();
+    })();
+  </script>
+</body>
+</html>

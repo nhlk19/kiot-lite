@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Thêm & Sửa Sản phẩm — kiot</title>
+  <link rel="stylesheet" href="../_shared/styles.css" />
+  <style>
+    .upload-dropzone {
+      border: 2px dashed var(--border-green);
+      border-radius: 14px;
+      background: var(--brand-50);
+      padding: 20px;
+      text-align: center;
+      cursor: pointer;
+    }
+    .img-gallery {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+    }
+    .img-item {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 8px;
+      background: #fff;
+      width: 120px;
+      text-align: center;
+    }
+    .img-item.primary {
+      border-color: var(--brand-600);
+      box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.18);
+    }
+  </style>
+</head>
+<body>
+  <div id="app-header"></div>
+
+  <main class="kiot-main">
+    <div class="page-header">
+      <div class="page-title-wrap">
+        <h1 id="pf-page-title">Thêm & Sửa Sản phẩm</h1>
+      </div>
+      <div class="page-actions">
+        <select class="select" id="pf-mode-switch" style="width:240px;"></select>
+        <a class="btn btn-outline" href="products.html">← Danh sách SP</a>
+        <button type="button" class="btn btn-soft" id="pf-save-new-btn">Lưu & Thêm tiếp</button>
+        <button type="button" class="btn btn-primary" id="pf-save-btn">Lưu & Về danh sách</button>
+      </div>
+    </div>
+
+    <div id="pf-action-banner" class="hidden"></div>
+
+    <div class="card">
+      <div class="tabs" id="pf-tabs">
+        <button type="button" class="tab-btn active" data-tab="general">1. Thông tin chung & Ảnh</button>
+        <button type="button" class="tab-btn" data-tab="uom">2. Đơn vị tính</button>
+        <button type="button" class="tab-btn" data-tab="pricing">3. Bảng giá</button>
+      </div>
+
+      <!-- TAB 1 -->
+      <div class="card-body tab-panel active" id="panel-general">
+        <div id="pf-lock-notice" class="alert alert-amber mb-4 hidden">
+          Sản phẩm đã phát sinh giao dịch nên <strong>Đơn vị bán lẻ nhỏ nhất</strong> được khóa để giữ đúng số liệu tồn kho và giá vốn.
+        </div>
+
+        <div class="grid-2" style="gap:20px;">
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <div class="grid-2" style="gap:10px;">
+              <div class="form-group">
+                <label class="form-label">Mã hàng (tự tạo nếu để trống)</label>
+                <input class="input" id="pf-sku" placeholder="SP-xxxx" />
+              </div>
+              <div class="form-group">
+                <label class="form-label">Nhóm hàng <a class="text-xs text-green" href="../06_Cai_dat_He_thong/settings.html?tab=dicts" style="margin-left:6px;">(Quản lý)</a></label>
+                <select class="select" id="pf-cat"></select>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Tên sản phẩm <span class="required">*</span></label>
+              <input class="input" id="pf-name" />
+            </div>
+
+            <div class="grid-3" style="gap:10px;">
+              <div class="form-group">
+                <label class="form-label">Vị trí để hàng (Kệ kho)</label>
+                <input class="input" id="pf-location" list="pf-loc-list" placeholder="VD: Kệ A1 - Tầng 2" />
+                <datalist id="pf-loc-list"></datalist>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Cảnh báo sắp hết (&lt;=)</label>
+                <input type="number" class="input" id="pf-min" />
+              </div>
+              <div class="form-group">
+                <label class="form-label">Cảnh báo tồn nhiều (&gt;=)</label>
+                <input type="number" class="input" id="pf-max" />
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Mô tả / Ghi chú kỹ thuật</label>
+              <textarea class="textarea" id="pf-desc" placeholder="Thông số xe tương thích, dung tích, lưu ý bảo quản..."></textarea>
+            </div>
+          </div>
+
+          <!-- Upload Image Zone -->
+          <div>
+            <label class="form-label mb-2" style="display:block;">Ảnh sản phẩm</label>
+            <label class="upload-dropzone" style="display:block;">
+              <input type="file" accept="image/*" capture="environment" multiple id="pf-file-inp" style="display:none;" />
+              <div id="pf-cam-icon" class="text-green mb-2"></div>
+              <div class="font-bold text-green">Chọn ảnh hoặc chụp từ camera</div>
+              <div class="text-xs text-muted mt-2">Hỗ trợ JPG, PNG, WebP</div>
+            </label>
+            <div class="img-gallery" id="pf-img-gallery"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: Multi-UOM -->
+      <div class="card-body tab-panel" id="panel-uom">
+        <datalist id="pf-uom-list"></datalist>
+        <div class="grid-3 mb-4" style="gap:14px;">
+          <div class="form-group">
+            <label class="form-label">Đơn vị bán lẻ nhỏ nhất <span class="required">*</span></label>
+            <input class="input" id="pf-base-uom" list="pf-uom-list" value="Chai" placeholder="VD: Cái, Chai, Lon..." />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Mã vạch đơn vị nhỏ nhất (tùy chọn)</label>
+            <input class="input" id="pf-base-barcode" value="893501120001" />
+          </div>
+          <div class="form-group" style="justify-content:flex-end;">
+            <button type="button" class="btn btn-soft" id="pf-add-uom-btn">+ Thêm cách đóng gói (Hộp / Thùng)</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Đơn vị</th>
+                <th>Quy đổi ra đơn vị nhỏ nhất</th>
+                <th>Mã vạch</th>
+                <th class="text-center">Bán tại quầy</th>
+                <th class="text-center">Mặc định khi nhập</th>
+                <th class="text-right">Xóa</th>
+              </tr>
+            </thead>
+            <tbody id="pf-uom-tbody"></tbody>
+          </table>
+        </div>
+        <div id="pf-uom-live-summary" class="mt-3 text-sm text-green font-semibold"></div>
+      </div>
+
+      <!-- TAB 3: Pricing -->
+      <div class="card-body tab-panel" id="panel-pricing">
+        <h3 style="margin:0 0 10px;font-size:15px;">Bảng giá theo Nhóm khách</h3>
+        <div class="table-wrap mb-4">
+          <table class="data-table">
+            <thead id="pf-group-price-thead"></thead>
+            <tbody id="pf-group-price-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="flex items-center justify-between mb-2">
+          <h3 style="margin:0;font-size:15px;">Giá mua nhiều (bậc thang)</h3>
+          <button type="button" class="btn btn-soft btn-sm" id="pf-add-tier-btn">+ Thêm mốc bậc thang</button>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Áp dụng cho</th>
+                <th>Từ SL >=</th>
+                <th>Tên mức giá</th>
+                <th>Loại</th>
+                <th class="text-right">Giá trị</th>
+                <th>Nhóm áp dụng</th>
+                <th class="text-right">Xóa</th>
+              </tr>
+            </thead>
+            <tbody id="pf-tier-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="../_shared/icons.js"></script>
+  <script src="../_shared/mock-data.js"></script>
+  <script src="../_shared/layout.js"></script>
+  <script>
+    (function () {
+      window.KiotLayout.renderAppShell({
+        basePath: "..",
+        activeMenu: "inventory",
+        activeSub: "product-form"
+      });
+
+      var M = window.KiotMock;
+      document.getElementById("pf-cam-icon").innerHTML = window.KiotIcons.icon("camera", 28);
+      document.getElementById("pf-cat").innerHTML = M.catalogs.getActive("categories").map(function (c) {
+        return '<option value="' + c.name + '">' + c.name + "</option>";
+      }).join("");
+      document.getElementById("pf-loc-list").innerHTML = M.catalogs.getActive("locations").map(function (l) {
+        return '<option value="' + l.name + '"></option>';
+      }).join("");
+      document.getElementById("pf-uom-list").innerHTML = M.catalogs.getActive("uomTemplates").map(function (u) {
+        return '<option value="' + u.name + '"></option>';
+      }).join("");
+
+      // Tabs
+      document.querySelectorAll("#pf-tabs .tab-btn").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          document.querySelectorAll("#pf-tabs .tab-btn").forEach(function (b) { b.classList.remove("active"); });
+          document.querySelectorAll(".tab-panel").forEach(function (p) { p.classList.remove("active"); });
+          btn.classList.add("active");
+          document.getElementById("panel-" + btn.getAttribute("data-tab")).classList.add("active");
+        });
+      });
+
+      var currentEditId = null;
+      var currentIsClone = false;
+      var currentUoms = [];
+      var currentTiers = [];
+      var currentImages = [];
+
+      function populateModeSwitch(selectedVal) {
+        var sw = document.getElementById("pf-mode-switch");
+        sw.innerHTML =
+          M.products.map(function (p) {
+            return '<option value="' + p.id + '">Sửa: ' + p.sku + " — " + p.name.slice(0, 22) + (p.hasTx ? " (Khóa gốc)" : "") + "</option>";
+          }).join("") +
+          '<option value="NEW">+ Tạo sản phẩm mới</option>';
+        sw.value = selectedVal || "NEW";
+      }
+
+      function loadProduct(id, isClone) {
+        var isNew = id === "NEW";
+        currentIsClone = !!isClone;
+        var prod = !isNew ? (M.products.find(function (p) { return p.id === id; }) || M.products[0]) : null;
+        currentEditId = (!isNew && !isClone && prod) ? prod.id : null;
+        var lock = prod && prod.hasTx && !isClone;
+        document.getElementById("pf-lock-notice").classList.toggle("hidden", isNew || !lock);
+        document.getElementById("pf-page-title").textContent =
+          (currentEditId ? "Chỉnh sửa: " + prod.sku : isClone ? "Nhân bản Sản phẩm" : "Thêm Sản phẩm mới");
+
+        document.getElementById("pf-sku").value = prod ? (isClone ? prod.sku + "-COPY" : prod.sku) : "";
+        document.getElementById("pf-name").value = prod ? (isClone ? prod.name + " (Bản sao)" : prod.name) : "";
+        var activeCats = M.catalogs.getActive("categories");
+        document.getElementById("pf-cat").value = prod ? prod.category : (activeCats[0] ? activeCats[0].name : "");
+        document.getElementById("pf-location").value = prod ? prod.location : "";
+        document.getElementById("pf-min").value = prod ? prod.minStock : 10;
+        document.getElementById("pf-max").value = prod ? prod.maxStock : 100;
+        document.getElementById("pf-base-uom").value = prod ? prod.baseUom : "Cái";
+        document.getElementById("pf-base-barcode").value = prod && prod.uoms[0] ? (prod.uoms[0].barcode || "") : "";
+        document.getElementById("pf-desc").value = prod && prod.description ? prod.description : "";
+
+        document.getElementById("pf-base-uom").readOnly = !!lock;
+
+        currentImages = (prod && Array.isArray(prod.images) && prod.images.length)
+          ? JSON.parse(JSON.stringify(prod.images))
+          : (prod
+            ? [
+                { id: "IMG1", label: prod.shortTag + " (Chính)", bg: prod.thumbBg, accent: prod.thumbAccent, primary: true },
+                { id: "IMG2", label: "Mặt sau", bg: "#f8fafc", accent: "#475569", primary: false }
+              ]
+            : []);
+
+        currentUoms = prod ? JSON.parse(JSON.stringify(prod.uoms)) : [
+          { id: "U-NEW-1", name: "Cái", factor: 1, isBase: true, barcode: "", allowSale: true, isDefaultPurchase: true, prices: { RETAIL: 0, MECHANIC_GARAGE: 0, DEALER_L1: 0, WHOLESALE_BULK: 0 }, tiers: [] }
+        ];
+        currentTiers = [];
+        currentUoms.forEach(function (u) {
+          (u.tiers || []).forEach(function (t) {
+            currentTiers.push({ uomName: u.name, minQty: t.minQty, tierName: t.tierName, type: t.type, value: t.value, targetGroupId: t.targetGroupId || "" });
+          });
+        });
+        renderImages();
+        renderUoms();
+        renderPricing();
+      }
+
+      function renderImages() {
+        var box = document.getElementById("pf-img-gallery");
+        if (!currentImages.length) {
+          box.innerHTML = '<div class="text-xs text-muted">Chưa có ảnh nào — bấm vùng xanh phía trên để tải hoặc chụp ảnh.</div>';
+          return;
+        }
+        box.innerHTML = currentImages.map(function (im, idx) {
+          var media = im.dataUrl
+            ? '<img src="' + im.dataUrl + '" alt="' + im.label + '" style="width:68px;height:68px;object-fit:cover;border-radius:10px;" />'
+            : window.KiotIcons.productThumbSvg(im.label.slice(0, 3), im.bg, im.accent).replace('width="44" height="44"', 'width="68" height="68"');
+          return (
+            '<div class="img-item' + (im.primary ? " primary" : "") + '">' +
+            '  <div style="display:flex;justify-content:center;margin-bottom:6px;">' + media + "</div>" +
+            '  <div class="text-xs font-semibold mb-1" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + im.label + "</div>" +
+            (im.primary ? '<span class="badge badge-green">Đại diện</span>' : '<button type="button" class="btn btn-outline btn-sm" data-set-prim="' + idx + '">Đặt chính</button>') +
+            "</div>"
+          );
+        }).join("");
+        box.querySelectorAll("[data-set-prim]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            var i = Number(b.getAttribute("data-set-prim"));
+            currentImages.forEach(function (x, k) { x.primary = k === i; });
+            renderImages();
+          });
+        });
+      }
+
+      function syncBaseUnitLabels() {
+        var baseName = (currentUoms[0] && currentUoms[0].name) || document.getElementById("pf-base-uom").value.trim() || "Cái";
+        document.querySelectorAll(".uom-base-ref").forEach(function (el) { el.textContent = baseName; });
+        var sumEl = document.getElementById("pf-uom-live-summary");
+        if (sumEl) {
+          var packs = currentUoms.slice(1);
+          sumEl.textContent = packs.length
+            ? "Quy đổi tự động: " + packs.map(function (u) { return "1 " + u.name.split(" (")[0] + " = " + u.factor + " " + baseName; }).join("  •  ")
+            : "Hiện đang bán theo 1 đơn vị duy nhất: " + baseName + ".";
+        }
+      }
+
+      function renderUoms() {
+        var baseName = (currentUoms[0] && currentUoms[0].name) || "Cái";
+        document.getElementById("pf-uom-tbody").innerHTML = currentUoms.map(function (u, idx) {
+          var convCell = u.isBase
+            ? '<span class="badge badge-green">Đơn vị nhỏ nhất (1 ' + baseName + ")</span>"
+            : '<div style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap;">' +
+              '  <span class="text-sm font-semibold">1 <span class="uom-eq-name" data-idx="' + idx + '">' + u.name.split(" (")[0] + "</span> =</span>" +
+              '  <input type="number" min="2" class="input uom-factor-inp" data-idx="' + idx + '" value="' + u.factor + '" style="width:76px;min-height:34px;text-align:center;font-weight:700;" />' +
+              '  <span class="text-sm font-semibold text-green uom-base-ref">' + baseName + "</span>" +
+              "</div>";
+          return (
+            "<tr>" +
+            '<td><input class="input uom-name-inp" data-idx="' + idx + '" list="pf-uom-list" value="' + u.name + '"' + (u.isBase ? " readonly" : "") + ' style="min-height:34px;" /></td>' +
+            "<td>" + convCell + "</td>" +
+            '<td><input class="input uom-bc-inp" data-idx="' + idx + '" value="' + (u.barcode || "") + '" style="min-height:34px;" /></td>' +
+            '<td class="text-center"><input type="checkbox" class="uom-sale-chk" data-idx="' + idx + '"' + (u.allowSale ? " checked" : "") + ' /></td>' +
+            '<td class="text-center"><input type="radio" class="uom-pur-rad" data-idx="' + idx + '" name="def-purch"' + (u.isDefaultPurchase ? " checked" : "") + ' /></td>' +
+            '<td class="text-right">' + (u.isBase ? '<span class="text-xs text-muted">Mặc định</span>' : '<button type="button" class="btn btn-ghost btn-sm text-red" data-del-uom="' + idx + '">Xóa</button>') + "</td>" +
+            "</tr>"
+          );
+        }).join("");
+        syncBaseUnitLabels();
+        document.querySelectorAll(".uom-name-inp").forEach(function (inp) {
+          inp.addEventListener("input", function () {
+            var idx = Number(inp.getAttribute("data-idx"));
+            var oldName = currentUoms[idx].name;
+            var newName = inp.value.trim() || oldName;
+            currentUoms[idx].name = newName;
+            currentTiers.forEach(function (t) { if (t.uomName === oldName) t.uomName = newName; });
+            var eqNameEl = document.querySelector('.uom-eq-name[data-idx="' + idx + '"]');
+            if (eqNameEl) eqNameEl.textContent = newName.split(" (")[0];
+            syncBaseUnitLabels();
+            renderPricing();
+          });
+        });
+        document.querySelectorAll(".uom-factor-inp").forEach(function (inp) {
+          inp.addEventListener("input", function () {
+            currentUoms[Number(inp.getAttribute("data-idx"))].factor = Math.max(1, Number(inp.value) || 1);
+            syncBaseUnitLabels();
+            renderPricing();
+          });
+        });
+        document.querySelectorAll(".uom-bc-inp").forEach(function (inp) {
+          inp.addEventListener("input", function () {
+            currentUoms[Number(inp.getAttribute("data-idx"))].barcode = inp.value.trim();
+          });
+        });
+        document.querySelectorAll(".uom-sale-chk").forEach(function (chk) {
+          chk.addEventListener("change", function () {
+            currentUoms[Number(chk.getAttribute("data-idx"))].allowSale = chk.checked;
+          });
+        });
+        document.querySelectorAll(".uom-pur-rad").forEach(function (rad) {
+          rad.addEventListener("change", function () {
+            var idx = Number(rad.getAttribute("data-idx"));
+            currentUoms.forEach(function (u, k) { u.isDefaultPurchase = k === idx; });
+          });
+        });
+        document.querySelectorAll("[data-del-uom]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            var idx = Number(b.getAttribute("data-del-uom"));
+            var removed = currentUoms.splice(idx, 1)[0];
+            renderUoms();
+            renderPricing();
+            if (removed) M.utils.showToast("Đã bỏ đơn vị \"" + removed.name + "\".", "warning");
+          });
+        });
+      }
+
+      function renderPricing() {
+        var groups = M.catalogs.getActive("customerGroups");
+        var baseName = (currentUoms[0] && currentUoms[0].name) || "Cái";
+        document.getElementById("pf-group-price-thead").innerHTML =
+          "<tr><th>Đơn vị bán</th>" +
+          groups.map(function (g) {
+            return '<th class="text-right">' + g.name + (g.code === "RETAIL" ? " *" : "") + "</th>";
+          }).join("") +
+          "</tr>";
+
+        document.getElementById("pf-group-price-tbody").innerHTML = currentUoms.map(function (u, uidx) {
+          return (
+            "<tr>" +
+            '<td><div class="font-bold">' + u.name + '</div>' + (!u.isBase ? '<div class="text-xs text-muted">1 ' + u.name.split(" (")[0] + " = " + u.factor + " " + baseName + "</div>" : "") + "</td>" +
+            groups.map(function (g) {
+              var val = (u.prices && u.prices[g.code]) || 0;
+              return '<td class="text-right"><input type="number" min="0" class="input pf-grp-price-inp" data-uidx="' + uidx + '" data-gcode="' + g.code + '" value="' + val + '" style="width:120px;text-align:right;min-height:34px;' + (g.code === "RETAIL" ? "font-weight:700;" : "") + '" /></td>';
+            }).join("") +
+            "</tr>"
+          );
+        }).join("");
+
+        document.querySelectorAll(".pf-grp-price-inp").forEach(function (inp) {
+          inp.addEventListener("input", function () {
+            var uidx = Number(inp.getAttribute("data-uidx"));
+            var gcode = inp.getAttribute("data-gcode");
+            if (!currentUoms[uidx].prices) currentUoms[uidx].prices = {};
+            currentUoms[uidx].prices[gcode] = Math.max(0, Number(inp.value) || 0);
+          });
+        });
+
+        document.getElementById("pf-tier-tbody").innerHTML = currentTiers.length
+          ? currentTiers.map(function (t, idx) {
+              var rowGroupOpts = '<option value=""' + (!t.targetGroupId ? " selected" : "") + ">Tất cả nhóm</option>" + groups.map(function (g) {
+                return '<option value="' + g.code + '"' + (t.targetGroupId === g.code ? " selected" : "") + ">" + g.name + "</option>";
+              }).join("");
+              return (
+                "<tr>" +
+                '<td><select class="select pf-t-uom" data-idx="' + idx + '" style="min-height:34px;">' + currentUoms.map(function (u) { return '<option value="' + u.name + '"' + (u.name === t.uomName ? " selected" : "") + ">" + u.name + "</option>"; }).join("") + "</select></td>" +
+                '<td><input type="number" min="2" class="input pf-t-qty" data-idx="' + idx + '" value="' + t.minQty + '" style="width:85px;min-height:34px;" /></td>' +
+                '<td><input class="input pf-t-name" data-idx="' + idx + '" value="' + t.tierName + '" style="min-height:34px;" /></td>' +
+                '<td><select class="select pf-t-type" data-idx="' + idx + '" style="min-height:34px;"><option value="FIXED_PRICE"' + (t.type === "FIXED_PRICE" ? " selected" : "") + '>Đơn giá (VNĐ)</option><option value="PERCENT_OFF"' + (t.type === "PERCENT_OFF" ? " selected" : "") + '>% Giảm</option></select></td>' +
+                '<td class="text-right"><input type="number" min="0" class="input pf-t-val" data-idx="' + idx + '" value="' + t.value + '" style="width:110px;text-align:right;min-height:34px;" /></td>' +
+                '<td><select class="select pf-t-grp" data-idx="' + idx + '" style="min-height:34px;">' + rowGroupOpts + "</select></td>" +
+                '<td class="text-right"><button type="button" class="btn btn-ghost btn-sm text-red" data-del-tier="' + idx + '">Xóa</button></td>' +
+                "</tr>"
+              );
+            }).join("")
+          : '<tr><td colspan="7" class="text-center text-muted" style="padding:18px;">Chưa có mốc bậc thang nào.</td></tr>';
+
+        document.querySelectorAll(".pf-t-uom").forEach(function (s) {
+          s.addEventListener("change", function () { currentTiers[Number(s.getAttribute("data-idx"))].uomName = s.value; });
+        });
+        document.querySelectorAll(".pf-t-qty").forEach(function (inp) {
+          inp.addEventListener("input", function () { currentTiers[Number(inp.getAttribute("data-idx"))].minQty = Math.max(1, Number(inp.value) || 1); });
+        });
+        document.querySelectorAll(".pf-t-name").forEach(function (inp) {
+          inp.addEventListener("input", function () { currentTiers[Number(inp.getAttribute("data-idx"))].tierName = inp.value; });
+        });
+        document.querySelectorAll(".pf-t-type").forEach(function (s) {
+          s.addEventListener("change", function () { currentTiers[Number(s.getAttribute("data-idx"))].type = s.value; });
+        });
+        document.querySelectorAll(".pf-t-val").forEach(function (inp) {
+          inp.addEventListener("input", function () { currentTiers[Number(inp.getAttribute("data-idx"))].value = Math.max(0, Number(inp.value) || 0); });
+        });
+        document.querySelectorAll(".pf-t-grp").forEach(function (s) {
+          s.addEventListener("change", function () { currentTiers[Number(s.getAttribute("data-idx"))].targetGroupId = s.value; });
+        });
+        document.querySelectorAll("[data-del-tier]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            var removed = currentTiers.splice(Number(b.getAttribute("data-del-tier")), 1)[0];
+            renderPricing();
+            if (removed) M.utils.showToast("Đã xóa mốc bậc thang \"" + removed.tierName + "\".", "warning");
+          });
+        });
+      }
+
+      document.getElementById("pf-base-uom").addEventListener("input", function (e) {
+        if (currentUoms[0]) {
+          var oldN = currentUoms[0].name;
+          var nextN = e.target.value.trim() || "Cái";
+          currentUoms[0].name = nextN;
+          currentTiers.forEach(function (t) { if (t.uomName === oldN) t.uomName = nextN; });
+          renderUoms();
+          renderPricing();
+        }
+      });
+
+      document.getElementById("pf-add-uom-btn").addEventListener("click", function () {
+        var templates = M.catalogs.getActive("uomTemplates");
+        var usedNames = currentUoms.map(function (u) { return u.name; });
+        var tpl = templates.find(function (t) { return usedNames.indexOf(t.name) === -1 && t.defaultFactor > 1; }) || templates[templates.length - 1] || { name: "Thùng", defaultFactor: 10 };
+        var fac = tpl.defaultFactor || 10;
+        var baseName = (currentUoms[0] && currentUoms[0].name) || "Cái";
+        currentUoms.push({ id: "U-" + Date.now(), name: tpl.name, factor: fac, isBase: false, barcode: "", allowSale: true, isDefaultPurchase: false, prices: { RETAIL: 0, MECHANIC_GARAGE: 0, DEALER_L1: 0, WHOLESALE_BULK: 0 }, tiers: [] });
+        renderUoms();
+        renderPricing();
+        M.utils.showToast("Đã thêm \"" + tpl.name + "\" (1 " + tpl.name + " = " + fac + " " + baseName + ").", "success");
+      });
+
+      document.getElementById("pf-add-tier-btn").addEventListener("click", function () {
+        currentTiers.push({ uomName: currentUoms[0].name, minQty: 10, tierName: "Mốc mua sỉ", type: "FIXED_PRICE", value: 95000, targetGroupId: "" });
+        renderPricing();
+        M.utils.showToast("Đã thêm dòng mức giá bậc thang mới.", "success");
+      });
+
+      document.getElementById("pf-file-inp").addEventListener("change", function (e) {
+        var files = Array.prototype.slice.call((e.target && e.target.files) || []);
+        if (!files.length) {
+          currentImages.push({ id: "IMG" + Date.now(), label: "Ảnh mới", bg: "#f0fdf4", accent: "#16a34a", primary: currentImages.length === 0 });
+          renderImages();
+          M.utils.showToast("Đã tải ảnh sản phẩm!", "success");
+          return;
+        }
+        files.forEach(function (file) {
+          M.utils.compressImageFile(file, 320, function (dataUrl) {
+            currentImages.push({
+              id: "IMG" + Date.now() + Math.floor(Math.random() * 100),
+              label: file.name.slice(0, 14),
+              dataUrl: dataUrl || undefined,
+              bg: "#f0fdf4",
+              accent: "#16a34a",
+              primary: currentImages.length === 0
+            });
+            renderImages();
+          });
+        });
+        e.target.value = "";
+        M.utils.showToast("Đã tải " + files.length + " ảnh sản phẩm!", "success");
+      });
+
+      function saveProduct(stayForNew) {
+        var name = document.getElementById("pf-name").value.trim();
+        if (!name) {
+          M.utils.showToast("Vui lòng nhập Tên sản phẩm trước khi lưu!", "error");
+          document.getElementById("pf-name").focus();
+          return;
+        }
+        var baseUomName = document.getElementById("pf-base-uom").value.trim() || "Cái";
+        if (currentUoms[0]) {
+          currentUoms[0].name = baseUomName;
+          currentUoms[0].barcode = document.getElementById("pf-base-barcode").value.trim();
+        }
+        var uomsToSave = JSON.parse(JSON.stringify(currentUoms));
+        uomsToSave.forEach(function (u) {
+          u.tiers = currentTiers
+            .filter(function (t) { return t.uomName === u.name; })
+            .map(function (t) {
+              return { minQty: t.minQty, tierName: t.tierName, type: t.type, value: t.value, targetGroupId: t.targetGroupId || undefined };
+            });
+        });
+
+        var skuInp = document.getElementById("pf-sku").value.trim();
+        if (skuInp) {
+          var dupSku = M.products.find(function (p) { return p.id !== currentEditId && M.utils.unaccentVN(p.sku) === M.utils.unaccentVN(skuInp); });
+          if (dupSku) {
+            M.utils.showToast("Mã SKU \"" + skuInp + "\" đã tồn tại ở sản phẩm \"" + dupSku.name + "\"!", "error");
+            document.getElementById("pf-sku").focus();
+            return;
+          }
+        }
+        var catVal = document.getElementById("pf-cat").value;
+        var locVal = document.getElementById("pf-location").value.trim() || "Chưa xếp kệ";
+        var minVal = Math.max(0, Number(document.getElementById("pf-min").value) || 0);
+        var maxVal = Math.max(0, Number(document.getElementById("pf-max").value) || 0);
+        var descVal = document.getElementById("pf-desc").value.trim();
+
+        var existing = currentEditId ? M.products.find(function (p) { return p.id === currentEditId; }) : null;
+        var primImg = currentImages.find(function (im) { return im.primary && im.dataUrl; }) || currentImages.find(function (im) { return !!im.dataUrl; });
+        var savedImages = JSON.parse(JSON.stringify(currentImages));
+        var savedProd = null;
+        if (existing) {
+          existing.name = name;
+          if (skuInp) existing.sku = skuInp;
+          existing.category = catVal;
+          existing.location = locVal;
+          existing.minStock = minVal;
+          existing.maxStock = maxVal;
+          existing.description = descVal;
+          existing.images = savedImages;
+          existing.primaryImageDataUrl = primImg ? primImg.dataUrl : undefined;
+          if (!existing.hasTx) {
+            existing.baseUom = baseUomName;
+          }
+          existing.uoms = uomsToSave;
+          savedProd = existing;
+        } else {
+          var newId = "SP-" + String(M.products.length + 1).padStart(4, "0") + "-" + String(Date.now()).slice(-3);
+          var seqNum = M.products.length + 1;
+          var newSku = skuInp || ("SP-" + String(seqNum).padStart(4, "0"));
+          while (!skuInp && M.products.some(function (p) { return M.utils.unaccentVN(p.sku) === M.utils.unaccentVN(newSku); })) {
+            seqNum += 1;
+            newSku = "SP-" + String(seqNum).padStart(4, "0");
+          }
+          var shortTag = name.split(" ").slice(0, 2).map(function (w) { return w[0] || ""; }).join("").toUpperCase().slice(0, 3) || "NEW";
+          savedProd = {
+            id: newId,
+            sku: newSku,
+            name: name,
+            category: catVal,
+            location: locVal,
+            baseUom: baseUomName,
+            onHand: 0,
+            reserved: 0,
+            avgCost: 0,
+            minStock: minVal,
+            maxStock: maxVal,
+            hasTx: false,
+            isActive: true,
+            shortTag: shortTag,
+            thumbBg: "#dcfce7",
+            thumbAccent: "#15803d",
+            description: descVal,
+            images: savedImages,
+            primaryImageDataUrl: primImg ? primImg.dataUrl : undefined,
+            uoms: uomsToSave
+          };
+          M.products.unshift(savedProd);
+        }
+        M.persist();
+        populateModeSwitch(savedProd.id);
+
+        if (stayForNew) {
+          M.utils.showActionBanner("pf-action-banner", {
+            title: "Đã lưu sản phẩm \"" + savedProd.name + "\" (" + savedProd.sku + ")!",
+            detail: "Sản phẩm đã được cập nhật vào danh sách Kho hàng. Bạn có thể nhập tiếp sản phẩm mới ngay bên dưới.",
+            links: [
+              { label: "Xem trong Danh sách Kho →", href: "products.html?highlight=" + encodeURIComponent(savedProd.id), primary: true }
+            ]
+          });
+          M.utils.showToast("Đã lưu \"" + savedProd.name + "\"! Sẵn sàng nhập sản phẩm tiếp theo.", "success");
+          document.getElementById("pf-mode-switch").value = "NEW";
+          loadProduct("NEW", false);
+          return;
+        }
+
+        M.utils.setFlashBanner({
+          title: (existing ? "Đã cập nhật sản phẩm \"" : "Đã thêm sản phẩm mới \"") + savedProd.name + "\" (" + savedProd.sku + ")!",
+          detail: "Thông tin, đơn vị tính và bảng giá đã được cập nhật."
+        });
+        M.utils.showToast("Đã lưu sản phẩm! Đang quay về Danh sách Sản phẩm...", "success");
+        setTimeout(function () {
+          window.location.href = "products.html?highlight=" + encodeURIComponent(savedProd.id);
+        }, 280);
+      }
+
+      document.getElementById("pf-mode-switch").addEventListener("change", function (e) { loadProduct(e.target.value); });
+      document.getElementById("pf-save-btn").addEventListener("click", function () { saveProduct(false); });
+      document.getElementById("pf-save-new-btn").addEventListener("click", function () { saveProduct(true); });
+
+      var qpId = M.utils.getQueryParam("id");
+      var qpClone = M.utils.getQueryParam("clone");
+      var qpMode = M.utils.getQueryParam("mode");
+      var initMode = qpMode === "create" ? "NEW" : (qpClone || qpId || (M.products[0] && M.products[0].id) || "NEW");
+      populateModeSwitch((initMode === "NEW" || qpClone) ? "NEW" : initMode);
+      loadProduct(initMode, !!qpClone);
+    })();
+  </script>
+</body>
+</html>

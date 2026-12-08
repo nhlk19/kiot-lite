@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nhà cung cấp & Công nợ — kiot</title>
+  <link rel="stylesheet" href="../_shared/styles.css" />
+</head>
+<body>
+  <div id="app-header"></div>
+
+  <main class="kiot-main">
+    <div class="page-header">
+      <div class="page-title-wrap">
+        <h1>Nhà cung cấp & Công nợ</h1>
+      </div>
+      <div class="page-actions">
+        <a class="btn btn-outline" href="purchases.html?tab=return">+ Trả hàng NCC</a>
+        <a class="btn btn-soft" href="purchases.html">+ Tạo phiếu nhập mới</a>
+        <button type="button" class="btn btn-primary" id="sup-new-btn">+ Thêm Nhà cung cấp</button>
+      </div>
+    </div>
+
+    <div id="sup-action-banner" class="hidden"></div>
+
+    <div class="filter-bar">
+      <div class="filter-search">
+        <span id="sup-search-icon"></span>
+        <input class="input" id="sup-search" placeholder="Tìm tên NCC, mã NCC, số điện thoại..." />
+      </div>
+      <select class="select" id="sup-filter" style="width:210px;">
+        <option value="ALL">Tất cả Nhà cung cấp</option>
+        <option value="DEBT">Đang có nợ</option>
+        <option value="DUE_SOON">Sắp đến hạn (<= 2 ngày)</option>
+        <option value="OVERDUE">Đang quá hạn</option>
+      </select>
+    </div>
+
+    <div class="card">
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Nhà cung cấp</th>
+              <th>Thông tin chuyển khoản</th>
+              <th class="text-right">Tổng nhập lũy kế</th>
+              <th class="text-right">Nợ phải trả</th>
+              <th>Cảnh báo hạn trả</th>
+              <th class="text-right">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody id="sup-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <!-- Add Supplier Modal -->
+  <div class="modal-backdrop" id="modal-add-sup">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title">Thêm Nhà cung cấp mới</h3>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="window.KiotMock.utils.closeModal('modal-add-sup')">✕</button>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="form-group"><label class="form-label">Tên Nhà cung cấp *</label><input class="input" id="ns-name" placeholder="VD: NPP Phụ tùng Toàn Cầu" /></div>
+        <div class="grid-2" style="gap:10px;">
+          <div class="form-group"><label class="form-label">Số điện thoại</label><input class="input" id="ns-phone" placeholder="09xx xxx xxx" /></div>
+          <div class="form-group"><label class="form-label">Thông tin TK nhận tiền</label><input class="input" id="ns-bank" placeholder="VD: Techcombank • 1903..." /></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="window.KiotMock.utils.closeModal('modal-add-sup')">Hủy</button>
+        <button type="button" class="btn btn-primary" id="ns-save-btn">Lưu Nhà cung cấp</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Supplier Detail & Multi-installment Pay Modal -->
+  <div class="modal-backdrop" id="modal-pay-ap">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <h3 class="modal-title" id="ap-modal-title">Trả nợ Nhà cung cấp (Nhiều đợt)</h3>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="window.KiotMock.utils.closeModal('modal-pay-ap')">✕</button>
+      </div>
+      <div class="modal-body" id="ap-modal-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="window.KiotMock.utils.closeModal('modal-pay-ap')">Đóng</button>
+        <button type="button" class="btn btn-primary" id="ap-confirm-btn">Xác nhận chi tiền trả nợ NCC</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="../_shared/icons.js"></script>
+  <script src="../_shared/mock-data.js"></script>
+  <script src="../_shared/layout.js"></script>
+  <script>
+    (function () {
+      window.KiotLayout.renderAppShell({
+        basePath: "..",
+        activeMenu: "partners",
+        activeSub: "suppliers"
+      });
+
+      var M = window.KiotMock;
+      var fmt = M.utils.formatVND;
+      var highlightSupId = null;
+      var activePaySup = null;
+      document.getElementById("sup-search-icon").innerHTML = window.KiotIcons.icon("search", 16);
+      M.utils.refreshSupplierDueCounts();
+      var dueSoonOpt = document.querySelector('#sup-filter option[value="DUE_SOON"]');
+      if (dueSoonOpt) dueSoonOpt.textContent = "Sắp đến hạn (<= " + M.utils.getApDueSoonDays() + " ngày)";
+
+      function renderSuppliers() {
+        var q = M.utils.unaccentVN(document.getElementById("sup-search").value);
+        var f = document.getElementById("sup-filter").value;
+
+        var rows = M.suppliers.filter(function (s) {
+          if (q && M.utils.unaccentVN(s.name + " " + s.code + " " + s.phone).indexOf(q) === -1) return false;
+          if (f === "DEBT" && s.currentDebt <= 0) return false;
+          if (f === "DUE_SOON" && s.dueSoonCount <= 0) return false;
+          if (f === "OVERDUE" && s.overdueCount <= 0) return false;
+          return true;
+        });
+
+        document.getElementById("sup-tbody").innerHTML = rows.map(function (s) {
+          var badge = s.overdueCount > 0
+            ? '<span class="badge badge-red">' + s.overdueCount + " phiếu quá hạn</span>"
+            : s.dueSoonCount > 0
+              ? '<span class="badge badge-amber">' + s.dueSoonCount + " phiếu sắp đến hạn</span>"
+              : '<span class="badge badge-green">Ổn định</span>';
+          var isHi = highlightSupId && s.id === highlightSupId;
+          return (
+            '<tr' + (isHi ? ' class="row-flash row-highlight-saved"' : "") + ">" +
+            '<td><div class="font-bold">' + s.name + '</div><div class="text-xs text-muted">' + s.code + " • " + s.phone + "</div></td>" +
+            '<td class="text-xs text-muted">' + s.bankInfo + "</td>" +
+            '<td class="text-right font-semibold">' + fmt(s.totalPurchased) + "</td>" +
+            '<td class="text-right font-bold ' + (s.currentDebt > 0 ? "text-red" : "text-green") + '">' + fmt(s.currentDebt) + "</td>" +
+            "<td>" + badge + "</td>" +
+            '<td class="text-right">' +
+            '  <div style="display:inline-flex;gap:6px;">' +
+            '    <button type="button" class="btn btn-soft btn-sm" data-pay-sup="' + s.id + '">Sổ nợ & Trả nợ</button>' +
+            '    <a class="btn btn-outline btn-sm" href="purchases.html?tab=return">Trả hàng</a>' +
+            "  </div>" +
+            "</td>" +
+            "</tr>"
+          );
+        }).join("");
+
+        document.querySelectorAll("[data-pay-sup]").forEach(function (b) {
+          b.addEventListener("click", function () { openPayAp(b.getAttribute("data-pay-sup")); });
+        });
+      }
+
+      function openPayAp(supId) {
+        var s = M.suppliers.find(function (x) { return x.id === supId; });
+        activePaySup = s;
+        var pos = M.purchaseOrders.filter(function (p) { return p.supplierId === supId && p.status !== "DRAFT" && p.remainingDebt > 0; });
+        document.getElementById("ap-modal-title").textContent = "Công nợ & Trả nợ: " + s.name;
+        var activeWallets = M.catalogs.getActive("fundAccounts");
+        var walletOpts = activeWallets.map(function (a) { return '<option value="' + a.id + '">' + a.name + "</option>"; }).join("");
+        var poRows = pos.length
+          ? pos.map(function (p) {
+              return (
+                "<tr>" +
+                '<td class="font-bold">' + p.code + "</td>" +
+                "<td>" + p.dueDate + ' <span class="badge ' + (p.dueBadge.indexOf("Quá hạn") !== -1 ? "badge-red" : "badge-amber") + '">' + p.dueBadge + "</span></td>" +
+                '<td class="text-right">' + fmt(p.totalPayable) + "</td>" +
+                '<td class="text-right">' + fmt(p.paidAmount) + "</td>" +
+                '<td class="text-right font-bold text-red">' + fmt(p.remainingDebt) + "</td>" +
+                '<td class="text-right"><input type="number" min="0" max="' + p.remainingDebt + '" value="' + Math.min(10000000, p.remainingDebt) + '" data-po-id="' + p.id + '" class="input ap-pay-inp" style="width:125px;text-align:right;min-height:34px;" /></td>' +
+                "</tr>"
+              );
+            }).join("")
+          : '<tr><td colspan="6" class="text-center text-muted">Không có phiếu nhập nào còn nợ.</td></tr>';
+
+        document.getElementById("ap-modal-body").innerHTML =
+          '<div class="alert alert-green mb-3"><strong>Tài khoản nhận tiền NCC:</strong> ' + s.bankInfo + "</div>" +
+          '<table class="data-table mb-4"><thead><tr><th>Mã phiếu nhập</th><th>Hạn trả</th><th class="text-right">Tổng phiếu</th><th class="text-right">Đã trả</th><th class="text-right">Còn nợ</th><th class="text-right">Trả đợt này</th></tr></thead><tbody>' + poRows + "</tbody></table>" +
+          '<div class="grid-2" style="gap:12px;">' +
+          '  <div class="form-group"><label class="form-label">Ví chi tiền trả nợ (hỗ trợ nhiều đợt)</label><select class="select" id="ap-w1">' + walletOpts + '</select></div>' +
+          '  <div class="form-group"><label class="form-label">Ghi chú giao dịch</label><input class="input" id="ap-note" value="Thanh toán công nợ NCC đợt mới" /></div>' +
+          "</div>" +
+          '<div id="ap-extra-wallet" class="mt-2"></div>' +
+          '<button type="button" class="btn btn-outline btn-sm mt-2" id="ap-add-wallet-btn">+ Thêm ví chi kết hợp</button>';
+
+        document.getElementById("ap-add-wallet-btn").addEventListener("click", function () {
+          var w1Val = document.getElementById("ap-w1").value;
+          var secondW = activeWallets.find(function (a) { return a.id !== w1Val; }) || activeWallets[1] || activeWallets[0];
+          document.getElementById("ap-extra-wallet").innerHTML =
+            '<div class="grid-2 mt-2" style="gap:12px;"><select class="select" id="ap-w2">' + walletOpts + '</select><input type="number" id="ap-w2-amt" class="input" placeholder="Số tiền chi thêm từ ví này..." style="text-align:right;" /></div>';
+          if (secondW) document.getElementById("ap-w2").value = secondW.id;
+        });
+        M.utils.openModal("modal-pay-ap");
+      }
+
+      document.getElementById("sup-new-btn").addEventListener("click", function () {
+        document.getElementById("ns-name").value = "";
+        document.getElementById("ns-phone").value = "";
+        document.getElementById("ns-bank").value = "";
+        M.utils.openModal("modal-add-sup");
+      });
+
+      document.getElementById("ns-save-btn").addEventListener("click", function () {
+        var name = document.getElementById("ns-name").value.trim();
+        if (!name) { M.utils.showToast("Vui lòng nhập tên Nhà cung cấp!", "error"); return; }
+        var newSup = {
+          id: "SUP-" + Date.now(),
+          code: "NCC-" + String(M.suppliers.length + 1).padStart(3, "0"),
+          name: name,
+          phone: document.getElementById("ns-phone").value.trim() || "—",
+          bankInfo: document.getElementById("ns-bank").value.trim() || "Chưa cập nhật STK",
+          totalPurchased: 0,
+          currentDebt: 0,
+          overdueCount: 0,
+          dueSoonCount: 0
+        };
+        M.suppliers.unshift(newSup);
+        highlightSupId = newSup.id;
+        M.persist();
+        M.utils.closeModal("modal-add-sup");
+        renderSuppliers();
+        M.utils.showActionBanner("sup-action-banner", {
+          title: "Đã thêm Nhà cung cấp \"" + name + "\"!",
+          detail: "NCC mới đã sẵn sàng chọn trong màn Nhập hàng kho.",
+          links: [{ label: "Tạo phiếu nhập từ NCC này →", href: "purchases.html", primary: true }]
+        });
+        M.utils.showToast("Đã thêm Nhà cung cấp \"" + name + "\"!", "success");
+      });
+
+      document.getElementById("ap-confirm-btn").addEventListener("click", function () {
+        if (!activePaySup) return;
+        var totalPay = 0;
+        document.querySelectorAll(".ap-pay-inp").forEach(function (inp) {
+          var amt = Math.max(0, Number(inp.value) || 0);
+          var poId = inp.getAttribute("data-po-id");
+          var po = M.purchaseOrders.find(function (x) { return x.id === poId; });
+          if (po && amt > 0) {
+            var cut = Math.min(po.remainingDebt, amt);
+            po.paidAmount += cut;
+            po.remainingDebt -= cut;
+            po.paymentStatus = po.remainingDebt <= 0 ? "PAID" : "PARTIAL";
+            if (po.remainingDebt <= 0) po.dueBadge = "Đã thanh toán";
+            totalPay += cut;
+          }
+        });
+        if (totalPay <= 0) {
+          M.utils.showToast("Số tiền trả nợ phải lớn hơn 0!", "error");
+          return;
+        }
+        activePaySup.currentDebt = Math.max(0, (activePaySup.currentDebt || 0) - totalPay);
+        M.utils.refreshSupplierDueCounts(activePaySup.id);
+        var w2El = document.getElementById("ap-w2");
+        var w2AmtEl = document.getElementById("ap-w2-amt");
+        var w2Amt = w2El && w2AmtEl ? Math.min(totalPay, Math.max(0, Number(w2AmtEl.value) || 0)) : 0;
+        var w1Amt = totalPay - w2Amt;
+        var w1 = M.fundAccounts.find(function (a) { return a.id === document.getElementById("ap-w1").value; });
+        if (w1 && w1Amt > 0) {
+          w1.currentBalance -= w1Amt;
+          w1.totalOut = (w1.totalOut || 0) + w1Amt;
+          M.cashTransactions.unshift({
+            id: "TX-AP-" + Date.now(), code: "PC-NCC-" + String(Date.now()).slice(-3), time: "07/12 Vừa xong",
+            accountId: w1.id, accountName: w1.name, type: "EXPENSE", amount: w1Amt,
+            balanceAfter: w1.currentBalance, includeInPnl: false, segment: "SHARED",
+            source: "Tự động", refCode: activePaySup.code, note: (document.getElementById("ap-note") ? document.getElementById("ap-note").value : "Trả nợ NCC") + " (" + activePaySup.name + ")"
+          });
+        }
+        if (w2El && w2Amt > 0) {
+          var w2 = M.fundAccounts.find(function (a) { return a.id === w2El.value; });
+          if (w2) {
+            w2.currentBalance -= w2Amt;
+            w2.totalOut = (w2.totalOut || 0) + w2Amt;
+            M.cashTransactions.unshift({
+              id: "TX-AP2-" + Date.now(), code: "PC-NCC2-" + String(Date.now()).slice(-3), time: "07/12 Vừa xong",
+              accountId: w2.id, accountName: w2.name, type: "EXPENSE", amount: w2Amt,
+              balanceAfter: w2.currentBalance, includeInPnl: false, segment: "SHARED",
+              source: "Tự động", refCode: activePaySup.code, note: "Trả nợ NCC kết hợp (" + activePaySup.name + ")"
+            });
+          }
+        }
+        highlightSupId = activePaySup.id;
+        M.persist();
+        M.utils.closeModal("modal-pay-ap");
+        renderSuppliers();
+        M.utils.showActionBanner("sup-action-banner", {
+          title: "Đã trả nợ " + fmt(totalPay) + " cho " + activePaySup.name + "!",
+          detail: "Nợ còn lại: " + fmt(activePaySup.currentDebt) + ". Đã ghi phiếu chi vào Sổ quỹ.",
+          links: [{ label: "Xem phiếu chi ở Sổ quỹ →", href: "../05_Tai_chinh_Bao_cao/cashbook.html", primary: true }]
+        });
+        M.utils.showToast("Đã ghi nhận trả nợ cho NCC!", "success");
+      });
+
+      document.getElementById("sup-search").addEventListener("input", renderSuppliers);
+      document.getElementById("sup-filter").addEventListener("change", renderSuppliers);
+      renderSuppliers();
+      var qpPay = M.utils.getQueryParam("pay");
+      if (qpPay) openPayAp(qpPay);
+    })();
+  </script>
+</body>
+</html>

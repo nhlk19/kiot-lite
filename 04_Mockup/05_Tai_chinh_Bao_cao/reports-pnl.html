@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Báo cáo Lãi / Lỗ — kiot</title>
+  <link rel="stylesheet" href="../_shared/styles.css" />
+</head>
+<body>
+  <div id="app-header"></div>
+
+  <main class="kiot-main">
+    <div class="page-header">
+      <div class="page-title-wrap">
+        <h1>Báo cáo Lãi / Lỗ</h1>
+      </div>
+      <div class="page-actions">
+        <div class="tabs-pills" id="pnl-period-tabs">
+          <button type="button" class="tab-btn" data-p="today">Hôm nay</button>
+          <button type="button" class="tab-btn" data-p="7d">7 ngày</button>
+          <button type="button" class="tab-btn active" data-p="month">Tháng này</button>
+          <button type="button" class="tab-btn" data-p="quarter">Quý này</button>
+        </div>
+        <button type="button" class="btn btn-outline" id="pnl-csv-btn">Xuất CSV (UTF-8)</button>
+        <button type="button" class="btn btn-primary" id="pnl-xlsx-btn">Xuất Excel (.xlsx)</button>
+      </div>
+    </div>
+
+    <!-- Result Highlight Banner -->
+    <div class="alert alert-green mb-4" style="justify-content:space-between;align-items:center;flex-wrap:wrap;" id="pnl-winner-banner"></div>
+
+    <div class="grid-split-pnl mb-4">
+      <!-- Khối 1: Báo cáo P&L Tổng hợp -->
+      <section class="card">
+        <div class="card-header">
+          <h3 class="card-title">Tổng hợp Lãi / Lỗ</h3>
+          <label class="switch-wrap text-xs">
+            <input type="checkbox" class="switch-input" id="pnl-include-stock-adj" checked />
+            <span>Tính hao hụt kiểm kho</span>
+          </label>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Chỉ tiêu</th>
+                <th class="text-right">Số tiền (VNĐ)</th>
+                <th class="text-right">% DT thuần</th>
+              </tr>
+            </thead>
+            <tbody id="pnl-summary-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Khối 2: Biểu đồ & So sánh Buôn vs Lẻ -->
+      <section class="card">
+        <div class="card-header">
+          <h3 class="card-title">Khách buôn vs Khách lẻ</h3>
+          <button type="button" class="btn btn-soft btn-sm" id="pnl-toggle-subgroups">Mở rộng 3 nhóm Buôn</button>
+        </div>
+        <div class="card-body">
+          <div id="pnl-seg-chart" class="mb-4"></div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Chỉ tiêu</th>
+                  <th class="text-right">Khách lẻ</th>
+                  <th class="text-right">Khách buôn</th>
+                  <th class="text-right">Toàn tiệm</th>
+                </tr>
+              </thead>
+              <tbody id="pnl-compare-tbody"></tbody>
+            </table>
+          </div>
+          <div id="pnl-subgroups-box" class="hidden mt-4">
+            <h4 style="margin:0 0 8px;font-size:14px;">Chi tiết 3 nhóm Khách buôn (Lãi gộp trước chi phí dùng chung)</h4>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Nhóm Buôn</th><th class="text-right">Số đơn</th><th class="text-right">Doanh thu thuần</th><th class="text-right">Tiền vốn hàng</th><th class="text-right">Lãi gộp</th><th class="text-right">% Biên</th></tr></thead>
+                <tbody id="pnl-subgroups-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="../_shared/icons.js"></script>
+  <script src="../_shared/mock-data.js"></script>
+  <script src="../_shared/layout.js"></script>
+  <script src="../_shared/charts.js"></script>
+  <script>
+    (function () {
+      window.KiotLayout.renderAppShell({
+        basePath: "..",
+        activeMenu: "reports",
+        activeSub: "reports-pnl"
+      });
+
+      var M = window.KiotMock;
+      var fmt = M.utils.formatVND;
+
+      var PNL_PERIODS = {
+        today: {
+          grossSales: 24250000, returns: 800000, cogs: 18030000,
+          directRetail: 180000, directWholesale: 220000, sharedExp: 400000, stockAdj: 0,
+          retailRev: 4850000, retailCogs: 3410000, wholesaleRev: 18600000, wholesaleCogs: 14620000
+        },
+        "7d": {
+          grossSales: 130400000, returns: 2650000, cogs: 98330000,
+          directRetail: 920000, directWholesale: 1650000, sharedExp: 2950000, stockAdj: -169000,
+          retailRev: 32500000, retailCogs: 22950000, wholesaleRev: 95250000, wholesaleCogs: 75380000
+        },
+        month: {
+          grossSales: 418650000, returns: 8400000, cogs: 316130000,
+          directRetail: 2850000, directWholesale: 6400000, sharedExp: 15880000, stockAdj: -169000,
+          retailRev: 98400000, retailCogs: 69480000, wholesaleRev: 311850000, wholesaleCogs: 246650000
+        },
+        quarter: {
+          grossSales: 1164000000, returns: 22750000, cogs: 880430000,
+          directRetail: 8200000, directWholesale: 19400000, sharedExp: 45830000, stockAdj: -520000,
+          retailRev: 284000000, retailCogs: 201400000, wholesaleRev: 857250000, wholesaleCogs: 679030000
+        }
+      };
+
+      var curPeriod = "month";
+      function renderPnl() {
+        var d = PNL_PERIODS[curPeriod];
+        var useAdj = document.getElementById("pnl-include-stock-adj").checked;
+        var adj = useAdj ? d.stockAdj : 0;
+
+        var netRev = d.grossSales - d.returns;
+        var grossProfit = netRev - d.cogs;
+        var totalExp = d.directRetail + d.directWholesale + d.sharedExp;
+        var netProfit = grossProfit - totalExp + adj;
+
+        var pct = function (v) { return netRev > 0 ? ((v / netRev) * 100).toFixed(1) + "%" : "0%"; };
+
+        document.getElementById("pnl-summary-tbody").innerHTML =
+          '<tr><td>Doanh thu bán hàng</td><td class="text-right font-semibold">' + fmt(d.grossSales) + '</td><td class="text-right text-muted">—</td></tr>' +
+          '<tr><td>(-) Hàng bán bị trả lại</td><td class="text-right text-red">-' + fmt(d.returns) + '</td><td class="text-right text-muted">—</td></tr>' +
+          '<tr style="background:#f8fafc;"><td class="font-bold">(=) Doanh thu thuần</td><td class="text-right font-bold">' + fmt(netRev) + '</td><td class="text-right font-bold">100%</td></tr>' +
+          '<tr><td>(-) Tiền vốn hàng bán</td><td class="text-right text-red">-' + fmt(d.cogs) + '</td><td class="text-right">' + pct(d.cogs) + "</td></tr>" +
+          '<tr style="background:#f0fdf4;"><td class="font-bold text-green">(=) Lãi gộp</td><td class="text-right font-bold text-green">' + fmt(grossProfit) + '</td><td class="text-right font-bold text-green">' + pct(grossProfit) + "</td></tr>" +
+          '<tr><td>(-) Chi phí trực tiếp Khách lẻ</td><td class="text-right">-' + fmt(d.directRetail) + '</td><td class="text-right">' + pct(d.directRetail) + "</td></tr>" +
+          '<tr><td>(-) Chi phí trực tiếp Khách buôn</td><td class="text-right">-' + fmt(d.directWholesale) + '</td><td class="text-right">' + pct(d.directWholesale) + "</td></tr>" +
+          '<tr><td>(-) Chi phí cố định dùng chung</td><td class="text-right">-' + fmt(d.sharedExp) + '</td><td class="text-right">' + pct(d.sharedExp) + "</td></tr>" +
+          '<tr><td>(+/-) Chênh lệch kiểm kho & trả NCC</td><td class="text-right ' + (adj < 0 ? "text-red" : "text-green") + '">' + fmt(adj) + '</td><td class="text-right">' + pct(adj) + "</td></tr>" +
+          '<tr style="background:#dcfce7;"><td class="font-bold" style="font-size:15px;color:#14532d;">(=) LÃI RÒNG THỰC TẾ</td><td class="text-right font-bold" style="font-size:16px;color:#14532d;">' + fmt(netProfit) + '</td><td class="text-right font-bold" style="color:#14532d;">' + pct(netProfit) + "</td></tr>";
+
+        // Allocate SHARED & StockAdj by net revenue ratio (remainder to last segment: Wholesale)
+        var rRatio = netRev > 0 ? d.retailRev / netRev : 0;
+        var wRatio = 1 - rRatio;
+        var sharedRetail = Math.round(d.sharedExp * rRatio);
+        var sharedWhole = d.sharedExp - sharedRetail;
+        var adjRetail = Math.round(adj * rRatio);
+        var adjWhole = adj - adjRetail;
+
+        var gpRetail = d.retailRev - d.retailCogs;
+        var gpWhole = d.wholesaleRev - d.wholesaleCogs;
+        var netRetail = gpRetail - d.directRetail - sharedRetail + adjRetail;
+        var netWhole = gpWhole - d.directWholesale - sharedWhole + adjWhole;
+
+        window.KiotCharts.renderSegmentComparison("pnl-seg-chart", [
+          { label: "Doanh thu thuần", retail: d.retailRev, wholesale: d.wholesaleRev },
+          { label: "Lãi gộp", retail: gpRetail, wholesale: gpWhole },
+          { label: "Lãi ròng thực tế (sau chia phí cố định)", retail: netRetail, wholesale: netWhole }
+        ]);
+
+        document.getElementById("pnl-compare-tbody").innerHTML =
+          '<tr><td class="font-semibold">Doanh thu thuần</td><td class="text-right">' + fmt(d.retailRev) + ' (' + (rRatio * 100).toFixed(1) + '%)</td><td class="text-right">' + fmt(d.wholesaleRev) + ' (' + (wRatio * 100).toFixed(1) + '%)</td><td class="text-right font-bold">' + fmt(netRev) + "</td></tr>" +
+          '<tr><td>(-) Tiền vốn hàng bán</td><td class="text-right">-' + fmt(d.retailCogs) + '</td><td class="text-right">-' + fmt(d.wholesaleCogs) + '</td><td class="text-right">-' + fmt(d.cogs) + "</td></tr>" +
+          '<tr><td class="font-semibold">(=) Lãi gộp</td><td class="text-right font-semibold text-green">' + fmt(gpRetail) + '</td><td class="text-right font-semibold text-green">' + fmt(gpWhole) + '</td><td class="text-right font-bold text-green">' + fmt(grossProfit) + "</td></tr>" +
+          '<tr><td>(-) Chi phí trực tiếp phân khúc</td><td class="text-right">-' + fmt(d.directRetail) + '</td><td class="text-right">-' + fmt(d.directWholesale) + '</td><td class="text-right">-' + fmt(d.directRetail + d.directWholesale) + "</td></tr>" +
+          '<tr><td>(-) Chi phí cố định chia theo doanh thu</td><td class="text-right">-' + fmt(sharedRetail) + '</td><td class="text-right">-' + fmt(sharedWhole) + '</td><td class="text-right">-' + fmt(d.sharedExp) + "</td></tr>" +
+          '<tr><td>(+/-) Hao hụt kiểm kho phân bổ</td><td class="text-right">' + fmt(adjRetail) + '</td><td class="text-right">' + fmt(adjWhole) + '</td><td class="text-right">' + fmt(adj) + "</td></tr>" +
+          '<tr style="background:#f0fdf4;"><td class="font-bold text-green">(=) LÃI RÒNG THỰC TẾ</td><td class="text-right font-bold text-green">' + fmt(netRetail) + '</td><td class="text-right font-bold text-green">' + fmt(netWhole) + '</td><td class="text-right font-bold text-green">' + fmt(netProfit) + "</td></tr>";
+
+        var winner = netWhole >= netRetail ? "Khách buôn" : "Khách lẻ";
+        var winPct = netProfit > 0 ? Math.round((Math.max(netWhole, netRetail) / netProfit) * 100) : 0;
+        document.getElementById("pnl-winner-banner").innerHTML =
+          '<div>Nhóm mang lại <strong>Lãi ròng cao hơn</strong> trong kỳ: <strong class="text-green">' + winner + "</strong> (" + winPct + "% — " + fmt(Math.max(netWhole, netRetail)) + ").</div>" +
+          '<span class="badge badge-green">Chia phí cố định theo doanh thu: ' + (rRatio * 100).toFixed(1) + "% / " + (wRatio * 100).toFixed(1) + "%</span>";
+
+        document.getElementById("pnl-subgroups-tbody").innerHTML =
+          '<tr><td>Thợ / Gara dịch vụ</td><td class="text-right">28</td><td class="text-right">' + fmt(Math.round(d.wholesaleRev * 0.34)) + '</td><td class="text-right">' + fmt(Math.round(d.wholesaleCogs * 0.33)) + '</td><td class="text-right font-bold text-green">' + fmt(Math.round(gpWhole * 0.38)) + '</td><td class="text-right">23,4%</td></tr>' +
+          '<tr><td>Đại lý cấp 1</td><td class="text-right">14</td><td class="text-right">' + fmt(Math.round(d.wholesaleRev * 0.42)) + '</td><td class="text-right">' + fmt(Math.round(d.wholesaleCogs * 0.42)) + '</td><td class="text-right font-bold text-green">' + fmt(Math.round(gpWhole * 0.41)) + '</td><td class="text-right">20,4%</td></tr>' +
+          '<tr><td>Khách sỉ số lượng lớn</td><td class="text-right">6</td><td class="text-right">' + fmt(Math.round(d.wholesaleRev * 0.24)) + '</td><td class="text-right">' + fmt(Math.round(d.wholesaleCogs * 0.25)) + '</td><td class="text-right font-bold text-green">' + fmt(Math.round(gpWhole * 0.21)) + '</td><td class="text-right">18,3%</td></tr>';
+      }
+
+      document.querySelectorAll("#pnl-period-tabs .tab-btn").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          document.querySelectorAll("#pnl-period-tabs .tab-btn").forEach(function (b) { b.classList.remove("active"); });
+          btn.classList.add("active");
+          curPeriod = btn.getAttribute("data-p");
+          renderPnl();
+        });
+      });
+      document.getElementById("pnl-include-stock-adj").addEventListener("change", renderPnl);
+      document.getElementById("pnl-toggle-subgroups").addEventListener("click", function () {
+        var box = document.getElementById("pnl-subgroups-box");
+        box.classList.toggle("hidden");
+        this.textContent = box.classList.contains("hidden") ? "Mở rộng 3 nhóm Buôn" : "Thu gọn 3 nhóm Buôn";
+      });
+      function buildPnlExportRows() {
+        var d = PNL_PERIODS[curPeriod];
+        var useAdj = document.getElementById("pnl-include-stock-adj").checked;
+        var adj = useAdj ? d.stockAdj : 0;
+        var netRev = d.grossSales - d.returns;
+        var gp = netRev - d.cogs;
+        var netProfit = gp - (d.directRetail + d.directWholesale + d.sharedExp) + adj;
+        var rRatio = netRev > 0 ? d.retailRev / netRev : 0;
+        var sharedRetail = Math.round(d.sharedExp * rRatio);
+        var sharedWhole = d.sharedExp - sharedRetail;
+        var adjRetail = Math.round(adj * rRatio);
+        var adjWhole = adj - adjRetail;
+        var gpRetail = d.retailRev - d.retailCogs;
+        var gpWhole = d.wholesaleRev - d.wholesaleCogs;
+        return {
+          headers: ["Chỉ tiêu Tài chính (" + curPeriod + ")", "Khách lẻ (B2C)", "Khách buôn (Tổng)", "Toàn cửa hàng"],
+          rows: [
+            ["Doanh thu thuần", d.retailRev, d.wholesaleRev, netRev],
+            ["Tiền vốn hàng bán", -d.retailCogs, -d.wholesaleCogs, -d.cogs],
+            ["Lãi gộp", gpRetail, gpWhole, gp],
+            ["Chi phí trực tiếp phân khúc", -d.directRetail, -d.directWholesale, -(d.directRetail + d.directWholesale)],
+            ["Chi phí cố định dùng chung", -sharedRetail, -sharedWhole, -d.sharedExp],
+            ["Chênh lệch kiểm kho & trả NCC", adjRetail, adjWhole, adj],
+            ["LÃI RÒNG THỰC TẾ", gpRetail - d.directRetail - sharedRetail + adjRetail, gpWhole - d.directWholesale - sharedWhole + adjWhole, netProfit]
+          ]
+        };
+      }
+      document.getElementById("pnl-xlsx-btn").addEventListener("click", function () {
+        var exp = buildPnlExportRows();
+        M.utils.downloadExcelXml("BaoCao_LaiLo_BuonVsLe_" + curPeriod + ".xls", "LaiLo_BuonVsLe", exp.headers, exp.rows);
+        M.utils.showToast("Đã tải xuống BaoCao_LaiLo_BuonVsLe_" + curPeriod + ".xls!", "success");
+      });
+      document.getElementById("pnl-csv-btn").addEventListener("click", function () {
+        var exp = buildPnlExportRows();
+        M.utils.downloadCsv("BaoCao_LaiLo_" + curPeriod + ".csv", exp.headers, exp.rows);
+        M.utils.showToast("Đã tải xuống BaoCao_LaiLo_" + curPeriod + ".csv (UTF-8 BOM)!", "success");
+      });
+
+      renderPnl();
+    })();
+  </script>
+</body>
+</html>

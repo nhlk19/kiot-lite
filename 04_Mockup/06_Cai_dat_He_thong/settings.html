@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cài đặt — kiot</title>
+  <link rel="stylesheet" href="../_shared/styles.css" />
+</head>
+<body>
+  <div id="app-header"></div>
+
+  <main class="kiot-main">
+    <div class="page-header">
+      <div class="page-title-wrap">
+        <h1>Cài đặt</h1>
+      </div>
+      <div class="page-actions">
+        <button type="button" class="btn btn-outline btn-sm" id="set-reset-demo-btn">Khôi phục dữ liệu mẫu</button>
+      </div>
+    </div>
+
+    <div id="set-action-banner" class="hidden"></div>
+
+    <div class="card">
+      <div class="tabs" id="set-tabs">
+        <button type="button" class="tab-btn active" data-tab="admin">1. Tài khoản</button>
+        <button type="button" class="tab-btn" data-tab="dicts">2. Danh mục dùng chung</button>
+        <button type="button" class="tab-btn" data-tab="wallets">3. Ví tiền</button>
+        <button type="button" class="tab-btn" data-tab="store">4. Cửa hàng & VietQR</button>
+        <button type="button" class="tab-btn" data-tab="backup">5. Sao lưu dữ liệu</button>
+      </div>
+
+      <!-- TAB 1: SINGLE ADMIN ACCOUNT -->
+      <div class="card-body tab-panel active" id="panel-admin">
+        <div class="flex justify-end mb-3">
+          <span class="badge badge-green" id="adm-last-login"></span>
+        </div>
+
+        <div class="grid-2" style="gap:20px;">
+          <div class="card card-body">
+            <h3 style="margin:0 0 12px;font-size:15px;">Thông tin Hồ sơ Admin</h3>
+            <div class="form-group mb-3">
+              <label class="form-label">Tên hiển thị (trên Header & hóa đơn) <span class="required">*</span></label>
+              <input class="input" id="adm-display-name" />
+            </div>
+            <div class="grid-2 mb-3" style="gap:10px;">
+              <div class="form-group mb-3">
+                <label class="form-label">Tên đăng nhập <span class="required">*</span></label>
+                <input class="input" id="adm-username" />
+              </div>
+              <div class="form-group mb-3">
+                <label class="form-label">SĐT liên hệ / khôi phục</label>
+                <input class="input" id="adm-phone" />
+              </div>
+            </div>
+            <button type="button" class="btn btn-primary" id="adm-save-profile-btn">Lưu thông tin Admin</button>
+          </div>
+
+          <div class="card card-body">
+            <h3 style="margin:0 0 12px;font-size:15px;">Đổi mật khẩu Đăng nhập</h3>
+            <div class="form-group mb-3">
+              <label class="form-label">Mật khẩu hiện tại <span class="required">*</span></label>
+              <input type="password" class="input" id="adm-old-pw" placeholder="Nhập mật khẩu hiện tại..." />
+            </div>
+            <div class="grid-2" style="gap:10px;">
+              <div class="form-group mb-3">
+                <label class="form-label">Mật khẩu mới (tối thiểu 6 ký tự) <span class="required">*</span></label>
+                <input type="password" class="input" id="adm-new-pw" />
+              </div>
+              <div class="form-group mb-3">
+                <label class="form-label">Xác nhận mật khẩu mới <span class="required">*</span></label>
+                <input type="password" class="input" id="adm-confirm-pw" />
+              </div>
+            </div>
+            <button type="button" class="btn btn-soft" id="adm-change-pw-btn">Cập nhật mật khẩu mới</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: DYNAMIC CATALOGS CRUD -->
+      <div class="card-body tab-panel" id="panel-dicts">
+        <div class="flex justify-between items-center flex-wrap gap-3 mb-4">
+          <div class="tabs-pills" id="cat-selector-pills" style="flex-wrap:wrap;">
+            <button type="button" class="tab-btn active" data-cat-key="categories">Nhóm hàng</button>
+            <button type="button" class="tab-btn" data-cat-key="locations">Vị trí kệ kho</button>
+            <button type="button" class="tab-btn" data-cat-key="uomTemplates">ĐVT mẫu</button>
+            <button type="button" class="tab-btn" data-cat-key="expenseCategories">Chi phí cửa hàng</button>
+            <button type="button" class="tab-btn" data-cat-key="purchaseCostTypes">Loại phí mua hàng</button>
+            <button type="button" class="tab-btn" data-cat-key="customerGroups">Nhóm khách hàng</button>
+            <button type="button" class="tab-btn" data-cat-key="vietqrBanks">Ngân hàng VietQR</button>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="cat-add-btn">+ Thêm mới</button>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead id="cat-thead"></thead>
+            <tbody id="cat-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- TAB 3: WALLETS CRUD -->
+      <div class="card-body tab-panel" id="panel-wallets">
+        <div class="flex justify-end mb-3">
+          <button type="button" class="btn btn-primary btn-sm" id="wal-add-btn">+ Thêm ví tiền mới</button>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Tên ví tiền</th>
+                <th>Phân loại</th>
+                <th>Ngân hàng / Số TK</th>
+                <th class="text-right">Số dư đầu kỳ</th>
+                <th class="text-right">Số dư hiện tại</th>
+                <th>Trạng thái</th>
+                <th class="text-right">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody id="set-wallets-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- TAB 4: STORE, PRINT & VIETQR -->
+      <div class="card-body tab-panel" id="panel-store">
+        <div class="grid-2" style="gap:20px;">
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <div class="form-group"><label class="form-label">Tên cửa hàng</label><input class="input" id="st-name" /></div>
+            <div class="grid-3" style="gap:10px;">
+              <div class="form-group"><label class="form-label">Số điện thoại</label><input class="input" id="st-phone" /></div>
+              <div class="form-group"><label class="form-label">Khổ in mặc định</label>
+                <select class="select" id="st-print-size">
+                  <option value="A5">Khổ A5</option>
+                  <option value="A4">Khổ A4</option>
+                  <option value="K80">Khổ K80</option>
+                </select>
+              </div>
+              <div class="form-group"><label class="form-label">Nhắc trả nợ NCC trước (ngày)</label><input type="number" min="0" max="30" class="input" id="st-ap-due-days" /></div>
+            </div>
+            <div class="form-group"><label class="form-label">Địa chỉ cửa hàng</label><input class="input" id="st-addr" /></div>
+            <div class="form-group">
+              <label class="form-label">Logo cửa hàng</label>
+              <div class="flex items-center gap-3 flex-wrap">
+                <div id="st-logo-preview"></div>
+                <input type="file" accept="image/*" class="input" id="st-logo-file" style="flex:1;min-width:200px;" />
+              </div>
+            </div>
+            <div class="form-group"><label class="form-label">Lời cảm ơn cuối hóa đơn</label><textarea class="textarea" id="st-footer"></textarea></div>
+            <div><button type="button" class="btn btn-primary" id="st-save-btn">Lưu cấu hình Cửa hàng & VietQR</button></div>
+          </div>
+
+          <div class="card card-body" style="background:#f0fdf4;border-color:#bbf7d0;display:flex;flex-direction:column;gap:12px;">
+            <h3 style="margin:0;font-size:15px;color:#15803d;">Tài khoản nhận VietQR</h3>
+            <div class="form-group">
+              <label class="form-label">Ngân hàng</label>
+              <select class="select" id="st-bank-sel"></select>
+            </div>
+            <div class="grid-2" style="gap:10px;">
+              <div class="form-group"><label class="form-label">Số tài khoản</label><input class="input" id="st-accno" /></div>
+              <div class="form-group"><label class="form-label">Tên chủ tài khoản</label><input class="input" id="st-accname" /></div>
+            </div>
+            <div style="display:flex;align-items:center;gap:14px;background:#fff;padding:12px;border-radius:12px;border:1px solid #bbf7d0;">
+              <div id="st-qr-preview"></div>
+              <div>
+                <div class="font-bold text-sm text-green">Xem trước VietQR</div>
+                <div class="text-xs text-muted mt-1" id="st-qr-label"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 5: BACKUP -->
+      <div class="card-body tab-panel" id="panel-backup">
+        <div class="card card-body" style="background:#f0fdf4;border-color:#bbf7d0;max-width:680px;">
+          <h3 style="margin:0 0 8px;font-size:15px;color:#15803d;">Sao lưu & Khôi phục dữ liệu</h3>
+          <p class="text-sm text-muted" style="margin-top:0;">
+            Tải về toàn bộ dữ liệu cửa hàng (hàng hóa, đơn hàng, công nợ, ví tiền) thành một file dự phòng.
+          </p>
+          <div class="alert alert-green mb-3" id="set-last-backup-info">
+            Bản sao lưu gần nhất: <strong>07/12/2026 02:00</strong> • Kích thước: <strong>48,6 MB</strong> • Trạng thái: <strong>An toàn</strong>
+          </div>
+          <div class="flex gap-2 flex-wrap">
+            <button type="button" class="btn btn-primary" id="set-backup-now-btn">Sao lưu dữ liệu ngay & Tải về (.json)</button>
+            <label class="btn btn-outline" style="cursor:pointer;">
+              Khôi phục từ file (.json)
+              <input type="file" accept=".json,application/json" id="set-restore-file" style="display:none;" />
+            </label>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Generic CRUD Modal for Catalogs & Wallets -->
+  <div class="modal-backdrop" id="modal-catalog-crud">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title" id="crud-modal-title">Thêm mới</h3>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="window.KiotMock.utils.closeModal('modal-catalog-crud')">✕</button>
+      </div>
+      <div class="modal-body" id="crud-modal-body" style="display:flex;flex-direction:column;gap:12px;"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="window.KiotMock.utils.closeModal('modal-catalog-crud')">Hủy</button>
+        <button type="button" class="btn btn-primary" id="crud-save-btn">Lưu danh mục</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="../_shared/icons.js"></script>
+  <script src="../_shared/mock-data.js"></script>
+  <script src="../_shared/layout.js"></script>
+  <script>
+    (function () {
+      function mountHeader() {
+        window.KiotLayout.renderAppShell({
+          basePath: "..",
+          activeMenu: "settings",
+          activeSub: "settings"
+        });
+      }
+      mountHeader();
+
+      var M = window.KiotMock;
+      var fmt = M.utils.formatVND;
+      var flashCatId = null;
+      var flashWalId = null;
+
+      // Top Tabs
+      function switchMainTab(tab) {
+        document.querySelectorAll("#set-tabs .tab-btn").forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-tab") === tab); });
+        document.querySelectorAll(".tab-panel").forEach(function (p) { p.classList.toggle("active", p.id === "panel-" + tab); });
+      }
+      document.querySelectorAll("#set-tabs .tab-btn").forEach(function (btn) {
+        btn.addEventListener("click", function () { switchMainTab(btn.getAttribute("data-tab")); });
+      });
+      var qpTab = M.utils.getQueryParam("tab");
+      if (qpTab && document.getElementById("panel-" + qpTab)) switchMainTab(qpTab);
+
+      // ----- TAB 1: ADMIN -----
+      function renderAdmin() {
+        var adm = M.adminAccount;
+        document.getElementById("adm-last-login").textContent = "Đăng nhập gần nhất: " + adm.lastLoginAt;
+        document.getElementById("adm-display-name").value = adm.displayName;
+        document.getElementById("adm-username").value = adm.username;
+        document.getElementById("adm-phone").value = adm.phone || "";
+      }
+      renderAdmin();
+
+      document.getElementById("adm-save-profile-btn").addEventListener("click", function () {
+        var res = M.auth.updateProfile({
+          displayName: document.getElementById("adm-display-name").value,
+          username: document.getElementById("adm-username").value,
+          phone: document.getElementById("adm-phone").value
+        });
+        if (!res.ok) { M.utils.showToast(res.reason, "error"); return; }
+        renderAdmin();
+        mountHeader();
+        M.utils.showActionBanner("set-action-banner", {
+          title: "Đã lưu hồ sơ Admin (@" + res.admin.username + ")!",
+          detail: "Tên hiển thị \"" + res.admin.displayName + "\" đã được cập nhật ngay lên thanh Header phía trên."
+        });
+        M.utils.showToast("Đã cập nhật hồ sơ Admin & đồng bộ Header!", "success");
+      });
+
+      document.getElementById("adm-change-pw-btn").addEventListener("click", function () {
+        var oldPw = document.getElementById("adm-old-pw").value;
+        var newPw = document.getElementById("adm-new-pw").value;
+        var cfmPw = document.getElementById("adm-confirm-pw").value;
+        if (newPw !== cfmPw) { M.utils.showToast("Mật khẩu xác nhận không khớp!", "error"); return; }
+        var res = M.auth.changePassword(oldPw, newPw);
+        if (!res.ok) { M.utils.showToast(res.reason, "error"); return; }
+        document.getElementById("adm-old-pw").value = "";
+        document.getElementById("adm-new-pw").value = "";
+        document.getElementById("adm-confirm-pw").value = "";
+        M.utils.showActionBanner("set-action-banner", {
+          title: "Đã đổi mật khẩu đăng nhập!",
+          detail: "Mật khẩu mới đã có hiệu lực.",
+          links: [{ label: "Mở màn Đăng nhập", href: "../00_Login/login.html" }]
+        });
+        M.utils.showToast("Đổi mật khẩu Admin thành công! Lần đăng nhập sau hãy dùng mật khẩu mới.", "success");
+      });
+
+      // ----- TAB 2: 7 DYNAMIC CATALOGS CRUD -----
+      var CATALOG_META = {
+        categories: {
+          title: "Nhóm hàng",
+          allowAdd: true,
+          cols: ["Tên nhóm hàng", "Trạng thái", "Thao tác"],
+          fields: [{ key: "name", label: "Tên nhóm hàng *", type: "text", req: true }]
+        },
+        locations: {
+          title: "Vị trí kệ kho",
+          allowAdd: true,
+          cols: ["Tên vị trí kệ", "Khu vực / Mô tả", "Trạng thái", "Thao tác"],
+          fields: [
+            { key: "name", label: "Tên vị trí kệ *", type: "text", req: true },
+            { key: "zone", label: "Khu vực / Ghi chú", type: "text" }
+          ]
+        },
+        uomTemplates: {
+          title: "Đơn vị tính mẫu",
+          allowAdd: true,
+          cols: ["Tên đơn vị", "Số lượng quy đổi", "Trạng thái", "Thao tác"],
+          fields: [
+            { key: "name", label: "Tên đơn vị *", type: "text", req: true },
+            { key: "defaultFactor", label: "Số lượng quy đổi gợi ý (VD: 1 Thùng = 24)", type: "number", def: 1 }
+          ]
+        },
+        expenseCategories: {
+          title: "Chi phí cửa hàng",
+          allowAdd: true,
+          cols: ["Tên danh mục chi phí", "Tính vào Lãi/Lỗ", "Áp dụng cho", "Trạng thái", "Thao tác"],
+          fields: [
+            { key: "name", label: "Tên danh mục chi phí *", type: "text", req: true },
+            { key: "defaultPnl", label: "Mặc định tính vào Lãi/Lỗ", type: "checkbox", def: true },
+            { key: "defaultScope", label: "Áp dụng cho nhóm khách", type: "select", options: [
+              { val: "SHARED", lbl: "Dùng chung (Chia theo doanh thu)" },
+              { val: "RETAIL", lbl: "Khách lẻ" },
+              { val: "WHOLESALE", lbl: "Khách buôn" }
+            ], def: "SHARED" }
+          ]
+        },
+        purchaseCostTypes: {
+          title: "Loại phí mua hàng",
+          allowAdd: true,
+          cols: ["Tên loại chi phí", "Bên nhận mặc định", "Trạng thái", "Thao tác"],
+          fields: [
+            { key: "name", label: "Tên loại chi phí *", type: "text", req: true },
+            { key: "defaultPaidTo", label: "Bên nhận mặc định", type: "select", options: [
+              { val: "CARRIER", lbl: "Trả riêng nhà xe (trừ ví ngay)" },
+              { val: "SUPPLIER", lbl: "Trả cùng NCC (cộng vào nợ NCC)" }
+            ], def: "CARRIER" }
+          ]
+        },
+        customerGroups: {
+          title: "Nhóm khách hàng",
+          allowAdd: false,
+          cols: ["Mã nhóm", "Tên nhóm hiển thị", "Hạn mức gợi ý", "Kỳ hạn nợ mặc định", "Thao tác"],
+          fields: [
+            { key: "name", label: "Tên nhóm hiển thị *", type: "text", req: true },
+            { key: "defaultCreditLimit", label: "Hạn mức nợ gợi ý (VNĐ)", type: "number", def: 20000000 },
+            { key: "defaultPaymentDays", label: "Kỳ hạn nợ mặc định (ngày)", type: "number", def: 15 }
+          ]
+        },
+        vietqrBanks: {
+          title: "Ngân hàng VietQR",
+          allowAdd: true,
+          cols: ["Viết tắt", "Tên ngân hàng", "Mã BIN", "Trạng thái", "Thao tác"],
+          fields: [
+            { key: "shortName", label: "Tên viết tắt (VD: BIDV, VCB) *", type: "text", req: true },
+            { key: "name", label: "Tên đầy đủ ngân hàng *", type: "text", req: true },
+            { key: "bin", label: "Mã BIN ngân hàng (6 số) *", type: "text", req: true }
+          ]
+        }
+      };
+
+      var curCatKey = "categories";
+      var modalTarget = { key: null, editId: null };
+
+      function statusPill(item) {
+        return item.isActive === false
+          ? '<span class="badge badge-gray">Ngừng dùng</span>'
+          : '<span class="badge badge-green">Đang dùng</span>';
+      }
+
+      function renderCatalogTable() {
+        var meta = CATALOG_META[curCatKey];
+        var rows = M.catalogs.getAll(curCatKey);
+        document.getElementById("cat-add-btn").classList.toggle("hidden", !meta.allowAdd);
+        document.getElementById("cat-thead").innerHTML = "<tr>" + meta.cols.map(function (c, i) {
+          return '<th' + (i === meta.cols.length - 1 ? ' class="text-right"' : "") + ">" + c + "</th>";
+        }).join("") + "</tr>";
+
+        document.getElementById("cat-tbody").innerHTML = rows.map(function (r) {
+          var cells = "";
+          var segLbl = r.defaultScope === "RETAIL" ? "Khách lẻ" : r.defaultScope === "WHOLESALE" ? "Khách buôn" : "Dùng chung";
+          if (curCatKey === "categories") {
+            cells = '<td class="font-bold">' + r.name + "</td><td>" + statusPill(r) + "</td>";
+          } else if (curCatKey === "locations") {
+            cells = '<td class="font-bold">' + r.name + "</td><td class='text-muted'>" + (r.zone || "—") + "</td><td>" + statusPill(r) + "</td>";
+          } else if (curCatKey === "uomTemplates") {
+            cells = '<td class="font-bold">' + r.name + "</td><td>×" + (r.defaultFactor || 1) + "</td><td>" + statusPill(r) + "</td>";
+          } else if (curCatKey === "expenseCategories") {
+            cells =
+              '<td class="font-bold">' + r.name + (r.isSystem ? ' <span class="badge badge-blue">Hệ thống</span>' : "") + "</td>" +
+              "<td>" + (r.defaultPnl ? '<span class="badge badge-green">Có</span>' : '<span class="badge badge-gray">Không</span>') + "</td>" +
+              '<td><span class="badge badge-gray">' + segLbl + "</span></td><td>" + statusPill(r) + "</td>";
+          } else if (curCatKey === "purchaseCostTypes") {
+            cells =
+              '<td class="font-bold">' + r.name + "</td>" +
+              "<td>" + (r.defaultPaidTo === "CARRIER" ? '<span class="badge badge-amber">Trả riêng nhà xe</span>' : '<span class="badge badge-blue">Trả cùng NCC</span>') + "</td>" +
+              "<td>" + statusPill(r) + "</td>";
+          } else if (curCatKey === "customerGroups") {
+            cells =
+              '<td><code>' + r.code + '</code></td><td class="font-bold">' + r.name + "</td>" +
+              "<td>" + fmt(r.defaultCreditLimit || 0) + "</td><td>" + (r.defaultPaymentDays || 0) + " ngày</td>";
+          } else if (curCatKey === "vietqrBanks") {
+            cells = '<td class="font-bold">' + r.shortName + "</td><td>" + r.name + "</td><td><code>" + r.bin + "</code></td><td>" + statusPill(r) + "</td>";
+          }
+
+          var actions =
+            '<td class="text-right"><div style="display:inline-flex;gap:6px;">' +
+            '<button type="button" class="btn btn-outline btn-sm" data-edit-cat="' + r.id + '">Sửa</button>' +
+            (curCatKey !== "customerGroups" && !r.isSystem
+              ? '<button type="button" class="btn btn-soft btn-sm" data-toggle-cat="' + r.id + '">' + (r.isActive === false ? "Mở lại" : "Ngừng") + "</button>"
+              : "") +
+            (curCatKey !== "customerGroups" && !r.isSystem && !r.hasTx
+              ? '<button type="button" class="btn btn-danger-outline btn-sm" data-del-cat="' + r.id + '">Xóa</button>'
+              : "") +
+            "</div></td>";
+          var isHi = flashCatId && r.id === flashCatId;
+          return '<tr' + (isHi ? ' class="row-flash row-highlight-saved"' : "") + ">" + cells + actions + "</tr>";
+        }).join("");
+
+        document.querySelectorAll("[data-edit-cat]").forEach(function (b) {
+          b.addEventListener("click", function () { openCrudModal(curCatKey, b.getAttribute("data-edit-cat")); });
+        });
+        document.querySelectorAll("[data-toggle-cat]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            var id = b.getAttribute("data-toggle-cat");
+            var res = M.catalogs.toggleActive(curCatKey, id);
+            if (!res.ok) { M.utils.showToast(res.reason, "error"); return; }
+            flashCatId = id;
+            renderCatalogTable();
+            renderStoreTab();
+            M.utils.showToast("Đã chuyển \"" + res.item.name + "\" sang " + (res.item.isActive === false ? "Ngừng dùng" : "Đang dùng") + "!", "success");
+          });
+        });
+        document.querySelectorAll("[data-del-cat]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            var id = b.getAttribute("data-del-cat");
+            var item = M.catalogs.getAll(curCatKey).find(function (x) { return x.id === id; });
+            M.utils.confirmDialog({
+              title: "Xóa mục \"" + (item ? item.name : "") + "\"?",
+              message: "Mục này chưa có giao dịch liên quan và sẽ bị xóa khỏi danh mục dùng chung.",
+              confirmText: "Xác nhận xóa",
+              confirmTone: "danger",
+              onConfirm: function () {
+                var res = M.catalogs.removeIfUnused(curCatKey, id);
+                if (!res.ok) { M.utils.showToast(res.reason, "error"); return; }
+                renderCatalogTable();
+                renderStoreTab();
+                M.utils.showToast("Đã xóa \"" + (item ? item.name : "mục") + "\" khỏi danh mục.", "warning");
+              }
+            });
+          });
+        });
+      }
+
+      document.querySelectorAll("#cat-selector-pills .tab-btn").forEach(function (b) {
+        b.addEventListener("click", function () {
+          document.querySelectorAll("#cat-selector-pills .tab-btn").forEach(function (x) { x.classList.remove("active"); });
+          b.classList.add("active");
+          curCatKey = b.getAttribute("data-cat-key");
+          renderCatalogTable();
+        });
+      });
+
+      function openCrudModal(key, editId) {
+        modalTarget = { key: key, editId: editId || null };
+        var fields = key === "fundAccounts"
+          ? [
+              { key: "name", label: "Tên ví tiền *", type: "text", req: true },
+              { key: "type", label: "Loại ví", type: "select", options: [
+                { val: "CASH", lbl: "Tiền mặt (CASH)" },
+                { val: "BUSINESS_BANK", lbl: "Ngân hàng Hộ KD" },
+                { val: "E_WALLET", lbl: "Ví điện tử" }
+              ], def: "BUSINESS_BANK" },
+              { key: "bankName", label: "Ngân hàng / Quầy", type: "text" },
+              { key: "accountNo", label: "Số tài khoản", type: "text" },
+              { key: "openingBalance", label: "Số dư đầu kỳ (VNĐ)", type: "number", def: 0 }
+            ]
+          : CATALOG_META[key].fields;
+
+        var existing = editId ? M.catalogs.getAll(key).find(function (x) { return x.id === editId; }) : null;
+        var titlePrefix = existing ? "Chỉnh sửa " : "Thêm mới ";
+        document.getElementById("crud-modal-title").textContent = titlePrefix + (key === "fundAccounts" ? "Ví tiền Sổ quỹ" : CATALOG_META[key].title);
+
+        document.getElementById("crud-modal-body").innerHTML = fields.map(function (f) {
+          var val = existing && existing[f.key] !== undefined ? existing[f.key] : (f.def !== undefined ? f.def : "");
+          if (f.type === "checkbox") {
+            return (
+              '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;">' +
+              '<input type="checkbox" id="crud-f-' + f.key + '"' + (val ? " checked" : "") + ' style="accent-color:#16a34a;" />' +
+              "<span>" + f.label + "</span></label>"
+            );
+          }
+          if (f.type === "select") {
+            return (
+              '<div class="form-group"><label class="form-label">' + f.label + "</label>" +
+              '<select class="select" id="crud-f-' + f.key + '">' +
+              f.options.map(function (o) { return '<option value="' + o.val + '"' + (o.val === val ? " selected" : "") + ">" + o.lbl + "</option>"; }).join("") +
+              "</select></div>"
+            );
+          }
+          return (
+            '<div class="form-group"><label class="form-label">' + f.label + "</label>" +
+            '<input type="' + f.type + '" class="input" id="crud-f-' + f.key + '" value="' + val + '" /></div>'
+          );
+        }).join("");
+
+        M.utils.openModal("modal-catalog-crud");
+      }
+
+      document.getElementById("cat-add-btn").addEventListener("click", function () { openCrudModal(curCatKey, null); });
+      document.getElementById("wal-add-btn").addEventListener("click", function () { openCrudModal("fundAccounts", null); });
+
+      document.getElementById("crud-save-btn").addEventListener("click", function () {
+        var key = modalTarget.key;
+        var fields = key === "fundAccounts"
+          ? ["name", "type", "bankName", "accountNo", "openingBalance"]
+          : CATALOG_META[key].fields.map(function (f) { return f.key; });
+
+        var payload = {};
+        if (modalTarget.editId) payload.id = modalTarget.editId;
+        fields.forEach(function (k) {
+          var el = document.getElementById("crud-f-" + k);
+          if (!el) return;
+          if (el.type === "checkbox") payload[k] = el.checked;
+          else if (el.type === "number") payload[k] = Number(el.value) || 0;
+          else payload[k] = el.value.trim();
+        });
+
+        if (key === "fundAccounts" && !modalTarget.editId) {
+          payload.code = "WAL_" + Date.now().toString().slice(-4);
+          payload.totalIn = 0;
+          payload.totalOut = 0;
+          payload.currentBalance = payload.openingBalance || 0;
+        }
+        var res = M.catalogs.upsert(key, payload);
+        if (!res.ok) { M.utils.showToast(res.reason, "error"); return; }
+
+        if (key === "fundAccounts" && modalTarget.editId) {
+          res.item.currentBalance = (res.item.openingBalance || 0) + (res.item.totalIn || 0) - (res.item.totalOut || 0);
+          M.persist();
+        }
+        M.utils.closeModal("modal-catalog-crud");
+        if (key === "fundAccounts") {
+          flashWalId = res.item.id;
+          renderWallets();
+          M.utils.showActionBanner("set-action-banner", {
+            title: "Đã lưu ví \"" + res.item.name + "\"!",
+            detail: "Ví mới đã tự động có mặt trong Sổ quỹ, màn POS & màn Nhập hàng.",
+            links: [{ label: "Mở Sổ quỹ →", href: "../05_Tai_chinh_Bao_cao/cashbook.html", primary: true }]
+          });
+        } else {
+          flashCatId = res.item.id;
+          renderCatalogTable();
+          renderStoreTab();
+          M.utils.showActionBanner("set-action-banner", {
+            title: "Đã lưu \"" + res.item.name + "\" vào " + CATALOG_META[key].title + "!",
+            detail: "Mục vừa lưu được tô sáng trong bảng và đã đồng bộ sang các màn hình nghiệp vụ liên quan."
+          });
+        }
+        M.utils.showToast("Đã lưu & đồng bộ \"" + res.item.name + "\"!", "success");
+      });
+
+      // ----- TAB 3: WALLETS -----
+      function renderWallets() {
+        document.getElementById("set-wallets-tbody").innerHTML = M.catalogs.getAll("fundAccounts").map(function (a) {
+          var isHi = flashWalId && a.id === flashWalId;
+          return (
+            '<tr' + (isHi ? ' class="row-flash row-highlight-saved"' : "") + ">" +
+            '<td class="font-bold">' + a.name + "</td>" +
+            '<td><span class="badge badge-gray">' + a.type + "</span></td>" +
+            "<td>" + (a.bankName || "—") + " • " + (a.accountNo || "—") + "</td>" +
+            '<td class="text-right">' + fmt(a.openingBalance) + "</td>" +
+            '<td class="text-right font-bold text-green">' + fmt(a.currentBalance) + "</td>" +
+            "<td>" + statusPill(a) + "</td>" +
+            '<td class="text-right"><div style="display:inline-flex;gap:6px;">' +
+            '<button type="button" class="btn btn-outline btn-sm" data-edit-wal="' + a.id + '">Sửa</button>' +
+            '<button type="button" class="btn btn-soft btn-sm" data-toggle-wal="' + a.id + '">' + (a.isActive === false ? "Mở lại" : "Ngừng") + "</button>" +
+            (!a.isSystem && !a.hasTx
+              ? '<button type="button" class="btn btn-danger-outline btn-sm" data-del-wal="' + a.id + '">Xóa</button>'
+              : "") +
+            "</div></td>" +
+            "</tr>"
+          );
+        }).join("");
+
+        document.querySelectorAll("[data-edit-wal]").forEach(function (b) {
+          b.addEventListener("click", function () { openCrudModal("fundAccounts", b.getAttribute("data-edit-wal")); });
+        });
+        document.querySelectorAll("[data-toggle-wal]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            var id = b.getAttribute("data-toggle-wal");
+            var res = M.catalogs.toggleActive("fundAccounts", id);
+            if (!res.ok) { M.utils.showToast(res.reason, "error"); return; }
+            flashWalId = id;
+            renderWallets();
+            M.utils.showToast("Đã chuyển ví \"" + res.item.name + "\" sang " + (res.item.isActive === false ? "Ngừng dùng" : "Đang dùng") + "!", "success");
+          });
+        });
+        document.querySelectorAll("[data-del-wal]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            var id = b.getAttribute("data-del-wal");
+            var item = M.catalogs.getAll("fundAccounts").find(function (x) { return x.id === id; });
+            M.utils.confirmDialog({
+              title: "Xóa ví \"" + (item ? item.name : "") + "\"?",
+              message: "Ví này chưa phát sinh giao dịch và sẽ bị xóa khỏi Sổ quỹ.",
+              confirmText: "Xác nhận xóa",
+              confirmTone: "danger",
+              onConfirm: function () {
+                var res = M.catalogs.removeIfUnused("fundAccounts", id);
+                if (!res.ok) { M.utils.showToast(res.reason, "error"); return; }
+                renderWallets();
+                M.utils.showToast("Đã xóa ví \"" + (item ? item.name : "") + "\".", "warning");
+              }
+            });
+          });
+        });
+      }
+
+      function renderLogoPreview() {
+        var logoBox = document.getElementById("st-logo-preview");
+        if (!logoBox) return;
+        logoBox.innerHTML = M.store.logoDataUrl
+          ? '<img src="' + M.store.logoDataUrl + '" alt="Logo cửa hàng" style="width:52px;height:52px;object-fit:cover;border-radius:10px;border:1px solid #bbf7d0;" />'
+          : '<span class="thumb-box" style="width:52px;height:52px;">' + window.KiotIcons.icon("camera", 20) + "</span>";
+      }
+
+      // ----- TAB 4: STORE & VIETQR -----
+      function renderStoreTab() {
+        var s = M.store;
+        document.getElementById("st-name").value = s.storeName;
+        document.getElementById("st-phone").value = s.phone;
+        document.getElementById("st-addr").value = s.address;
+        document.getElementById("st-print-size").value = s.defaultPrintSize || "A5";
+        document.getElementById("st-ap-due-days").value = String(M.utils.getApDueSoonDays());
+        document.getElementById("st-footer").value = s.footerNote;
+        document.getElementById("st-accno").value = s.vietqrAccountNo;
+        document.getElementById("st-accname").value = s.vietqrAccountName;
+
+        var banks = M.catalogs.getActive("vietqrBanks");
+        var sel = document.getElementById("st-bank-sel");
+        sel.innerHTML = banks.map(function (b) {
+          return '<option value="' + b.id + '">' + b.shortName + " — " + b.name + " (BIN: " + b.bin + ")</option>";
+        }).join("");
+        if (s.vietqrBankId && banks.some(function (b) { return b.id === s.vietqrBankId; })) sel.value = s.vietqrBankId;
+
+        renderLogoPreview();
+        document.getElementById("st-qr-preview").innerHTML = window.KiotIcons.icon("qrCode", 68);
+        document.getElementById("st-qr-label").textContent = s.vietqrBankName + " • STK: " + s.vietqrAccountNo + " • " + s.vietqrAccountName;
+      }
+
+      function refreshQrLiveLabel() {
+        var selBank = M.catalogs.getAll("vietqrBanks").find(function (b) { return b.id === document.getElementById("st-bank-sel").value; });
+        var bName = selBank ? selBank.name : M.store.vietqrBankName;
+        var accNo = document.getElementById("st-accno").value.trim() || "—";
+        var accName = document.getElementById("st-accname").value.trim() || "—";
+        document.getElementById("st-qr-label").textContent = bName + " • STK: " + accNo + " • " + accName;
+      }
+      ["st-bank-sel", "st-accno", "st-accname"].forEach(function (id) {
+        document.getElementById(id).addEventListener("input", refreshQrLiveLabel);
+        document.getElementById(id).addEventListener("change", refreshQrLiveLabel);
+      });
+
+      document.getElementById("st-save-btn").addEventListener("click", function () {
+        var selBank = M.catalogs.getAll("vietqrBanks").find(function (b) { return b.id === document.getElementById("st-bank-sel").value; });
+        M.store.storeName = document.getElementById("st-name").value.trim() || M.store.storeName;
+        M.store.phone = document.getElementById("st-phone").value.trim();
+        M.store.address = document.getElementById("st-addr").value.trim();
+        M.store.defaultPrintSize = document.getElementById("st-print-size").value;
+        var dueDaysRaw = Number(document.getElementById("st-ap-due-days").value);
+        M.store.apDueSoonDays = !isNaN(dueDaysRaw) ? Math.max(0, Math.min(30, Math.round(dueDaysRaw))) : 2;
+        M.utils.refreshSupplierDueCounts();
+        M.store.footerNote = document.getElementById("st-footer").value;
+        if (selBank) {
+          M.store.vietqrBankId = selBank.id;
+          M.store.vietqrBankBin = selBank.bin;
+          M.store.vietqrBankName = selBank.name;
+        }
+        M.store.vietqrAccountNo = document.getElementById("st-accno").value.trim();
+        M.store.vietqrAccountName = document.getElementById("st-accname").value.trim();
+        M.persist();
+        renderStoreTab();
+        mountHeader();
+        M.utils.showActionBanner("set-action-banner", {
+          title: "Đã lưu cấu hình Cửa hàng & tài khoản nhận VietQR!",
+          detail: "Tên shop, khổ in mặc định (" + M.store.defaultPrintSize + ") và mã QR sẽ tự hiện khi xuất hóa đơn POS.",
+          links: [{ label: "Thử bán & in hóa đơn ở POS →", href: "../02_Ban_hang_POS/pos.html" }]
+        });
+        M.utils.showToast("Đã lưu thông tin cửa hàng & VietQR!", "success");
+      });
+
+      document.getElementById("st-logo-file").addEventListener("change", function (e) {
+        var file = e.target && e.target.files && e.target.files[0];
+        if (file) {
+          M.utils.compressImageFile(file, 256, function (dataUrl) {
+            if (dataUrl) {
+              M.store.logoDataUrl = dataUrl;
+              M.persist();
+              renderLogoPreview();
+              M.utils.showToast("Đã tải & lưu Logo \"" + file.name + "\"!", "success");
+            }
+          });
+        } else {
+          M.utils.showToast("Đã tải Logo cửa hàng!", "success");
+        }
+      });
+      document.getElementById("set-backup-now-btn").addEventListener("click", function () {
+        var snap = M.exportStateSnapshot();
+        var json = JSON.stringify(snap, null, 2);
+        var now = new Date();
+        var stamp = now.getFullYear() + String(now.getMonth() + 1).padStart(2, "0") + String(now.getDate()).padStart(2, "0");
+        var fname = "kiotlite_backup_" + stamp + ".json";
+        M.utils.downloadFile(fname, json, "application/json;charset=utf-8;");
+        var kb = Math.max(1, Math.round(json.length / 1024));
+        document.getElementById("set-last-backup-info").innerHTML =
+          "Bản sao lưu vừa tạo: <strong>Vừa xong</strong> • Tên file: <strong>" + fname + "</strong> (" + kb + " KB) • Trạng thái: <strong>An toàn</strong>";
+        M.utils.showActionBanner("set-action-banner", {
+          title: "Đã tạo & tải về gói sao lưu " + fname + "!",
+          detail: "File sao lưu chứa đầy đủ sản phẩm, đơn hàng, công nợ, ví tiền, danh mục & tài khoản Admin (" + kb + " KB)."
+        });
+        M.utils.showToast("Đã tải file sao lưu " + fname + "!", "success");
+      });
+      document.getElementById("set-restore-file").addEventListener("change", function (e) {
+        var file = e.target && e.target.files && e.target.files[0];
+        if (!file) return;
+        var fr = new FileReader();
+        fr.onload = function (ev) {
+          var parsed = null;
+          try { parsed = JSON.parse(ev.target.result); } catch (err) { parsed = null; }
+          if (!parsed) { M.utils.showToast("File JSON không đúng định dạng!", "error"); return; }
+          M.utils.confirmDialog({
+            title: "Khôi phục dữ liệu từ \"" + file.name + "\"?",
+            message: "Toàn bộ dữ liệu hiện tại sẽ được thay bằng dữ liệu trong file sao lưu.",
+            confirmText: "Khôi phục ngay",
+            confirmTone: "danger",
+            onConfirm: function () {
+              var res = M.importStateSnapshot(parsed);
+              if (!res.ok) { M.utils.showToast(res.reason, "error"); return; }
+              renderAdmin();
+              renderCatalogTable();
+              renderWallets();
+              renderStoreTab();
+              mountHeader();
+              M.utils.showActionBanner("set-action-banner", {
+                title: "Đã khôi phục dữ liệu thành công từ " + file.name + "!",
+                detail: "Toàn bộ danh mục, kho hàng, công nợ và tài khoản đã đồng bộ trở lại."
+              });
+              M.utils.showToast("Đã khôi phục dữ liệu từ file sao lưu!", "success");
+            }
+          });
+        };
+        fr.readAsText(file);
+        e.target.value = "";
+      });
+      document.getElementById("set-reset-demo-btn").addEventListener("click", function () {
+        M.utils.confirmDialog({
+          title: "Khôi phục toàn bộ dữ liệu mẫu?",
+          message: "Tất cả đơn hàng, sản phẩm, công nợ, danh mục và mật khẩu bạn đã thử nghiệm sẽ quay về dữ liệu demo ban đầu.",
+          confirmText: "Khôi phục mặc định",
+          confirmTone: "danger",
+          onConfirm: function () {
+            M.resetToDefault();
+            flashCatId = null;
+            flashWalId = null;
+            renderAdmin();
+            renderCatalogTable();
+            renderWallets();
+            renderStoreTab();
+            mountHeader();
+            M.utils.showActionBanner("set-action-banner", {
+              tone: "amber",
+              title: "Đã khôi phục toàn bộ dữ liệu mẫu ban đầu!",
+              detail: "Tài khoản Admin về mặc định (admin / 123456) và toàn bộ tồn kho, đơn hàng, ví đã reset."
+            });
+            M.utils.showToast("Đã khôi phục toàn bộ dữ liệu mẫu mặc định!", "warning");
+          }
+        });
+      });
+
+      renderCatalogTable();
+      renderWallets();
+      renderStoreTab();
+    })();
+  </script>
+</body>
+</html>

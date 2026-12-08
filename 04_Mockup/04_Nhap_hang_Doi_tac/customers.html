@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Khách hàng & Thu nợ — kiot</title>
+  <link rel="stylesheet" href="../_shared/styles.css" />
+</head>
+<body>
+  <div id="app-header"></div>
+
+  <main class="kiot-main">
+    <div class="page-header">
+      <div class="page-title-wrap">
+        <h1>Khách hàng & Công nợ</h1>
+      </div>
+      <div class="page-actions">
+        <button type="button" class="btn btn-primary" id="cust-new-btn">+ Thêm khách hàng</button>
+      </div>
+    </div>
+
+    <div id="cust-action-banner" class="hidden"></div>
+
+    <div class="filter-bar">
+      <div class="filter-search">
+        <span id="cust-search-icon"></span>
+        <input class="input" id="cust-search" placeholder="Tìm tên khách hàng, SĐT, mã khách..." />
+      </div>
+      <select class="select" id="cust-group-filter" style="width:190px;">
+        <option value="ALL">Tất cả nhóm khách</option>
+      </select>
+      <select class="select" id="cust-debt-filter" style="width:190px;">
+        <option value="ALL">Mọi tình trạng nợ</option>
+        <option value="DEBT">Đang có nợ</option>
+        <option value="OVERDUE">Đang quá hạn</option>
+        <option value="NEAR_LIMIT">Sát / Vượt hạn mức</option>
+      </select>
+    </div>
+
+    <div class="card">
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Khách hàng</th>
+              <th>Nhóm</th>
+              <th>Chính sách riêng</th>
+              <th class="text-right">Nợ hiện tại / Hạn mức</th>
+              <th class="text-right">Tiền trả hàng giữ cấn trừ</th>
+              <th>Trạng thái</th>
+              <th class="text-right">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody id="cust-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <!-- Customer 4-Tab Detail Drawer -->
+  <div class="drawer-backdrop" id="cust-drawer">
+    <div class="drawer" style="width:740px;">
+      <div class="modal-header">
+        <h3 class="modal-title" id="cd-title">Hồ sơ Khách hàng</h3>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('cust-drawer').classList.remove('open')">✕</button>
+      </div>
+      <div class="tabs" id="cd-tabs">
+        <button type="button" class="tab-btn active" data-tab="profile">1. Hồ sơ & Hạn mức</button>
+        <button type="button" class="tab-btn" data-tab="pricing">2. Chính sách giá riêng</button>
+        <button type="button" class="tab-btn" data-tab="ar">3. Sổ nợ & Đơn hàng</button>
+        <button type="button" class="tab-btn" data-tab="history">4. Lịch sử Thu nợ</button>
+      </div>
+      <div class="modal-body" id="cd-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="document.getElementById('cust-drawer').classList.remove('open')">Đóng</button>
+        <button type="button" class="btn btn-soft" id="cd-save-cust-btn">Lưu hồ sơ</button>
+        <button type="button" class="btn btn-primary" id="cd-open-fifo-btn">+ Thu nợ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Customer Modal -->
+  <div class="modal-backdrop" id="modal-add-cust">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title">Thêm Khách hàng mới</h3>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="window.KiotMock.utils.closeModal('modal-add-cust')">✕</button>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="grid-2" style="gap:10px;">
+          <div class="form-group"><label class="form-label">Tên khách hàng *</label><input class="input" id="nc-name" placeholder="VD: Gara Thành Đạt" /></div>
+          <div class="form-group"><label class="form-label">Số điện thoại *</label><input class="input" id="nc-phone" placeholder="09xx xxx xxx" /></div>
+        </div>
+        <div class="grid-3" style="gap:10px;">
+          <div class="form-group"><label class="form-label">Nhóm khách</label>
+            <select class="select" id="nc-group"></select>
+          </div>
+          <div class="form-group"><label class="form-label">Hạn mức nợ (VNĐ)</label><input type="number" class="input" id="nc-limit" value="20000000" /></div>
+          <div class="form-group"><label class="form-label">% CK cố định</label><input type="number" class="input" id="nc-pct" value="0" /></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="window.KiotMock.utils.closeModal('modal-add-cust')">Hủy</button>
+        <button type="button" class="btn btn-primary" id="nc-save-btn">Lưu Khách hàng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- FIFO Debt Collection Modal -->
+  <div class="modal-backdrop" id="modal-fifo-collect">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <h3 class="modal-title">Thu nợ Khách hàng</h3>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="window.KiotMock.utils.closeModal('modal-fifo-collect')">✕</button>
+      </div>
+      <div class="modal-body" id="fifo-modal-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="window.KiotMock.utils.closeModal('modal-fifo-collect')">Hủy</button>
+        <button type="button" class="btn btn-primary" id="fifo-confirm-btn">Xác nhận thu nợ & Cộng Sổ quỹ</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="../_shared/icons.js"></script>
+  <script src="../_shared/mock-data.js"></script>
+  <script src="../_shared/layout.js"></script>
+  <script>
+    (function () {
+      window.KiotLayout.renderAppShell({
+        basePath: "..",
+        activeMenu: "partners",
+        activeSub: "customers"
+      });
+
+      var M = window.KiotMock;
+      var fmt = M.utils.formatVND;
+      document.getElementById("cust-search-icon").innerHTML = window.KiotIcons.icon("search", 16);
+
+      var groupFilterSel = document.getElementById("cust-group-filter");
+      var ncGroupSel = document.getElementById("nc-group");
+      M.catalogs.getActive("customerGroups").forEach(function (g) {
+        var o1 = document.createElement("option"); o1.value = g.id; o1.textContent = g.name; groupFilterSel.appendChild(o1);
+        var o2 = document.createElement("option"); o2.value = g.id; o2.textContent = g.name;
+        if (g.id === "MECHANIC_GARAGE") o2.selected = true;
+        ncGroupSel.appendChild(o2);
+      });
+      ncGroupSel.addEventListener("change", function () {
+        var grp = M.customerGroups.find(function (g) { return g.id === ncGroupSel.value; });
+        if (grp) document.getElementById("nc-limit").value = grp.defaultCreditLimit || 0;
+      });
+
+      var selectedCust = M.customers[1];
+      var activeDrawerTab = "profile";
+      var highlightCustId = null;
+
+      function renderCustomers() {
+        var q = M.utils.unaccentVN(document.getElementById("cust-search").value);
+        var grp = document.getElementById("cust-group-filter").value;
+        var df = document.getElementById("cust-debt-filter").value;
+
+        var rows = M.customers.filter(function (c) {
+          if (q && M.utils.unaccentVN(c.name + " " + c.phone + " " + c.code).indexOf(q) === -1) return false;
+          if (grp !== "ALL" && c.groupId !== grp) return false;
+          if (df === "DEBT" && c.currentDebt <= 0) return false;
+          if (df === "OVERDUE" && c.overdueDebt <= 0) return false;
+          if (df === "NEAR_LIMIT" && !(c.creditLimit > 0 && c.currentDebt >= c.creditLimit * 0.85)) return false;
+          return true;
+        });
+
+        document.getElementById("cust-tbody").innerHTML = rows.map(function (c) {
+          var g = M.customerGroups.find(function (x) { return x.id === c.groupId; });
+          var policy = [];
+          if (c.fixedDiscountPct > 0) policy.push("-" + c.fixedDiscountPct + "% cố định");
+          if (c.customPrices.length) policy.push(c.customPrices.length + " giá SKU riêng");
+          var badge = c.overdueDebt > 0
+            ? '<span class="badge badge-red">Quá hạn ' + c.overdueDays + " ngày</span>"
+            : c.creditLimit > 0 && c.currentDebt >= c.creditLimit * 0.9
+              ? '<span class="badge badge-amber">Sát hạn mức</span>'
+              : '<span class="badge badge-green">Tốt</span>';
+
+          var isHi = highlightCustId && c.id === highlightCustId;
+          return (
+            '<tr' + (isHi ? ' class="row-flash row-highlight-saved"' : "") + ">" +
+            '<td><div class="font-bold">' + c.name + '</div><div class="text-xs text-muted">' + c.code + " • " + c.phone + "</div></td>" +
+            '<td><span class="badge ' + (g ? g.badge : "badge-gray") + '">' + (g ? g.name : c.groupId) + "</span></td>" +
+            '<td>' + (policy.length ? '<span class="text-xs font-semibold text-green">' + policy.join(" • ") + "</span>" : '<span class="text-xs text-muted">Theo bảng giá nhóm</span>') + "</td>" +
+            '<td class="text-right"><div class="font-bold ' + (c.currentDebt > 0 ? "text-red" : "") + '">' + fmt(c.currentDebt) + '</div><div class="text-xs text-muted">Hạn mức: ' + fmt(c.creditLimit) + "</div></td>" +
+            '<td class="text-right font-semibold text-green">' + (c.creditBalance > 0 ? fmt(c.creditBalance) : "—") + "</td>" +
+            "<td>" + badge + "</td>" +
+            '<td class="text-right">' +
+            '  <div style="display:inline-flex;gap:6px;">' +
+            '    <button type="button" class="btn btn-outline btn-sm" data-open-cust="' + c.id + '">Chi tiết</button>' +
+            (c.currentDebt > 0 ? '<button type="button" class="btn btn-soft btn-sm" data-collect-cust="' + c.id + '">Thu nợ</button>' : "") +
+            "  </div>" +
+            "</td>" +
+            "</tr>"
+          );
+        }).join("");
+
+        document.querySelectorAll("[data-open-cust]").forEach(function (b) {
+          b.addEventListener("click", function () { openCustomerDrawer(b.getAttribute("data-open-cust")); });
+        });
+        document.querySelectorAll("[data-collect-cust]").forEach(function (b) {
+          b.addEventListener("click", function () { openFifoCollect(b.getAttribute("data-collect-cust")); });
+        });
+      }
+
+      function renderDrawerBody() {
+        var c = selectedCust;
+        if (!c) return;
+        var body = document.getElementById("cd-body");
+        if (activeDrawerTab === "profile") {
+          body.innerHTML =
+            '<div class="grid-2" style="gap:12px;">' +
+            '  <div class="form-group"><label class="form-label">Tên khách hàng</label><input class="input" id="cd-p-name" value="' + c.name + '" /></div>' +
+            '  <div class="form-group"><label class="form-label">Số điện thoại</label><input class="input" id="cd-p-phone" value="' + c.phone + '" /></div>' +
+            '  <div class="form-group"><label class="form-label">Hạn mức nợ tối đa</label><input type="number" class="input" id="cd-p-limit" value="' + c.creditLimit + '" /></div>' +
+            '  <div class="form-group"><label class="form-label">Kỳ hạn nợ mặc định (ngày)</label><input type="number" class="input" id="cd-p-days" value="' + c.defaultPaymentDays + '" /></div>' +
+            "</div>" +
+            '<div class="form-group mt-3"><label class="form-label">Địa chỉ</label><input class="input" id="cd-p-addr" value="' + (c.address || "") + '" /></div>';
+        } else if (activeDrawerTab === "pricing") {
+          var cpRows = (c.customPrices || []).map(function (cp, idx) {
+            return '<tr><td>' + cp.label + '</td><td class="text-right font-bold text-green">' + fmt(cp.price) + '</td><td class="text-right"><button type="button" class="btn btn-ghost btn-sm text-red" data-del-cp="' + idx + '">Xóa</button></td></tr>';
+          }).join("") || '<tr><td colspan="3" class="text-center text-muted">Chưa cài đơn giá riêng cho từng SKU.</td></tr>';
+          var prodOpts = M.products.filter(function (p) { return p.isActive; }).map(function (p) {
+            return '<option value="' + p.id + '">' + p.sku + " — " + p.name + "</option>";
+          }).join("");
+          body.innerHTML =
+            '<div class="form-group mb-3" style="max-width:260px;"><label class="form-label">% Chiết khấu cố định</label><input type="number" id="cd-p-pct" class="input" value="' + c.fixedDiscountPct + '" /></div>' +
+            '<div class="grid-4 mb-3" style="gap:8px;align-items:end;background:#f8fafc;padding:10px;border-radius:10px;border:1px solid #e2e8f0;">' +
+            '  <div class="form-group"><label class="form-label text-xs">Sản phẩm</label><select class="select" id="cp-prod" style="min-height:34px;">' + prodOpts + '</select></div>' +
+            '  <div class="form-group"><label class="form-label text-xs">ĐVT</label><select class="select" id="cp-uom" style="min-height:34px;"></select></div>' +
+            '  <div class="form-group"><label class="form-label text-xs">Giá riêng (VNĐ)</label><input type="number" min="0" class="input" id="cp-price" placeholder="VD: 90000" style="min-height:34px;text-align:right;" /></div>' +
+            '  <button type="button" class="btn btn-soft btn-sm" id="cp-add-btn" style="min-height:34px;">+ Thêm giá riêng</button>' +
+            "</div>" +
+            '<table class="data-table"><thead><tr><th>Sản phẩm & ĐVT</th><th class="text-right">Đơn giá riêng</th><th class="text-right">Thao tác</th></tr></thead><tbody>' + cpRows + "</tbody></table>";
+
+          function syncCpUoms() {
+            var p = M.products.find(function (x) { return x.id === document.getElementById("cp-prod").value; }) || M.products[0];
+            if (!p) return;
+            document.getElementById("cp-uom").innerHTML = p.uoms.map(function (u) {
+              return '<option value="' + u.id + '">' + u.name + "</option>";
+            }).join("");
+            var defPr = (p.uoms[0] && p.uoms[0].prices && p.uoms[0].prices.RETAIL) || 0;
+            document.getElementById("cp-price").value = Math.round(defPr * 0.9);
+          }
+          document.getElementById("cp-prod").addEventListener("change", syncCpUoms);
+          syncCpUoms();
+          var pctInp = document.getElementById("cd-p-pct");
+          if (pctInp) {
+            pctInp.addEventListener("input", function () {
+              c.fixedDiscountPct = Math.max(0, Number(pctInp.value) || 0);
+            });
+          }
+          document.getElementById("cp-add-btn").addEventListener("click", function () {
+            var pid = document.getElementById("cp-prod").value;
+            var uid = document.getElementById("cp-uom").value;
+            var pr = Math.max(0, Number(document.getElementById("cp-price").value) || 0);
+            var prod = M.products.find(function (x) { return x.id === pid; });
+            var uom = prod && prod.uoms.find(function (u) { return u.id === uid; });
+            if (!prod || !uom || pr <= 0) { M.utils.showToast("Vui lòng nhập đơn giá riêng hợp lệ!", "error"); return; }
+            c.customPrices = (c.customPrices || []).filter(function (cp) { return !(cp.productId === pid && cp.uomId === uid); });
+            c.customPrices.push({ productId: pid, uomId: uid, price: pr, label: prod.name.slice(0, 22) + " (" + uom.name.split(" (")[0] + ")" });
+            highlightCustId = c.id;
+            M.persist();
+            renderDrawerBody();
+            renderCustomers();
+            M.utils.showToast("Đã thêm đơn giá riêng " + fmt(pr) + " — tự động áp dụng khi bán tại POS!", "success");
+          });
+          body.querySelectorAll("[data-del-cp]").forEach(function (btn) {
+            btn.addEventListener("click", function () {
+              var i = Number(btn.getAttribute("data-del-cp"));
+              var removed = c.customPrices.splice(i, 1)[0];
+              highlightCustId = c.id;
+              M.persist();
+              renderDrawerBody();
+              renderCustomers();
+              if (removed) M.utils.showToast("Đã bỏ đơn giá riêng \"" + removed.label + "\".", "warning");
+            });
+          });
+        } else if (activeDrawerTab === "ar") {
+          var ords = M.salesOrders.filter(function (o) { return o.customerId === c.id && o.status === "COMPLETED"; });
+          var rowsHtml = ords.map(function (o) {
+            return '<tr><td class="font-bold">' + o.code + '</td><td>' + o.orderDate + '</td><td class="text-right">' + fmt(o.orderTotal) + '</td><td class="text-right font-bold text-red">' + fmt(o.remainingDebt) + "</td></tr>";
+          }).join("") || '<tr><td colspan="4" class="text-center text-muted">Không có đơn hoàn thành nào đang nợ.</td></tr>';
+          body.innerHTML =
+            '<div class="grid-3 mb-3">' +
+            '  <div class="kpi-card"><div class="kpi-label">Tổng nợ hiện tại</div><div class="kpi-value text-red" style="font-size:18px;">' + fmt(c.currentDebt) + "</div></div>" +
+            '  <div class="kpi-card"><div class="kpi-label">Nợ quá hạn</div><div class="kpi-value text-amber" style="font-size:18px;">' + fmt(c.overdueDebt) + "</div></div>" +
+            '  <div class="kpi-card"><div class="kpi-label">Cấn trừ trả hàng</div><div class="kpi-value text-green" style="font-size:18px;">' + fmt(c.creditBalance) + "</div></div>" +
+            "</div>" +
+            '<table class="data-table"><thead><tr><th>Mã đơn</th><th>Ngày</th><th class="text-right">Tổng đơn</th><th class="text-right">Còn nợ</th></tr></thead><tbody>' + rowsHtml + "</tbody></table>";
+        } else {
+          var histTxs = M.cashTransactions.filter(function (tx) { return tx.refCode === c.code; });
+          var histRows = histTxs.map(function (tx) {
+            return '<tr><td class="font-bold">' + tx.code + "</td><td>" + tx.time + "</td><td>" + tx.accountName + '</td><td><span class="badge badge-green">' + tx.note + '</span></td><td class="text-right font-bold text-green">' + fmt(tx.amount) + "</td></tr>";
+          }).join("") || '<tr><td class="font-bold">PT-20261202-008</td><td>02/12/2026</td><td>Ngân hàng Hộ KD (BIDV)</td><td><span class="badge badge-green">Gạch nợ tự động</span></td><td class="text-right font-bold text-green">9.000.000đ</td></tr>';
+          body.innerHTML =
+            '<table class="data-table"><thead><tr><th>Mã phiếu thu</th><th>Ngày</th><th>Ví nhận</th><th>Chế độ</th><th class="text-right">Số tiền</th></tr></thead><tbody>' +
+            histRows +
+            "</tbody></table>";
+        }
+      }
+
+      function openCustomerDrawer(id) {
+        selectedCust = M.customers.find(function (c) { return c.id === id; }) || M.customers[1];
+        activeDrawerTab = "profile";
+        document.querySelectorAll("#cd-tabs .tab-btn").forEach(function (b) {
+          b.classList.toggle("active", b.getAttribute("data-tab") === "profile");
+        });
+        document.getElementById("cd-title").textContent = selectedCust.name + " (" + selectedCust.code + ")";
+        renderDrawerBody();
+        document.getElementById("cust-drawer").classList.add("open");
+      }
+
+      document.querySelectorAll("#cd-tabs .tab-btn").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          document.querySelectorAll("#cd-tabs .tab-btn").forEach(function (b) { b.classList.remove("active"); });
+          btn.classList.add("active");
+          activeDrawerTab = btn.getAttribute("data-tab");
+          renderDrawerBody();
+        });
+      });
+
+      function orderDateSortKey(o) {
+        var s = String((o && o.orderDate) || "");
+        var iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (iso) return iso[1] + iso[2] + iso[3];
+        var vn = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+        if (vn) return vn[3] + vn[2] + vn[1];
+        return "99999999";
+      }
+
+      var activeDebtOrders = [];
+      function openFifoCollect(id) {
+        var c = M.customers.find(function (x) { return x.id === id; }) || selectedCust;
+        selectedCust = c;
+        var debtOrders = M.salesOrders
+          .filter(function (o) { return o.customerId === c.id && o.status !== "CANCELLED" && o.remainingDebt > 0; })
+          .sort(function (a, b) { return orderDateSortKey(a).localeCompare(orderDateSortKey(b)); });
+        if (!debtOrders.length && c.currentDebt > 0) {
+          debtOrders = [
+            { code: "DH-20261125-002", orderDate: "2026-11-25", remainingDebt: Math.round(c.currentDebt * 0.45), isSynthetic: true },
+            { code: "DH-20261201-010", orderDate: "2026-12-01", remainingDebt: c.currentDebt - Math.round(c.currentDebt * 0.45), isSynthetic: true }
+          ];
+        }
+        activeDebtOrders = debtOrders;
+        var defaultCollect = Math.min(c.currentDebt || 10000000, 10000000);
+        var walletOpts = M.catalogs.getActive("fundAccounts").map(function (a) { return '<option value="' + a.id + '">' + a.name + "</option>"; }).join("");
+
+        document.getElementById("fifo-modal-body").innerHTML =
+          '<div class="alert alert-blue mb-3">Khách hàng: <strong>' + c.name + "</strong> • Tổng nợ hiện tại: <strong class='text-red'>" + fmt(c.currentDebt) + "</strong></div>" +
+          '<div class="grid-3 mb-3" style="gap:10px;">' +
+          '  <div class="form-group"><label class="form-label">Số tiền thực thu *</label><input type="number" id="fifo-amount" class="input" value="' + defaultCollect + '" style="font-weight:700;text-align:right;" /></div>' +
+          '  <div class="form-group"><label class="form-label">Ví nhận tiền</label><select class="select" id="fifo-wallet">' + walletOpts + "</select></div>" +
+          '  <div class="form-group"><label class="form-label">Chế độ gạch nợ</label><select class="select" id="fifo-mode"><option value="FIFO">Gạch nợ tự động từ đơn cũ</option><option value="MANUAL">Chọn đơn thủ công</option></select></div>' +
+          "</div>" +
+          '<h4 style="margin:0 0 8px;">Xem trước phân bổ vào các đơn nợ (từ cũ nhất):</h4>' +
+          '<table class="data-table"><thead><tr><th>Mã đơn</th><th>Ngày lập</th><th class="text-right">Nợ trước thu</th><th class="text-right">Gạch đợt này</th><th class="text-right">Còn nợ sau thu</th></tr></thead><tbody id="fifo-preview-tbody"></tbody></table>';
+
+        function recalcFifo() {
+          var mode = document.getElementById("fifo-mode").value;
+          var left = Math.max(0, Number(document.getElementById("fifo-amount").value) || 0);
+          document.getElementById("fifo-preview-tbody").innerHTML = debtOrders.map(function (o, idx) {
+            var alloc = mode === "FIFO" ? Math.min(left, o.remainingDebt) : Math.min(o.remainingDebt, Math.round(left / Math.max(1, debtOrders.length)));
+            if (mode === "FIFO") left -= alloc;
+            var after = o.remainingDebt - alloc;
+            return (
+              "<tr>" +
+              '<td class="font-bold">' + o.code + "</td>" +
+              "<td>" + o.orderDate + "</td>" +
+              '<td class="text-right">' + fmt(o.remainingDebt) + "</td>" +
+              '<td class="text-right font-bold text-green">' +
+              (mode === "MANUAL"
+                ? '<input type="number" min="0" max="' + o.remainingDebt + '" value="' + alloc + '" class="input fifo-manual-inp" data-idx="' + idx + '" style="width:120px;text-align:right;min-height:32px;" />'
+                : "-" + fmt(alloc)) +
+              "</td>" +
+              '<td class="text-right font-bold ' + (after > 0 ? "text-red" : "text-green") + '" id="fifo-after-' + idx + '">' + fmt(after) + "</td>" +
+              "</tr>"
+            );
+          }).join("");
+          document.querySelectorAll(".fifo-manual-inp").forEach(function (inp) {
+            inp.addEventListener("input", function () {
+              var i = Number(inp.getAttribute("data-idx"));
+              var val = Math.min(debtOrders[i].remainingDebt, Math.max(0, Number(inp.value) || 0));
+              document.getElementById("fifo-after-" + i).textContent = fmt(debtOrders[i].remainingDebt - val);
+              var manualSum = 0;
+              document.querySelectorAll(".fifo-manual-inp").forEach(function (mInp) {
+                var mi = Number(mInp.getAttribute("data-idx"));
+                manualSum += Math.min(debtOrders[mi].remainingDebt, Math.max(0, Number(mInp.value) || 0));
+              });
+              document.getElementById("fifo-amount").value = manualSum;
+            });
+          });
+        }
+        document.getElementById("fifo-amount").addEventListener("input", recalcFifo);
+        document.getElementById("fifo-mode").addEventListener("change", recalcFifo);
+        recalcFifo();
+        M.utils.openModal("modal-fifo-collect");
+      }
+
+      document.getElementById("cd-save-cust-btn").addEventListener("click", function () {
+        if (!selectedCust) return;
+        if (document.getElementById("cd-p-name")) {
+          var nm = document.getElementById("cd-p-name").value.trim();
+          if (!nm) { M.utils.showToast("Tên khách hàng không được để trống!", "error"); return; }
+          selectedCust.name = nm;
+          selectedCust.phone = document.getElementById("cd-p-phone").value.trim() || "—";
+          selectedCust.creditLimit = Math.max(0, Number(document.getElementById("cd-p-limit").value) || 0);
+          selectedCust.defaultPaymentDays = Math.max(0, Number(document.getElementById("cd-p-days").value) || 0);
+          selectedCust.address = document.getElementById("cd-p-addr").value.trim();
+        }
+        if (document.getElementById("cd-p-pct")) {
+          selectedCust.fixedDiscountPct = Math.max(0, Number(document.getElementById("cd-p-pct").value) || 0);
+        }
+        highlightCustId = selectedCust.id;
+        M.persist();
+        document.getElementById("cust-drawer").classList.remove("open");
+        renderCustomers();
+        M.utils.showActionBanner("cust-action-banner", {
+          title: "Đã lưu hồ sơ khách hàng \"" + selectedCust.name + "\"!",
+          detail: "Hạn mức, SĐT và chính sách chiết khấu đã đồng bộ sang màn Bán hàng POS."
+        });
+        M.utils.showToast("Đã cập nhật hồ sơ \"" + selectedCust.name + "\"!", "success");
+      });
+
+      document.getElementById("cd-open-fifo-btn").addEventListener("click", function () {
+        document.getElementById("cust-drawer").classList.remove("open");
+        openFifoCollect(selectedCust.id);
+      });
+      document.getElementById("fifo-confirm-btn").addEventListener("click", function () {
+        var walId = document.getElementById("fifo-wallet").value;
+        var mode = document.getElementById("fifo-mode").value;
+        var collectAmt = Math.max(0, Number(document.getElementById("fifo-amount").value) || 0);
+        if (mode === "MANUAL") {
+          var manualAllocList = [];
+          var manualTotal = 0;
+          document.querySelectorAll(".fifo-manual-inp").forEach(function (inp) {
+            var idx = Number(inp.getAttribute("data-idx"));
+            var o = activeDebtOrders[idx];
+            if (!o) return;
+            var alloc = Math.min(o.remainingDebt, Math.max(0, Number(inp.value) || 0));
+            if (alloc > 0) {
+              manualAllocList.push({ order: o, alloc: alloc });
+              manualTotal += alloc;
+            }
+          });
+          if (manualTotal <= 0 || !selectedCust) {
+            M.utils.showToast("Vui lòng nhập số tiền gạch nợ cho ít nhất 1 đơn (> 0)!", "error");
+            return;
+          }
+          collectAmt = manualTotal;
+          var overdueCutM = 0;
+          manualAllocList.forEach(function (entry) {
+            var ord = entry.order;
+            if (!ord.isSynthetic) {
+              ord.paidAmount = (ord.paidAmount || 0) + entry.alloc;
+              ord.remainingDebt = Math.max(0, ord.remainingDebt - entry.alloc);
+              ord.paymentStatus = ord.remainingDebt <= 0 ? "PAID" : "PARTIAL";
+              if (ord.isOverdue) overdueCutM += entry.alloc;
+              if (ord.remainingDebt <= 0) ord.isOverdue = false;
+            }
+          });
+          selectedCust.currentDebt = Math.max(0, (selectedCust.currentDebt || 0) - Math.min(selectedCust.currentDebt || collectAmt, collectAmt));
+          selectedCust.overdueDebt = Math.min(selectedCust.currentDebt, Math.max(0, (selectedCust.overdueDebt || 0) - (overdueCutM || collectAmt)));
+        } else {
+          if (collectAmt <= 0 || !selectedCust) {
+            M.utils.showToast("Số tiền thu nợ phải lớn hơn 0!", "error");
+            return;
+          }
+          var actualCut = Math.min(selectedCust.currentDebt || collectAmt, collectAmt);
+          selectedCust.currentDebt = Math.max(0, (selectedCust.currentDebt || 0) - actualCut);
+          selectedCust.overdueDebt = Math.min(selectedCust.currentDebt, Math.max(0, (selectedCust.overdueDebt || 0) - actualCut));
+          var left = collectAmt;
+          M.salesOrders
+            .filter(function (o) { return o.customerId === selectedCust.id && o.status !== "CANCELLED" && o.remainingDebt > 0; })
+            .sort(function (a, b) { return orderDateSortKey(a).localeCompare(orderDateSortKey(b)); })
+            .forEach(function (o) {
+              if (left <= 0) return;
+              var alloc = Math.min(left, o.remainingDebt);
+              o.paidAmount += alloc;
+              o.remainingDebt -= alloc;
+              o.paymentStatus = o.remainingDebt <= 0 ? "PAID" : "PARTIAL";
+              if (o.remainingDebt <= 0) o.isOverdue = false;
+              left -= alloc;
+            });
+        }
+        var acc = M.fundAccounts.find(function (a) { return a.id === walId; });
+        if (acc) {
+          acc.currentBalance += collectAmt;
+          acc.totalIn = (acc.totalIn || 0) + collectAmt;
+          M.cashTransactions.unshift({
+            id: "TX-AR-" + Date.now(), code: "PT-NO-" + String(Date.now()).slice(-3), time: "07/12 Vừa xong",
+            accountId: acc.id, accountName: acc.name, type: "INCOME", amount: collectAmt,
+            balanceAfter: acc.currentBalance, includeInPnl: false, segment: "WHOLESALE",
+            source: "Tự động", refCode: selectedCust.code, note: "Thu nợ (" + mode + ") " + selectedCust.name
+          });
+        }
+        highlightCustId = selectedCust.id;
+        M.persist();
+        M.utils.closeModal("modal-fifo-collect");
+        renderCustomers();
+        M.utils.showActionBanner("cust-action-banner", {
+          title: "Đã thu nợ " + fmt(collectAmt) + " từ \"" + selectedCust.name + "\"!",
+          detail: "Công nợ khách đã giảm còn " + fmt(selectedCust.currentDebt) + " và đã cộng tiền vào " + (acc ? acc.name : "ví") + ".",
+          links: [{ label: "Xem phiếu thu tại Sổ quỹ →", href: "../05_Tai_chinh_Bao_cao/cashbook.html", primary: true }]
+        });
+        M.utils.showToast("Đã thu nợ & gạch nợ thành công!", "success");
+      });
+      document.getElementById("cust-new-btn").addEventListener("click", function () {
+        document.getElementById("nc-name").value = "";
+        document.getElementById("nc-phone").value = "";
+        var grp = M.customerGroups.find(function (g) { return g.id === ncGroupSel.value; });
+        if (grp) document.getElementById("nc-limit").value = grp.defaultCreditLimit || 0;
+        M.utils.openModal("modal-add-cust");
+      });
+      document.getElementById("nc-save-btn").addEventListener("click", function () {
+        var name = document.getElementById("nc-name").value.trim();
+        if (!name) { M.utils.showToast("Vui lòng nhập tên khách hàng!", "error"); return; }
+        var newId = "CUST-" + Date.now();
+        M.customers.unshift({
+          id: newId, code: "KH-" + String(M.customers.length + 1).padStart(4, "0"), name: name,
+          phone: document.getElementById("nc-phone").value.trim() || "—",
+          groupId: document.getElementById("nc-group").value,
+          address: "", taxCompany: "", taxCode: "", taxAddress: "",
+          fixedDiscountPct: Number(document.getElementById("nc-pct").value) || 0,
+          creditLimit: Number(document.getElementById("nc-limit").value) || 0,
+          defaultPaymentDays: 15, currentDebt: 0, overdueDebt: 0, overdueDays: 0, creditBalance: 0, customPrices: [], isActive: true
+        });
+        highlightCustId = newId;
+        M.persist();
+        M.utils.closeModal("modal-add-cust");
+        renderCustomers();
+        M.utils.showActionBanner("cust-action-banner", {
+          title: "Đã thêm khách hàng mới \"" + name + "\"!",
+          detail: "Khách hàng đã có thể chọn ngay tại POS để áp dụng bảng giá theo nhóm.",
+          links: [{ label: "Tạo đơn cho khách này tại POS →", href: "../02_Ban_hang_POS/pos.html", primary: true }]
+        });
+        M.utils.showToast("Đã thêm khách hàng \"" + name + "\"!", "success");
+      });
+
+      ["cust-search", "cust-group-filter", "cust-debt-filter"].forEach(function (id) {
+        document.getElementById(id).addEventListener("input", renderCustomers);
+        document.getElementById(id).addEventListener("change", renderCustomers);
+      });
+      renderCustomers();
+      var qpOpen = M.utils.getQueryParam("open");
+      var qpCollect = M.utils.getQueryParam("collect");
+      if (qpOpen) openCustomerDrawer(qpOpen);
+      else if (qpCollect) openFifoCollect(qpCollect);
+    })();
+  </script>
+</body>
+</html>

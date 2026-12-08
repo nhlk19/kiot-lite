@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>kiot-lite — Sitemap Mockup 14 Màn hình (04_Mockup)</title>
+  <link rel="stylesheet" href="_shared/styles.css" />
+  <style>
+    .hub-hero {
+      background: linear-gradient(135deg, #14532d 0%, #15803d 55%, #16a34a 100%);
+      color: #ffffff;
+      border-radius: 20px;
+      padding: 28px 30px;
+      box-shadow: 0 14px 36px rgba(21, 128, 61, 0.22);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 24px;
+      flex-wrap: wrap;
+      margin-bottom: 24px;
+    }
+    .hub-stats {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .hub-stat-pill {
+      background: rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.26);
+      border-radius: 14px;
+      padding: 12px 16px;
+      min-width: 125px;
+      backdrop-filter: blur(6px);
+    }
+    .folder-section {
+      margin-bottom: 22px;
+    }
+    .folder-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+    .folder-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--brand-900);
+    }
+    .folder-chip {
+      font-family: Consolas, monospace;
+      font-size: 12px;
+      font-weight: 700;
+      background: var(--brand-100);
+      color: var(--brand-800);
+      padding: 3px 9px;
+      border-radius: 7px;
+      border: 1px solid var(--brand-200);
+    }
+    .screen-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+      gap: 14px;
+    }
+    .screen-card {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+      transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s var(--ease-out);
+      animation: kiotFadeUp 0.24s var(--ease-out) both;
+    }
+    .screen-card:hover {
+      border-color: var(--brand-600);
+      box-shadow: 0 8px 24px rgba(22, 163, 74, 0.1);
+      transform: translateY(-2px);
+    }
+    .screen-card .btn svg {
+      transition: transform 0.16s var(--ease-out);
+    }
+    .screen-card:hover .btn svg {
+      transform: translateX(4px);
+    }
+  </style>
+</head>
+<body>
+  <div class="kiot-main" style="max-width: 1360px;">
+    <div class="hub-hero">
+      <div style="max-width: 680px;">
+        <div style="display:inline-flex;align-items:center;gap:10px;margin-bottom:10px;">
+          <span style="width:40px;height:40px;border-radius:12px;background:#ffffff;color:#15803d;display:inline-flex;align-items:center;justify-content:center;font-weight:800;" id="hub-logo-icon"></span>
+          <span style="font-size:28px;font-weight:800;letter-spacing:-0.04em;">kiot</span>
+          <span style="background:rgba(255,255,255,.18);padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;">UI/UX Interactive Mockup</span>
+        </div>
+        <h1 style="margin:0 0 8px;font-size:24px;font-weight:800;">Bản đồ 14 Màn hình Hệ thống Quản lý Bán Buôn – Lẻ & Kho</h1>
+        <p style="margin:0;opacity:0.92;font-size:14px;">
+          Tổ chức theo thư mục nghiệp vụ & phạm vi thao tác (`00_Login` + 13 màn hình nghiệp vụ `MH-01..MH-13`). Header dùng chung từ `_shared/` đặt Menu ngang trên Header, chữ <strong>kiot</strong> bên trái, tìm kiếm không dấu bên phải, tông chủ đạo <strong>Xanh lá + Trắng</strong>.
+        </p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;">
+          <a class="btn btn-lg" style="background:#ffffff;color:#15803d;" href="00_Login/login.html">Bắt đầu từ Đăng nhập (MH-00)</a>
+          <a class="btn btn-lg" style="background:#dcfce7;color:#14532d;border:1px solid #bbf7d0;" href="test-guide.html">Hướng dẫn &amp; Checklist 10 Luồng Test →</a>
+          <a class="btn btn-lg" style="background:rgba(255,255,255,.16);color:#ffffff;border:1px solid rgba(255,255,255,.35);" href="02_Ban_hang_POS/pos.html">Mở nhanh Quầy POS (MH-05)</a>
+          <a class="btn btn-lg" style="background:rgba(255,255,255,.16);color:#ffffff;border:1px solid rgba(255,255,255,.35);" href="01_Tong_quan/dashboard.html">Vào Tổng quan (MH-01)</a>
+        </div>
+      </div>
+      <div class="hub-stats">
+        <div class="hub-stat-pill">
+          <div style="font-size:24px;font-weight:800;">14</div>
+          <div style="font-size:12px;opacity:.9;">Màn hình đầy đủ</div>
+        </div>
+        <div class="hub-stat-pill">
+          <div style="font-size:24px;font-weight:800;">7</div>
+          <div style="font-size:12px;opacity:.9;">Folder + _shared</div>
+        </div>
+        <div class="hub-stat-pill">
+          <div style="font-size:24px;font-weight:800;">100%</div>
+          <div style="font-size:12px;opacity:.9;">Responsive & Offline</div>
+        </div>
+      </div>
+    </div>
+
+    <div id="hub-folders"></div>
+  </div>
+
+  <script src="_shared/icons.js"></script>
+  <script>
+    (function () {
+      var I = window.KiotIcons.icon;
+      document.getElementById("hub-logo-icon").innerHTML = I("box", 22);
+
+      var GROUPS = [
+        {
+          folder: "00_Login/",
+          title: "Xác thực & Phiên làm việc",
+          roleBadge: "Cổng truy cập (MH-00)",
+          screens: [
+            {
+              code: "MH-00",
+              name: "Đăng nhập Hệ thống",
+              file: "00_Login/login.html",
+              desc: "Split-screen hiện đại xanh lá – trắng, hiện/ẩn mật khẩu, ghi nhớ đăng nhập 30 ngày, khóa tạm 15 phút khi sai 5 lần và nút vào nhanh Tổng quan / POS."
+            }
+          ]
+        },
+        {
+          folder: "01_Tong_quan/",
+          title: "Điều hành Tổng quan",
+          roleBadge: "Quyền Chủ shop — Toàn cảnh",
+          screens: [
+            {
+              code: "MH-01",
+              name: "Dashboard Tổng quan",
+              file: "01_Tong_quan/dashboard.html",
+              desc: "4 thẻ KPI hôm nay (Doanh thu Lẻ/Buôn, Lãi gộp, Nợ A/R, Nợ A/P), số dư các ví tiền, biểu đồ Buôn vs Lẻ, 3 tab cảnh báo Min/Max Stock & công nợ quá hạn."
+            }
+          ]
+        },
+        {
+          folder: "02_Ban_hang_POS/",
+          title: "Nghiệp vụ Bán hàng tại Quầy & Đơn hàng",
+          roleBadge: "Thao tác Quầy bán hàng (2 màn)",
+          screens: [
+            {
+              code: "MH-05",
+              name: "Bán hàng POS & Xuất Hóa đơn",
+              file: "02_Ban_hang_POS/pos.html",
+              desc: "Desktop 2 cột & Mobile 2 Tab + Sticky Footer. Tìm hàng & tìm khách hàng không dấu, tự chọn giá MIN theo ĐVT, thanh toán đa ví, duyệt ngoại lệ nợ đỏ, tải PDF Zalo / in A4-A5."
+            },
+            {
+              code: "MH-06",
+              name: "Đơn hàng & Khách Trả hàng",
+              file: "02_Ban_hang_POS/orders.html",
+              desc: "Lọc trạng thái đơn, xuất kho đơn giữ chỗ, thu thêm cọc, xem COGS & lãi gộp, lập phiếu Khách trả hàng (cấn trừ nợ A/R / giữ cọc / hoàn ví)."
+            }
+          ]
+        },
+        {
+          folder: "03_Kho_hang_hoa/",
+          title: "Nghiệp vụ Quản lý Hàng hóa & Kiểm kho",
+          roleBadge: "Thao tác Thủ kho & Danh mục (3 màn)",
+          screens: [
+            {
+              code: "MH-02",
+              name: "Danh sách Sản phẩm",
+              file: "03_Kho_hang_hoa/products.html",
+              desc: "Tìm kiếm không dấu (Tên, SKU, Vị trí kệ), ảnh sản phẩm, tồn 3 cấp (On-hand / Reserved / Available), popup đơn giữ chỗ, giá 4 nhóm khách, lọc Min/Max Stock."
+            },
+            {
+              code: "MH-03",
+              name: "Thêm & Chỉnh sửa Sản phẩm",
+              file: "03_Kho_hang_hoa/product-form.html",
+              desc: "3 Tab: Thông tin & Upload ảnh; Khai báo ĐVT cơ sở & quy đổi Multi-UOM; Bảng giá 4 nhóm khách & Bậc thang số lượng theo từng ĐVT."
+            },
+            {
+              code: "MH-04",
+              name: "Kiểm kho & Điều chỉnh Tồn",
+              file: "03_Kho_hang_hoa/stock-takes.html",
+              desc: "Tạo phiếu kiểm theo Vị trí kệ hoặc Toàn kho, đếm theo bất kỳ ĐVT nào, tự tính chênh lệch & chặn cân bằng nếu thực tế nhỏ hơn hàng giữ chỗ (Reserved)."
+            }
+          ]
+        },
+        {
+          folder: "04_Nhap_hang_Doi_tac/",
+          title: "Nghiệp vụ Nhập hàng & Công nợ Đối tác",
+          roleBadge: "Thao tác Thu mua & Công nợ A/R–A/P (3 màn)",
+          screens: [
+            {
+              code: "MH-07",
+              name: "Nhập hàng & Trả hàng NCC",
+              file: "04_Nhap_hang_Doi_tac/purchases.html",
+              desc: "Chiết khấu dòng & tổng phiếu, phân bổ ship theo giá trị/SL (ship ngoài trả ngay từ ví), xem trước Giá vốn BQ mới, ghi nợ A/P và lập phiếu Trả hàng NCC."
+            },
+            {
+              code: "MH-08",
+              name: "Khách hàng & Thu nợ A/R",
+              file: "04_Nhap_hang_Doi_tac/customers.html",
+              desc: "4 nhóm khách, thiết lập hạn mức & giá/% CK riêng, sổ nợ chi tiết và Modal gạch nợ gối đầu tự động (FIFO) / chọn tay qua nhiều ví."
+            },
+            {
+              code: "MH-09",
+              name: "Nhà cung cấp & Trả nợ A/P",
+              file: "04_Nhap_hang_Doi_tac/suppliers.html",
+              desc: "Cảnh báo phiếu nhập sắp đến/quá hạn thanh toán, theo dõi số tài khoản NCC, trả nợ nhiều đợt đối ứng từng phiếu nhập và tạo phiếu trả hàng NCC."
+            }
+          ]
+        },
+        {
+          folder: "05_Tai_chinh_Bao_cao/",
+          title: "Tài chính, Sổ quỹ & Báo cáo Lãi/Lỗ",
+          roleBadge: "Quyền Chủ shop — Tài chính nhạy cảm (3 màn)",
+          screens: [
+            {
+              code: "MH-10",
+              name: "Sổ quỹ Thu – Chi Đa tài khoản",
+              file: "05_Tai_chinh_Bao_cao/cashbook.html",
+              desc: "Tách bạch các ví (Tiền mặt tại quầy, Ngân hàng Hộ KD + ví thêm mới), phân biệt chi phí P&L vs rút tiền cá nhân/chuyển quỹ nội bộ, nguyên tắc bất biến & phiếu đảo ngược."
+            },
+            {
+              code: "MH-11",
+              name: "Lãi/Lỗ Thực tế (P&L) & Buôn vs Lẻ",
+              file: "05_Tai_chinh_Bao_cao/reports-pnl.html",
+              desc: "Bảng P&L gồm chênh lệch kiểm kho, đối chiếu Khách buôn vs Khách lẻ (chia chi phí cố định theo tỷ lệ doanh thu), xuất Excel/CSV."
+            },
+            {
+              code: "MH-12",
+              name: "Báo cáo Kho & Tuổi nợ",
+              file: "05_Tai_chinh_Bao_cao/reports-other.html",
+              desc: "2 Tab: Xuất–Nhập–Tồn & Giá trị kho, Bảng tuổi nợ Phải thu A/R & Phải trả A/P kèm xuất Excel/CSV."
+            }
+          ]
+        },
+        {
+          folder: "06_Cai_dat_He_thong/",
+          title: "Quản trị & Cấu hình Cửa hàng",
+          roleBadge: "Quyền Chủ shop — Hệ thống (1 màn)",
+          screens: [
+            {
+              code: "MH-13",
+              name: "Cài đặt Cửa hàng & Sao lưu",
+              file: "06_Cai_dat_He_thong/settings.html",
+              desc: "Thông tin shop, khổ in A4/A5/K80, cấu hình VietQR có preview, số dư đầu kỳ các ví, danh mục chi phí/nhóm hàng/ĐVT, đổi mật khẩu & Sao lưu dữ liệu ngay."
+            }
+          ]
+        }
+      ];
+
+      var cardSeq = 0;
+      document.getElementById("hub-folders").innerHTML = GROUPS.map(function (g) {
+        var cards = g.screens.map(function (s) {
+          var delay = Math.min(cardSeq * 35, 360);
+          cardSeq += 1;
+          return (
+            '<div class="screen-card" style="animation-delay:' + delay + 'ms;">' +
+            '  <div>' +
+            '    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">' +
+            '      <span class="screen-code-badge">' + s.code + '</span>' +
+            '      <span class="text-xs text-muted" style="font-family:Consolas,monospace;">' + s.file + '</span>' +
+            '    </div>' +
+            '    <h3 style="margin:0 0 6px;font-size:16px;font-weight:700;">' + s.name + '</h3>' +
+            '    <p style="margin:0;font-size:13px;color:#475569;">' + s.desc + '</p>' +
+            '  </div>' +
+            '  <div style="display:flex;justify-content:flex-end;">' +
+            '    <a class="btn btn-soft btn-sm w-full" href="' + s.file + '">Mở màn hình ' + I("arrowRight", 15) + '</a>' +
+            '  </div>' +
+            '</div>'
+          );
+        }).join("");
+
+        return (
+          '<section class="folder-section">' +
+          '  <div class="folder-header">' +
+          '    <div class="folder-title">' +
+          '      <span class="folder-chip">' + g.folder + '</span>' +
+          '      <span>' + g.title + '</span>' +
+          '    </div>' +
+          '    <span class="badge badge-green">' + g.roleBadge + '</span>' +
+          '  </div>' +
+          '  <div class="screen-grid">' + cards + '</div>' +
+          '</section>'
+        );
+      }).join("");
+    })();
+  </script>
+</body>
+</html>

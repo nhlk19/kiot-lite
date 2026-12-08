@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sổ quỹ Thu – Chi — kiot</title>
+  <link rel="stylesheet" href="../_shared/styles.css" />
+</head>
+<body>
+  <div id="app-header"></div>
+
+  <main class="kiot-main">
+    <div class="page-header">
+      <div class="page-title-wrap">
+        <h1>Sổ quỹ Thu – Chi</h1>
+      </div>
+      <div class="page-actions">
+        <button type="button" class="btn btn-outline" id="cb-transfer-btn">⇄ Chuyển quỹ nội bộ</button>
+        <button type="button" class="btn btn-soft" id="cb-income-btn">+ Lập Phiếu thu</button>
+        <button type="button" class="btn btn-primary" id="cb-expense-btn">+ Lập Phiếu chi</button>
+      </div>
+    </div>
+
+    <div id="cb-action-banner" class="hidden"></div>
+
+    <!-- Wallet Cards -->
+    <section class="grid-2 mb-4" id="cb-wallets-grid"></section>
+
+    <!-- Filter Bar -->
+    <div class="filter-bar">
+      <div class="filter-search">
+        <span id="cb-search-icon"></span>
+        <input class="input" id="cb-search" placeholder="Tìm mã phiếu (PT-/PC-/CK-), ghi chú, chứng từ gốc..." />
+      </div>
+      <select class="select" id="cb-wallet-filter" style="width:210px;">
+        <option value="ALL">Tất cả ví tiền</option>
+      </select>
+      <select class="select" id="cb-type-filter" style="width:165px;">
+        <option value="ALL">Tất cả loại phiếu</option>
+        <option value="INCOME">Phiếu thu</option>
+        <option value="EXPENSE">Phiếu chi</option>
+        <option value="TRANSFER">Chuyển quỹ nội bộ</option>
+      </select>
+      <select class="select" id="cb-pnl-filter" style="width:170px;">
+        <option value="ALL">Tất cả khoản thu/chi</option>
+        <option value="TRUE">Có tính vào Lãi/Lỗ</option>
+        <option value="FALSE">Không tính Lãi/Lỗ</option>
+      </select>
+    </div>
+
+    <div class="card">
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Mã phiếu & Thời gian</th>
+              <th>Ví tiền</th>
+              <th>Loại</th>
+              <th>Nội dung & Chứng từ</th>
+              <th class="text-center">Tính Lãi/Lỗ</th>
+              <th class="text-right">Số tiền</th>
+              <th class="text-right">Số dư sau GD</th>
+              <th class="text-right">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody id="cb-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <!-- Expense / Income Modal -->
+  <div class="modal-backdrop" id="modal-cb-voucher">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title" id="cbv-title">Lập Phiếu chi</h3>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="window.KiotMock.utils.closeModal('modal-cb-voucher')">✕</button>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="grid-2" style="gap:10px;">
+          <div class="form-group">
+            <label class="form-label">Chọn Ví tiền <span class="required">*</span></label>
+            <select class="select" id="cbv-wallet"></select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Số tiền (VNĐ) <span class="required">*</span></label>
+            <input type="number" class="input" id="cbv-amount" value="500000" style="text-align:right;font-weight:700;" />
+          </div>
+        </div>
+        <div class="grid-2" style="gap:10px;" id="cbv-cat-row">
+          <div class="form-group">
+            <label class="form-label">Danh mục chi phí <span class="required">*</span></label>
+            <select class="select" id="cbv-category"></select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Áp dụng cho nhóm khách</label>
+            <select class="select" id="cbv-segment">
+              <option value="SHARED">Dùng chung (Chia theo doanh thu)</option>
+              <option value="RETAIL">Khách lẻ</option>
+              <option value="WHOLESALE">Khách buôn</option>
+            </select>
+          </div>
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;background:#f0fdf4;border:1px solid #bbf7d0;cursor:pointer;">
+          <input type="checkbox" id="cbv-include-pnl" checked style="accent-color:#16a34a;" />
+          <span class="text-sm font-semibold">Tính vào chi phí Lãi/Lỗ</span>
+        </label>
+        <div class="form-group">
+          <label class="form-label">Ghi chú</label>
+          <input class="input" id="cbv-note" placeholder="Nội dung chi tiết phiếu thu/chi..." />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="window.KiotMock.utils.closeModal('modal-cb-voucher')">Hủy</button>
+        <button type="button" class="btn btn-primary" id="cbv-save-btn">Ghi sổ quỹ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Internal Transfer Modal -->
+  <div class="modal-backdrop" id="modal-cb-transfer">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title">Chuyển quỹ nội bộ</h3>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="window.KiotMock.utils.closeModal('modal-cb-transfer')">✕</button>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="grid-2" style="gap:10px;">
+          <div class="form-group"><label class="form-label">Ví nguồn *</label><select class="select" id="tr-from"></select></div>
+          <div class="form-group"><label class="form-label">Ví đích *</label><select class="select" id="tr-to"></select></div>
+        </div>
+        <div class="form-group"><label class="form-label">Số tiền chuyển (VNĐ) *</label><input type="number" class="input" id="tr-amount" value="5000000" style="text-align:right;font-weight:700;" /></div>
+        <div class="form-group"><label class="form-label">Ghi chú</label><input class="input" id="tr-note" value="Nộp tiền mặt quầy vào ngân hàng" /></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="window.KiotMock.utils.closeModal('modal-cb-transfer')">Hủy</button>
+        <button type="button" class="btn btn-primary" id="tr-save-btn">Thực hiện chuyển quỹ</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="../_shared/icons.js"></script>
+  <script src="../_shared/mock-data.js"></script>
+  <script src="../_shared/layout.js"></script>
+  <script>
+    (function () {
+      window.KiotLayout.renderAppShell({
+        basePath: "..",
+        activeMenu: "cashbook",
+        activeSub: "cashbook"
+      });
+
+      var M = window.KiotMock;
+      var fmt = M.utils.formatVND;
+      document.getElementById("cb-search-icon").innerHTML = window.KiotIcons.icon("search", 16);
+
+      var walletSel = document.getElementById("cb-wallet-filter");
+      M.fundAccounts.forEach(function (a) {
+        var o = document.createElement("option");
+        o.value = a.id;
+        o.textContent = a.name;
+        walletSel.appendChild(o);
+      });
+
+      var accParam = M.utils.getQueryParam("accountId");
+      if (accParam) walletSel.value = accParam;
+      var flashTxId = null;
+
+      function renderWallets() {
+        var cur = walletSel.value;
+        var activeWals = M.catalogs.getActive("fundAccounts");
+        var walGrid = document.getElementById("cb-wallets-grid");
+        walGrid.className = (activeWals.length <= 2 ? "grid-2" : activeWals.length === 3 ? "grid-3" : "grid-4") + " mb-4";
+        walGrid.innerHTML = activeWals.map(function (a) {
+          return (
+            '<div class="wallet-card' + (cur === a.id ? " active" : "") + '" data-pick-wallet="' + a.id + '">' +
+            '  <div class="kpi-label"><span>' + a.name + '</span><span class="badge badge-green">' + a.code + '</span></div>' +
+            '  <div class="kpi-value" style="font-size:21px;">' + fmt(a.currentBalance) + "</div>" +
+            '  <div class="kpi-meta text-xs">Đầu kỳ: ' + fmt(a.openingBalance) + " • Thu: <span class='text-green'>+" + fmt(a.totalIn) + "</span> • Chi: <span class='text-red'>-" + fmt(a.totalOut) + "</span></div>" +
+            "</div>"
+          );
+        }).join("");
+        document.querySelectorAll("[data-pick-wallet]").forEach(function (card) {
+          card.addEventListener("click", function () {
+            var id = card.getAttribute("data-pick-wallet");
+            walletSel.value = walletSel.value === id ? "ALL" : id;
+            renderWallets();
+            renderLedger();
+          });
+        });
+      }
+
+      function renderLedger() {
+        var q = M.utils.unaccentVN(document.getElementById("cb-search").value);
+        var wf = walletSel.value;
+        var tf = document.getElementById("cb-type-filter").value;
+        var pf = document.getElementById("cb-pnl-filter").value;
+
+        var rows = M.cashTransactions.filter(function (tx) {
+          if (q && M.utils.unaccentVN(tx.code + " " + tx.note + " " + tx.refCode).indexOf(q) === -1) return false;
+          if (wf !== "ALL" && tx.accountId !== wf && tx.toAccountId !== wf) return false;
+          if (tf !== "ALL" && tx.type !== tf) return false;
+          if (pf === "TRUE" && !tx.includeInPnl) return false;
+          if (pf === "FALSE" && tx.includeInPnl) return false;
+          return true;
+        });
+
+        document.getElementById("cb-tbody").innerHTML = rows.map(function (tx) {
+          var isIn = tx.type === "INCOME";
+          var isTr = tx.type === "TRANSFER";
+          var typeBadge = isIn ? '<span class="badge badge-green">Phiếu thu</span>' : isTr ? '<span class="badge badge-blue">Chuyển quỹ</span>' : '<span class="badge badge-red">Phiếu chi</span>';
+          var sign = isIn ? "+" : isTr ? "⇄ " : "-";
+          var amtCls = isIn ? "text-green" : isTr ? "text-blue" : "text-red";
+          var isHi = flashTxId && (tx.id === flashTxId || tx.code === flashTxId);
+          var segLabel = tx.segment === "RETAIL" ? "Khách lẻ" : tx.segment === "WHOLESALE" ? "Khách buôn" : "Dùng chung";
+          return (
+            '<tr' + (isHi ? ' class="row-flash row-highlight-saved"' : "") + ">" +
+            '<td><div class="font-bold">' + tx.code + '</div><div class="text-xs text-muted">' + tx.time + "</div></td>" +
+            '<td><span class="font-semibold text-sm">' + tx.accountName + "</span></td>" +
+            "<td>" + typeBadge + (tx.isReversal ? ' <span class="badge badge-amber">Phiếu đảo ngược</span>' : tx.isReversed ? ' <span class="badge badge-gray">Đã đảo ngược</span>' : "") + ' <div class="text-xs text-muted mt-1">' + tx.source + "</div></td>" +
+            '<td><div>' + tx.note + "</div>" + (tx.refCode !== "—" ? '<div class="text-xs text-green font-semibold">Chứng từ: ' + tx.refCode + "</div>" : "") + "</td>" +
+            '<td class="text-center">' + (tx.includeInPnl ? '<span class="badge badge-green">Có (' + segLabel + ")</span>" : '<span class="badge badge-gray">Không</span>') + "</td>" +
+            '<td class="text-right font-bold ' + amtCls + '">' + sign + fmt(tx.amount) + "</td>" +
+            '<td class="text-right font-semibold">' + fmt(tx.balanceAfter) + "</td>" +
+            '<td class="text-right">' +
+            (tx.source === "Thủ công" && !tx.isReversed && !tx.isReversal && tx.type !== "TRANSFER"
+              ? '<button type="button" class="btn btn-outline btn-sm" data-rev="' + tx.code + '">Đảo ngược</button>'
+              : '<span class="text-xs text-muted">' + (tx.isReversal ? "Đối ứng hoàn tác" : tx.isReversed ? "Đã hoàn tác" : "Khóa tự động") + "</span>") +
+            "</td>" +
+            "</tr>"
+          );
+        }).join("");
+
+        document.querySelectorAll("[data-rev]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            var code = b.getAttribute("data-rev");
+            var orig = M.cashTransactions.find(function (t) { return t.code === code; });
+            if (!orig) return;
+            M.utils.confirmDialog({
+              title: "Đảo ngược phiếu " + code + "?",
+              message: "Để bảo toàn lịch sử sổ quỹ, hệ thống sẽ tạo thêm <strong>1 phiếu đối ứng " + fmt(orig.amount) + "</strong> để hoàn lại số dư ví <strong>" + orig.accountName + "</strong>.",
+              confirmText: "Tạo phiếu đảo ngược",
+              confirmTone: "danger",
+              onConfirm: function () {
+                var acc = M.fundAccounts.find(function (a) { return a.id === orig.accountId; });
+                var revType = orig.type === "INCOME" ? "EXPENSE" : "INCOME";
+                if (acc) {
+                  acc.currentBalance += revType === "INCOME" ? orig.amount : -orig.amount;
+                  if (revType === "INCOME") acc.totalIn = (acc.totalIn || 0) + orig.amount;
+                  else acc.totalOut = (acc.totalOut || 0) + orig.amount;
+                }
+                orig.isReversed = true;
+                var revId = "TX-REV-" + Date.now();
+                var revCode = (revType === "INCOME" ? "PT" : "PC") + "-REV-" + String(Date.now()).slice(-3);
+                M.cashTransactions.unshift({
+                  id: revId, code: revCode, time: "07/12 Vừa xong",
+                  accountId: orig.accountId, accountName: orig.accountName, type: revType,
+                  amount: orig.amount, balanceAfter: acc ? acc.currentBalance : 0,
+                  includeInPnl: orig.includeInPnl, segment: orig.segment, source: "Đảo ngược",
+                  refCode: orig.code, note: "Đảo ngược hoàn tác cho phiếu " + orig.code, isReversal: true
+                });
+                flashTxId = revId;
+                M.persist();
+                renderWallets();
+                renderLedger();
+                M.utils.showActionBanner("cb-action-banner", {
+                  tone: "amber",
+                  title: "Đã tạo phiếu đảo ngược " + revCode + " cho " + code + "!",
+                  detail: "Số dư ví " + (acc ? acc.name : orig.accountName) + " đã được hoàn lại: " + (acc ? fmt(acc.currentBalance) : "")
+                });
+                M.utils.showToast("Đã tạo phiếu đảo ngược đối ứng " + revCode + "!", "warning");
+              }
+            });
+          });
+        });
+      }
+
+      var voucherMode = "EXPENSE";
+      var walletOpts = M.catalogs.getActive("fundAccounts").map(function (a) { return '<option value="' + a.id + '">' + a.name + "</option>"; }).join("");
+      document.getElementById("cbv-wallet").innerHTML = walletOpts;
+      document.getElementById("tr-from").innerHTML = walletOpts;
+      document.getElementById("tr-to").innerHTML = walletOpts;
+      var activeTransferTargets = M.catalogs.getActive("fundAccounts").filter(function (a) { return a.id !== document.getElementById("tr-from").value; });
+      if (activeTransferTargets.length > 0) {
+        document.getElementById("tr-to").value = activeTransferTargets[0].id;
+      }
+      document.getElementById("cbv-category").innerHTML = M.catalogs.getActive("expenseCategories").map(function (c) {
+        return '<option value="' + c.id + '">' + c.name + "</option>";
+      }).join("");
+
+      function syncExpDefaults() {
+        var cat = M.expenseCategories.find(function (x) { return x.id === document.getElementById("cbv-category").value; });
+        if (cat) {
+          document.getElementById("cbv-include-pnl").checked = cat.defaultPnl;
+          document.getElementById("cbv-segment").value = cat.defaultScope;
+        }
+      }
+      document.getElementById("cbv-category").addEventListener("change", syncExpDefaults);
+
+      document.getElementById("cb-expense-btn").addEventListener("click", function () {
+        voucherMode = "EXPENSE";
+        document.getElementById("cbv-title").textContent = "Lập Phiếu chi mới";
+        document.getElementById("cbv-cat-row").classList.remove("hidden");
+        syncExpDefaults();
+        M.utils.openModal("modal-cb-voucher");
+      });
+      document.getElementById("cb-income-btn").addEventListener("click", function () {
+        voucherMode = "INCOME";
+        document.getElementById("cbv-title").textContent = "Lập Phiếu thu khác";
+        document.getElementById("cbv-cat-row").classList.add("hidden");
+        document.getElementById("cbv-include-pnl").checked = false;
+        M.utils.openModal("modal-cb-voucher");
+      });
+      document.getElementById("cbv-save-btn").addEventListener("click", function () {
+        var accId = document.getElementById("cbv-wallet").value;
+        var acc = M.fundAccounts.find(function (a) { return a.id === accId; });
+        var amt = Number(document.getElementById("cbv-amount").value) || 0;
+        if (amt <= 0) { M.utils.showToast("Số tiền phải lớn hơn 0!", "error"); return; }
+        var incPnl = document.getElementById("cbv-include-pnl").checked;
+        var seg = document.getElementById("cbv-segment").value;
+        var note = document.getElementById("cbv-note").value.trim() || (voucherMode === "INCOME" ? "Thu khác thủ công" : "Chi vận hành");
+        acc.currentBalance += voucherMode === "INCOME" ? amt : -amt;
+        if (voucherMode === "INCOME") acc.totalIn = (acc.totalIn || 0) + amt;
+        else acc.totalOut = (acc.totalOut || 0) + amt;
+        var newId = "TX-" + Date.now();
+        var newCode = (voucherMode === "INCOME" ? "PT" : "PC") + "-20261207-" + String(Date.now()).slice(-3);
+        M.cashTransactions.unshift({
+          id: newId, code: newCode, time: "07/12 Vừa xong",
+          accountId: accId, accountName: acc.name, type: voucherMode, amount: amt, balanceAfter: acc.currentBalance,
+          includeInPnl: incPnl, segment: seg, source: "Thủ công", refCode: "—", note: note
+        });
+        flashTxId = newId;
+        M.persist();
+        M.utils.closeModal("modal-cb-voucher");
+        renderWallets();
+        renderLedger();
+        M.utils.showActionBanner("cb-action-banner", {
+          title: "Đã lưu phiếu " + (voucherMode === "INCOME" ? "thu " : "chi ") + newCode + " (" + fmt(amt) + ")!",
+          detail: "Số dư mới của " + acc.name + ": " + fmt(acc.currentBalance) + (incPnl ? " • Đã tính vào Báo cáo Lãi/Lỗ." : " • Không tính vào Lãi/Lỗ."),
+          links: incPnl ? [{ label: "Xem Báo cáo Lãi/Lỗ →", href: "reports-pnl.html", primary: true }] : []
+        });
+        M.utils.showToast("Đã ghi nhận phiếu " + (voucherMode === "INCOME" ? "thu" : "chi") + " " + fmt(amt) + "!", "success");
+      });
+
+      document.getElementById("cb-transfer-btn").addEventListener("click", function () { M.utils.openModal("modal-cb-transfer"); });
+      document.getElementById("tr-save-btn").addEventListener("click", function () {
+        var fromId = document.getElementById("tr-from").value;
+        var toId = document.getElementById("tr-to").value;
+        if (fromId === toId) { M.utils.showToast("Ví đích phải khác Ví nguồn!", "error"); return; }
+        var amt = Number(document.getElementById("tr-amount").value) || 0;
+        if (amt <= 0) { M.utils.showToast("Số tiền chuyển phải lớn hơn 0!", "error"); return; }
+        var fromAcc = M.fundAccounts.find(function (a) { return a.id === fromId; });
+        var toAcc = M.fundAccounts.find(function (a) { return a.id === toId; });
+        fromAcc.currentBalance -= amt;
+        fromAcc.totalOut = (fromAcc.totalOut || 0) + amt;
+        toAcc.currentBalance += amt;
+        toAcc.totalIn = (toAcc.totalIn || 0) + amt;
+        var trId = "TX-" + Date.now();
+        var trCode = "CK-20261207-" + String(Date.now()).slice(-3);
+        M.cashTransactions.unshift({
+          id: trId, code: trCode, time: "07/12 Vừa xong",
+          accountId: fromId, toAccountId: toId, accountName: fromAcc.name + " → " + toAcc.name, type: "TRANSFER", amount: amt,
+          balanceAfter: fromAcc.currentBalance, includeInPnl: false, segment: "SHARED", source: "Thủ công", refCode: "—",
+          note: document.getElementById("tr-note").value || "Chuyển quỹ nội bộ"
+        });
+        flashTxId = trId;
+        M.persist();
+        M.utils.closeModal("modal-cb-transfer");
+        renderWallets();
+        renderLedger();
+        M.utils.showActionBanner("cb-action-banner", {
+          tone: "blue",
+          title: "Đã chuyển quỹ nội bộ " + trCode + " (" + fmt(amt) + ")!",
+          detail: fromAcc.name + " còn " + fmt(fromAcc.currentBalance) + " • " + toAcc.name + " hiện có " + fmt(toAcc.currentBalance) + "."
+        });
+        M.utils.showToast("Đã chuyển quỹ nội bộ " + fmt(amt) + "!", "success");
+      });
+
+      ["cb-search", "cb-wallet-filter", "cb-type-filter", "cb-pnl-filter"].forEach(function (id) {
+        document.getElementById(id).addEventListener("input", function () { renderWallets(); renderLedger(); });
+        document.getElementById(id).addEventListener("change", function () { renderWallets(); renderLedger(); });
+      });
+
+      renderWallets();
+      renderLedger();
+    })();
+  </script>
+</body>
+</html>

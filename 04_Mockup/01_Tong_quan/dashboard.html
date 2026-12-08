@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tổng quan — kiot</title>
+  <link rel="stylesheet" href="../_shared/styles.css" />
+</head>
+<body>
+  <div id="app-header"></div>
+
+  <main class="kiot-main">
+    <div class="page-header">
+      <div class="page-title-wrap">
+        <h1>Tổng quan</h1>
+      </div>
+      <div class="page-actions">
+        <a class="btn btn-outline" href="../04_Nhap_hang_Doi_tac/purchases.html">+ Nhập hàng NCC</a>
+        <a class="btn btn-primary" href="../02_Ban_hang_POS/pos.html">+ Bán hàng tại quầy</a>
+      </div>
+    </div>
+
+    <!-- Khối 1: 4 Thẻ KPI -->
+    <section class="grid-4 mb-4">
+      <div class="kpi-card">
+        <div class="kpi-label">
+          <span>Doanh thu hôm nay</span>
+          <span class="badge badge-green">+18,4%</span>
+        </div>
+        <div class="kpi-value">23.450.000đ</div>
+        <div class="kpi-meta">
+          <span>Lẻ: <strong>4.850.000đ</strong></span>
+          <span>•</span>
+          <span>Buôn: <strong>18.600.000đ</strong></span>
+        </div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-label">
+          <span>Lãi gộp ước tính</span>
+          <span class="badge badge-green">Biên 23,1%</span>
+        </div>
+        <div class="kpi-value text-green">5.420.000đ</div>
+        <div class="kpi-meta">
+          <span>Tiền vốn hàng: 18.030.000đ</span>
+        </div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-label">
+          <span>Tổng khách đang nợ</span>
+          <span class="badge badge-red" id="dash-ar-overdue-badge">Quá hạn: 0đ</span>
+        </div>
+        <div class="kpi-value" id="dash-ar-total">0đ</div>
+        <div class="kpi-meta">
+          <a href="../04_Nhap_hang_Doi_tac/customers.html" id="dash-ar-link" class="text-red font-semibold">Xem công nợ → Thu nợ</a>
+        </div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-label">
+          <span>Tổng nợ nhà cung cấp</span>
+          <span class="badge badge-amber" id="dash-ap-due-badge">Đến/Quá hạn: 0đ</span>
+        </div>
+        <div class="kpi-value" id="dash-ap-total">0đ</div>
+        <div class="kpi-meta">
+          <a href="../04_Nhap_hang_Doi_tac/suppliers.html" id="dash-ap-link" class="text-amber font-semibold">Xem công nợ NCC → Trả nợ</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Khối 2: Số dư các ví Sổ quỹ + Tổng quỹ -->
+    <section class="mb-4">
+      <div class="flex items-center justify-between mb-2">
+        <h2 style="margin:0;font-size:15px;font-weight:700;">Số dư các ví tiền</h2>
+        <a href="../05_Tai_chinh_Bao_cao/cashbook.html" class="text-sm font-semibold text-green">Mở Sổ quỹ →</a>
+      </div>
+      <div class="grid-3" id="dash-wallets"></div>
+    </section>
+
+    <!-- Khối 3: Biểu đồ -->
+    <section class="grid-2 mb-4">
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">Doanh thu, Lãi gộp & Chi phí</h3>
+          <div class="tabs-pills" id="dash-period-tabs">
+            <button type="button" class="tab-btn active" data-period="7d">7 ngày</button>
+            <button type="button" class="tab-btn" data-period="month">Tháng này</button>
+            <button type="button" class="tab-btn" data-period="quarter">Quý này</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <div id="dash-bar-chart"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">Khách buôn vs Khách lẻ</h3>
+          <a href="../05_Tai_chinh_Bao_cao/reports-pnl.html" class="text-xs font-semibold text-green">Xem chi tiết →</a>
+        </div>
+        <div class="card-body">
+          <div id="dash-segment-chart"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Khối 4: 3 Tab Cảnh báo hành động nhanh -->
+    <section class="card" id="alerts">
+      <div class="card-header" style="padding-bottom:0;border-bottom:none;">
+        <h3 class="card-title">Cảnh báo cần xử lý</h3>
+      </div>
+      <div class="tabs" id="dash-alert-tabs">
+        <button type="button" class="tab-btn active" data-tab="stock">Hàng sắp hết / Hàng tồn thực <span class="badge badge-red" id="dash-tab-cnt-stock">0</span></button>
+        <button type="button" class="tab-btn" data-tab="ar">Khách nợ quá hạn <span class="badge badge-red" id="dash-tab-cnt-ar">0</span></button>
+        <button type="button" class="tab-btn" data-tab="ap">Nợ NCC đến hạn <span class="badge badge-amber" id="dash-tab-cnt-ap">0</span></button>
+      </div>
+
+      <div class="card-body" style="padding:0;">
+        <div class="tab-panel active" id="tab-stock">
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Sản phẩm</th>
+                  <th>Vị trí kệ</th>
+                  <th>Tồn thực tế / Giữ chỗ</th>
+                  <th>Khả dụng</th>
+                  <th>Cảnh báo</th>
+                  <th class="text-right">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-alert-stock"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="tab-panel" id="tab-ar">
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Khách hàng</th>
+                  <th>Nhóm</th>
+                  <th class="text-right">Nợ hiện tại / Hạn mức</th>
+                  <th>Tình trạng quá hạn</th>
+                  <th class="text-right">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-alert-ar"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="tab-panel" id="tab-ap">
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Mã phiếu nhập</th>
+                  <th>Nhà cung cấp</th>
+                  <th>Ngày đến hạn</th>
+                  <th class="text-right">Còn nợ</th>
+                  <th class="text-right">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-alert-ap"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="../_shared/icons.js"></script>
+  <script src="../_shared/mock-data.js"></script>
+  <script src="../_shared/layout.js"></script>
+  <script src="../_shared/charts.js"></script>
+  <script>
+    (function () {
+      window.KiotLayout.renderAppShell({
+        basePath: "..",
+        activeMenu: "dashboard",
+        activeSub: "dashboard"
+      });
+
+      var M = window.KiotMock;
+      var fmt = M.utils.formatVND;
+
+      // Render active wallets + Total wallet card
+      var activeWallets = M.catalogs.getActive("fundAccounts");
+      var totalBalance = activeWallets.reduce(function (s, a) { return s + a.currentBalance; }, 0);
+      var walletsHtml = activeWallets.map(function (a) {
+        return (
+          '<a class="wallet-card" href="../05_Tai_chinh_Bao_cao/cashbook.html?accountId=' + a.id + '">' +
+          '  <div class="kpi-label"><span>' + a.name + '</span><span class="badge badge-green">' + a.code + '</span></div>' +
+          '  <div class="kpi-value" style="font-size:20px;">' + fmt(a.currentBalance) + "</div>" +
+          '  <div class="kpi-meta text-xs">' + a.bankName + " • " + a.accountNo + "</div>" +
+          "</a>"
+        );
+      }).join("");
+
+      walletsHtml +=
+        '<a class="wallet-card" style="background:linear-gradient(145deg,#15803d 0%,#16a34a 100%);color:#fff;border-color:#15803d;" href="../05_Tai_chinh_Bao_cao/cashbook.html">' +
+        '  <div class="kpi-label" style="color:rgba(255,255,255,.88);"><span>Tổng Quỹ cửa hàng</span><span class="badge" style="background:rgba(255,255,255,.2);color:#fff;">' + activeWallets.length + ' ví</span></div>' +
+        '  <div class="kpi-value" style="font-size:20px;color:#fff;">' + fmt(totalBalance) + "</div>" +
+        '  <div class="kpi-meta text-xs" style="color:rgba(255,255,255,.9);">Xem sổ quỹ →</div>' +
+        "</a>";
+      var dashWalletsEl = document.getElementById("dash-wallets");
+      var totalCards = activeWallets.length + 1;
+      dashWalletsEl.className = totalCards <= 2 ? "grid-2" : totalCards === 3 ? "grid-3" : "grid-4";
+      dashWalletsEl.innerHTML = walletsHtml;
+
+      // Charts data by period
+      var CHART_DATA = {
+        "7d": {
+          labels: ["01/12", "02/12", "03/12", "04/12", "05/12", "06/12", "07/12"],
+          rev: [14200000, 18900000, 12500000, 22400000, 19800000, 16500000, 23450000],
+          gp: [3400000, 4250000, 3100000, 4950000, 4400000, 3900000, 5420000],
+          exp: [450000, 620000, 300000, 880000, 540000, 410000, 180000],
+          seg: [
+            { label: "Doanh thu thuần (7 ngày)", retail: 32500000, wholesale: 95250000 },
+            { label: "Lãi gộp ước tính (7 ngày)", retail: 9550000, wholesale: 19870000 }
+          ]
+        },
+        month: {
+          labels: ["Tuần 1", "Tuần 2", "Tuần 3", "Tuần 4 (Nay)"],
+          rev: [86000000, 94500000, 102000000, 127750000],
+          gp: [19500000, 21400000, 23800000, 29420000],
+          exp: [4200000, 4800000, 3950000, 12180000],
+          seg: [
+            { label: "Doanh thu thuần (Tháng)", retail: 98400000, wholesale: 311850000 },
+            { label: "Lãi gộp ước tính (Tháng)", retail: 28920000, wholesale: 65200000 }
+          ]
+        },
+        quarter: {
+          labels: ["Tháng 10", "Tháng 11", "Tháng 12"],
+          rev: [342000000, 389000000, 410250000],
+          gp: [78500000, 88200000, 94120000],
+          exp: [23400000, 24900000, 25130000],
+          seg: [
+            { label: "Doanh thu thuần (Quý)", retail: 284000000, wholesale: 857250000 },
+            { label: "Lãi gộp ước tính (Quý)", retail: 82600000, wholesale: 178220000 }
+          ]
+        }
+      };
+
+      function renderCharts(period) {
+        var d = CHART_DATA[period] || CHART_DATA["7d"];
+        window.KiotCharts.renderGroupedBarChart("dash-bar-chart", d.labels, [
+          { name: "Doanh thu", color: "#16a34a", data: d.rev },
+          { name: "Lãi gộp", color: "#0284c7", data: d.gp },
+          { name: "Chi phí", color: "#f59e0b", data: d.exp }
+        ]);
+        window.KiotCharts.renderSegmentComparison("dash-segment-chart", d.seg);
+      }
+      renderCharts("7d");
+
+      document.querySelectorAll("#dash-period-tabs .tab-btn").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          document.querySelectorAll("#dash-period-tabs .tab-btn").forEach(function (b) { b.classList.remove("active"); });
+          btn.classList.add("active");
+          renderCharts(btn.getAttribute("data-period"));
+        });
+      });
+
+      // Alert Tabs
+      document.querySelectorAll("#dash-alert-tabs .tab-btn").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          document.querySelectorAll("#dash-alert-tabs .tab-btn").forEach(function (b) { b.classList.remove("active"); });
+          document.querySelectorAll("#alerts .tab-panel").forEach(function (p) { p.classList.remove("active"); });
+          btn.classList.add("active");
+          document.getElementById("tab-" + btn.getAttribute("data-tab")).classList.add("active");
+        });
+      });
+
+      // Live KPI cards (A/R & A/P)
+      var totalAr = M.customers.reduce(function (s, c) { return s + (c.currentDebt || 0); }, 0);
+      var totalOverdueAr = M.customers.reduce(function (s, c) { return s + (c.overdueDebt || 0); }, 0);
+      var overdueCustList = M.customers.filter(function (c) { return c.overdueDebt > 0; });
+      document.getElementById("dash-ar-total").textContent = fmt(totalAr);
+      document.getElementById("dash-ar-overdue-badge").textContent = "Quá hạn: " + fmt(totalOverdueAr);
+      document.getElementById("dash-ar-link").textContent = overdueCustList.length + " khách đang quá hạn → Thu nợ";
+
+      var totalAp = M.suppliers.reduce(function (s, sup) { return s + (sup.currentDebt || 0); }, 0);
+      var apDueList = M.purchaseOrders.filter(function (po) { return po.status !== "DRAFT" && po.remainingDebt > 0 && po.dueBadge && po.dueBadge !== "Trong hạn"; });
+      var apDueSum = apDueList.reduce(function (s, po) { return s + (po.remainingDebt || 0); }, 0);
+      document.getElementById("dash-ap-total").textContent = fmt(totalAp);
+      document.getElementById("dash-ap-due-badge").textContent = "Đến/Quá hạn: " + fmt(apDueSum);
+      document.getElementById("dash-ap-link").textContent = apDueList.length + " phiếu cần thanh toán → Trả nợ";
+
+      // Populate Alert Tables
+      var stockTargets = M.products.filter(function (p) {
+        var avail = p.onHand - p.reserved;
+        return p.isActive && (avail <= p.minStock || p.onHand >= p.maxStock);
+      });
+      document.getElementById("dash-tab-cnt-stock").textContent = String(stockTargets.length);
+      document.getElementById("tbody-alert-stock").innerHTML = stockTargets.map(function (p) {
+        var avail = p.onHand - p.reserved;
+        var badge = avail <= 0
+          ? '<span class="badge badge-amber">Hết khả dụng (đã giữ hết)</span>'
+          : avail <= p.minStock
+            ? '<span class="badge badge-red">Dưới Min (' + avail + " / " + p.minStock + ")</span>"
+            : '<span class="badge badge-blue">Hàng tồn thực (' + p.onHand + " / " + p.maxStock + ")</span>";
+        return (
+          "<tr>" +
+          '<td><div class="font-semibold">' + p.name + '</div><div class="text-xs text-muted">' + p.sku + "</div></td>" +
+          '<td><span class="badge badge-gray">' + p.location + "</span></td>" +
+          "<td>" + p.onHand + " / Giữ: " + p.reserved + " " + p.baseUom + "</td>" +
+          '<td class="font-bold ' + (avail <= p.minStock ? "text-red" : "") + '">' + avail + " " + p.baseUom + "</td>" +
+          "<td>" + badge + "</td>" +
+          '<td class="text-right"><a class="btn btn-soft btn-sm" href="../04_Nhap_hang_Doi_tac/purchases.html?productId=' + encodeURIComponent(p.id) + '">Nhập hàng</a></td>' +
+          "</tr>"
+        );
+      }).join("") || '<tr><td colspan="6" class="text-center text-muted" style="padding:18px;">Kho đang ở mức tồn an toàn.</td></tr>';
+
+      var overdueCustomers = overdueCustList;
+      document.getElementById("dash-tab-cnt-ar").textContent = String(overdueCustomers.length);
+      document.getElementById("tbody-alert-ar").innerHTML = overdueCustomers.map(function (c) {
+        return (
+          "<tr>" +
+          '<td><div class="font-semibold">' + c.name + '</div><div class="text-xs text-muted">' + c.phone + "</div></td>" +
+          '<td><span class="badge badge-blue">' + c.groupId + "</span></td>" +
+          '<td class="text-right"><div class="font-bold text-red">' + fmt(c.currentDebt) + '</div><div class="text-xs text-muted">Hạn mức: ' + fmt(c.creditLimit) + "</div></td>" +
+          '<td><span class="badge badge-red">Quá hạn ' + c.overdueDays + " ngày (" + fmt(c.overdueDebt) + ")</span></td>" +
+          '<td class="text-right"><a class="btn btn-soft btn-sm" href="../04_Nhap_hang_Doi_tac/customers.html?collect=' + encodeURIComponent(c.id) + '">Thu nợ</a></td>' +
+          "</tr>"
+        );
+      }).join("") || '<tr><td colspan="5" class="text-center text-muted" style="padding:18px;">Không có khách hàng quá hạn.</td></tr>';
+
+      var apDue = apDueList;
+      document.getElementById("dash-tab-cnt-ap").textContent = String(apDue.length);
+      document.getElementById("tbody-alert-ap").innerHTML = apDue.map(function (po) {
+        var isOver = po.dueBadge.indexOf("Quá hạn") !== -1;
+        return (
+          "<tr>" +
+          '<td class="font-semibold">' + po.code + "</td>" +
+          "<td>" + po.supplierName + "</td>" +
+          '<td><span class="badge ' + (isOver ? "badge-red" : "badge-amber") + '">' + po.dueDate + " • " + po.dueBadge + "</span></td>" +
+          '<td class="text-right font-bold">' + fmt(po.remainingDebt) + "</td>" +
+          '<td class="text-right"><a class="btn btn-soft btn-sm" href="../04_Nhap_hang_Doi_tac/suppliers.html?pay=' + encodeURIComponent(po.supplierId) + '">Trả nợ</a></td>' +
+          "</tr>"
+        );
+      }).join("") || '<tr><td colspan="5" class="text-center text-muted" style="padding:18px;">Không có phiếu NCC đến/quá hạn.</td></tr>';
+    })();
+  </script>
+</body>
+</html>
