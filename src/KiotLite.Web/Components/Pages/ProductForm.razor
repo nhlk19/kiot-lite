@@ -1,0 +1,1019 @@
+@page "/products/create"
+@page "/products/{Id:long}"
+@attribute [Authorize]
+@implements IDisposable
+@inject InventoryService InventoryService
+@inject SettingsService SettingsService
+@inject MediaService MediaService
+@inject NavigationManager Navigation
+@inject ShellStateNotifier ShellNotifier
+@inject IJSRuntime JS
+
+<PageTitle>Thêm &amp; Sửa Sản phẩm — kiot</PageTitle>
+
+<div class="page-header">
+    <div class="page-title-wrap">
+        <div class="page-title-row">
+            <a class="btn btn-outline btn-sm page-back-btn" href="/products" title="Về danh sách SP">←</a>
+            <h1 id="pf-page-title">@PageHeading</h1>
+        </div>
+    </div>
+    <div class="page-actions">
+        <select class="select hide-mobile" id="pf-mode-switch" style="width:230px;" value="@SelectedSwitchValue" @onchange="OnModeSwitchChanged">
+            @foreach (var item in _allProducts)
+            {
+                var shortName = item.Name.Length > 22 ? item.Name[..22] : item.Name;
+                <option value="@item.Id">Sửa: @item.Sku — @shortName</option>
+            }
+            <option value="NEW">+ Tạo sản phẩm mới</option>
+        </select>
+        <span class="action-divider"></span>
+        <div class="action-cluster">
+            <button type="button" class="btn btn-soft hide-mobile" id="pf-save-new-btn" disabled="@_isBusy" @onclick="() => SaveAsync(stayForNew: true)">Lưu &amp; Thêm tiếp</button>
+            <button type="button" class="btn btn-primary" id="pf-save-btn" disabled="@_isBusy" @onclick="() => SaveAsync(stayForNew: false)">Lưu &amp; Về danh sách</button>
+        </div>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(_bannerTitle))
+{
+    <div class="action-banner mb-4" id="pf-action-banner">
+        <div>
+            <div class="font-bold">@_bannerTitle</div>
+            <div class="text-xs text-muted">@_bannerDetail</div>
+        </div>
+        @if (_lastSavedId.HasValue)
+        {
+            <a class="btn btn-primary btn-sm" href="/products?highlight=@_lastSavedId.Value">Xem trong Danh sách Kho →</a>
+        }
+    </div>
+}
+
+<div class="card">
+    @{
+        var tab1Err = _v.HasAny("sku", "name", "minStock", "maxStock");
+        var tab2Err = _v.Has("baseUom") || _v.HasPrefix("uom-");
+        var tab3Err = _v.HasPrefix("tier-");
+    }
+    <div class="tabs" id="pf-tabs">
+        <button type="button" class="tab-btn @(_activeTab == "general" ? "active" : "") @(tab1Err ? "has-error" : "")" @onclick='() => _activeTab = "general"'>1. Thông tin chung &amp; Ảnh</button>
+        <button type="button" class="tab-btn @(_activeTab == "uom" ? "active" : "") @(tab2Err ? "has-error" : "")" @onclick='() => _activeTab = "uom"'>2. Đơn vị tính</button>
+        <button type="button" class="tab-btn @(_activeTab == "pricing" ? "active" : "") @(tab3Err ? "has-error" : "")" @onclick='() => _activeTab = "pricing"'>3. Bảng giá</button>
+    </div>
+
+    @* TAB 1: GENERAL & IMAGES *@
+    <div class="card-body tab-panel @(_activeTab == "general" ? "active" : "")" id="panel-general">
+        @if (_lockBaseUom)
+        {
+            <div id="pf-lock-notice" class="alert alert-amber mb-4">
+                Sản phẩm đã phát sinh giao dịch nên <strong>Đơn vị bán lẻ nhỏ nhất</strong> được khóa để giữ đúng số liệu tồn kho và giá vốn.
+            </div>
+        }
+
+        <div class="grid-2" style="gap:20px;">
+            <div style="display:flex;flex-direction:column;gap:12px;">
+                <div class="grid-2" style="gap:10px;">
+                    <div class="@_v.GroupClass("sku")">
+                        <label class="form-label" for="pf-sku">Mã hàng (tự tạo nếu để trống)</label>
+                        <input class="@_v.InputClass("sku")"
+                               id="pf-sku"
+                               maxlength="50"
+                               placeholder="SP-xxxx"
+                               @bind="_sku"
+                               @bind:event="oninput"
+                               @bind:after='() => _v.Clear("sku")' />
+                        @if (_v.Get("sku") is { } skuErr)
+                        {
+                            <div class="field-error">@skuErr</div>
+                        }
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">
+                            Nhóm hàng
+                            <a class="text-xs text-green" href="/settings?tab=dicts" style="margin-left:6px;">(Quản lý)</a>
+                        </label>
+                        <select class="select" id="pf-cat" @bind="_categoryId">
+                            <option value="">-- Chọn nhóm hàng --</option>
+                            @foreach (var c in _categories)
+                            {
+                                <option value="@c.Id">@c.Name</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+
+                <div class="@_v.GroupClass("name")">
+                    <label class="form-label" for="pf-name">Tên sản phẩm <span class="required">*</span></label>
+                    <input class="@_v.InputClass("name")"
+                           id="pf-name"
+                           maxlength="255"
+                           placeholder="VD: Dầu nhớt Castrol Power 1..."
+                           @bind="_name"
+                           @bind:event="oninput"
+                           @bind:after='() => _v.Clear("name")' />
+                    @if (_v.Get("name") is { } nameErr)
+                    {
+                        <div class="field-error">@nameErr</div>
+                    }
+                </div>
+
+                <div class="grid-3" style="gap:10px;">
+                    <div class="form-group">
+                        <label class="form-label">Vị trí để hàng (Kệ kho)</label>
+                        <input class="input" id="pf-location" maxlength="100" list="pf-loc-list" placeholder="VD: Kệ A1 - Tầng 2" @bind="_storageLocation" />
+                        <datalist id="pf-loc-list">
+                            @foreach (var loc in _locationSuggestions)
+                            {
+                                <option value="@loc"></option>
+                            }
+                        </datalist>
+                    </div>
+                    <div class="@_v.GroupClass("minStock")">
+                        <label class="form-label" for="pf-min">Cảnh báo sắp hết (&lt;=)</label>
+                        <input type="number" min="0" step="1" class="@_v.InputClass("minStock")" id="pf-min" @bind="_minStock" @bind:after='() => { _v.Clear("minStock"); _v.Clear("maxStock"); }' />
+                        @if (_v.Get("minStock") is { } minErr)
+                        {
+                            <div class="field-error">@minErr</div>
+                        }
+                    </div>
+                    <div class="@_v.GroupClass("maxStock")">
+                        <label class="form-label" for="pf-max">Cảnh báo tồn nhiều (&gt;=)</label>
+                        <input type="number" min="0" step="1" class="@_v.InputClass("maxStock")" id="pf-max" @bind="_maxStock" @bind:after='() => _v.Clear("maxStock")' />
+                        @if (_v.Get("maxStock") is { } maxErr)
+                        {
+                            <div class="field-error">@maxErr</div>
+                        }
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">Mô tả / Ghi chú kỹ thuật</label>
+                    <textarea class="textarea" id="pf-desc" placeholder="Thông số xe tương thích, dung tích, lưu ý bảo quản..." @bind="_description"></textarea>
+                </div>
+            </div>
+
+            <div>
+                <label class="form-label mb-2" style="display:block;">Ảnh sản phẩm</label>
+                <label class="upload-dropzone" style="display:block;">
+                    <InputFile OnChange="OnImagesSelectedAsync" accept="image/*" capture="environment" multiple style="display:none;" />
+                    <div class="text-green mb-2"><KiotIcon Name="camera" Size="28" /></div>
+                    <div class="font-bold text-green">Chọn ảnh hoặc chụp từ camera</div>
+                    <div class="text-xs text-muted mt-2">Hỗ trợ JPG, PNG, WebP (tối đa 5 MB/ảnh)</div>
+                </label>
+
+                <div class="img-gallery" id="pf-img-gallery">
+                    @if (_images.Count == 0)
+                    {
+                        <div class="text-xs text-muted">Chưa có ảnh nào — bấm vùng xanh phía trên để tải hoặc chụp ảnh.</div>
+                    }
+                    else
+                    {
+                        @for (var i = 0; i < _images.Count; i++)
+                        {
+                            var idx = i;
+                            var im = _images[idx];
+                            <div class="img-item @(im.IsPrimary ? "primary" : "")">
+                                <div style="display:flex;justify-content:center;margin-bottom:6px;">
+                                    <img src="/api/files/@im.ThumbnailKey" alt="Ảnh SP" style="width:68px;height:68px;object-fit:cover;border-radius:10px;" />
+                                </div>
+                                <div class="flex flex-col gap-1">
+                                    @if (im.IsPrimary)
+                                    {
+                                        <span class="badge badge-green">Đại diện</span>
+                                    }
+                                    else
+                                    {
+                                        <button type="button" class="btn btn-outline btn-sm" @onclick="() => SetPrimaryImage(idx)">Đặt chính</button>
+                                    }
+                                    <button type="button" class="btn btn-ghost btn-sm text-red" @onclick="() => RemoveImage(idx)">Xóa</button>
+                                </div>
+                            </div>
+                        }
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @* TAB 2: MULTI-UOM *@
+    <div class="card-body tab-panel @(_activeTab == "uom" ? "active" : "")" id="panel-uom">
+        <datalist id="pf-uom-list">
+            @foreach (var tpl in _uomTemplates)
+            {
+                <option value="@tpl.Name"></option>
+            }
+        </datalist>
+
+        <div class="grid-3 mb-4" style="gap:14px;">
+            <div class="@_v.GroupClass("baseUom")">
+                <label class="form-label" for="pf-base-uom">Đơn vị bán lẻ nhỏ nhất <span class="required">*</span></label>
+                <input class="@_v.InputClass("baseUom")"
+                       id="pf-base-uom"
+                       maxlength="50"
+                       list="pf-uom-list"
+                       placeholder="VD: Cái, Chai, Lon..."
+                       readonly="@_lockBaseUom"
+                       value="@BaseUomName"
+                       @onchange="OnBaseUomChanged" />
+                @if (_v.Get("baseUom") is { } baseUomErr)
+                {
+                    <div class="field-error">@baseUomErr</div>
+                }
+            </div>
+            <div class="form-group">
+                <label class="form-label">Mã vạch đơn vị nhỏ nhất (tùy chọn)</label>
+                <input class="input" id="pf-base-barcode" maxlength="64" value="@BaseUom.Barcode" @oninput="OnBaseBarcodeChanged" />
+            </div>
+            <div class="form-group" style="justify-content:flex-end;">
+                <button type="button" class="btn btn-soft" id="pf-add-uom-btn" @onclick="AddConversionUom">+ Thêm cách đóng gói (Hộp / Thùng)</button>
+            </div>
+        </div>
+
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Đơn vị</th>
+                        <th>Quy đổi ra đơn vị nhỏ nhất</th>
+                        <th>Mã vạch</th>
+                        <th class="text-center">Bán tại quầy</th>
+                        <th class="text-center">Mặc định khi nhập</th>
+                        <th class="text-right">Xóa</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @for (var i = 0; i < _uoms.Count; i++)
+                    {
+                        var idx = i;
+                        var u = _uoms[idx];
+                        <tr>
+                            <td>
+                                @{
+                                    var uNameKey = $"uom-name-{idx}";
+                                    var uFactorKey = $"uom-factor-{idx}";
+                                }
+                                <input class="@_v.InputClass(uNameKey)"
+                                       id="pf-uom-name-@idx"
+                                       maxlength="50"
+                                       list="pf-uom-list"
+                                       readonly="@u.IsBase"
+                                       value="@u.UomName"
+                                       @onchange="e => OnUomNameChanged(idx, e)"
+                                       style="min-height:34px;" />
+                                @if (_v.Get(uNameKey) is { } uNameErr)
+                                {
+                                    <div class="field-error mt-1">@uNameErr</div>
+                                }
+                            </td>
+                            <td>
+                                @if (u.IsBase)
+                                {
+                                    <span class="badge badge-green">Đơn vị nhỏ nhất (1 @BaseUomName)</span>
+                                }
+                                else
+                                {
+                                    <div style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap;">
+                                        <span class="text-sm font-semibold">1 @u.UomName =</span>
+                                        <input type="number"
+                                               min="0.0001"
+                                               step="any"
+                                               class="@_v.InputClass(uFactorKey)"
+                                               id="pf-uom-factor-@idx"
+                                               @bind="u.Factor"
+                                               @bind:after='() => _v.Clear(uFactorKey)'
+                                               style="width:76px;min-height:34px;text-align:center;font-weight:700;" />
+                                        <span class="text-sm font-semibold text-green">@BaseUomName</span>
+                                    </div>
+                                    @if (_v.Get(uFactorKey) is { } uFactorErr)
+                                    {
+                                        <div class="field-error mt-1">@uFactorErr</div>
+                                    }
+                                }
+                            </td>
+                            <td>
+                                <input class="input" maxlength="64" @bind="u.Barcode" style="min-height:34px;" />
+                            </td>
+                            <td class="text-center">
+                                <input type="checkbox" @bind="u.AllowSale" />
+                            </td>
+                            <td class="text-center">
+                                <input type="radio"
+                                       name="def-purch"
+                                       checked="@u.IsDefaultPurchase"
+                                       @onchange="() => SetDefaultPurchase(idx)" />
+                            </td>
+                            <td class="text-right">
+                                @if (u.IsBase)
+                                {
+                                    <span class="text-xs text-muted">Mặc định</span>
+                                }
+                                else
+                                {
+                                    <button type="button" class="btn btn-ghost btn-sm text-red" @onclick="() => RemoveUom(idx)">Xóa</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div id="pf-uom-live-summary" class="mt-3 text-sm text-green font-semibold">
+            @BuildUomSummary()
+        </div>
+    </div>
+
+    @* TAB 3: PRICING *@
+    <div class="card-body tab-panel @(_activeTab == "pricing" ? "active" : "")" id="panel-pricing">
+        <h3 style="margin:0 0 10px;font-size:15px;">Bảng giá theo Nhóm khách</h3>
+        <div class="table-wrap mb-4">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Đơn vị bán</th>
+                        @foreach (var g in _customerGroups)
+                        {
+                            <th class="text-right">@g.Name @(g.Code == "RETAIL" ? "*" : "")</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var u in _uoms)
+                    {
+                        <tr>
+                            <td>
+                                <div class="font-bold">@u.UomName</div>
+                                @if (!u.IsBase)
+                                {
+                                    <div class="text-xs text-muted">1 @u.UomName = @FormatHelpers.Qty(u.Factor) @BaseUomName</div>
+                                }
+                            </td>
+                            @foreach (var g in _customerGroups)
+                            {
+                                var gId = g.Id;
+                                var curPrice = u.GroupPrices.GetValueOrDefault(gId, 0m);
+                                <td class="text-right">
+                                    <input type="number"
+                                           min="0"
+                                           class="input"
+                                           value="@curPrice"
+                                           @onchange="e => OnGroupPriceChanged(u, gId, e)"
+                                           style="width:120px;text-align:right;min-height:34px;@(g.Code == "RETAIL" ? "font-weight:700;" : "")" />
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="flex items-center justify-between mb-2">
+            <h3 style="margin:0;font-size:15px;">Giá mua nhiều (bậc thang)</h3>
+            <button type="button" class="btn btn-soft btn-sm" id="pf-add-tier-btn" @onclick="AddTierRow">+ Thêm mốc bậc thang</button>
+        </div>
+
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Áp dụng cho</th>
+                        <th>Từ SL &gt;=</th>
+                        <th>Tên mức giá</th>
+                        <th>Loại</th>
+                        <th class="text-right">Giá trị</th>
+                        <th>Nhóm áp dụng</th>
+                        <th class="text-right">Xóa</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (_tiers.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="7" class="text-center text-muted" style="padding:18px;">Chưa có mốc bậc thang nào.</td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @for (var i = 0; i < _tiers.Count; i++)
+                        {
+                            var idx = i;
+                            var t = _tiers[idx];
+                            var tMinKey = $"tier-min-{idx}";
+                            var tValKey = $"tier-val-{idx}";
+                            <tr>
+                                <td>
+                                    <select class="select" @bind="t.UomName" style="min-height:34px;">
+                                        @foreach (var u in _uoms)
+                                        {
+                                            <option value="@u.UomName">@u.UomName</option>
+                                        }
+                                    </select>
+                                </td>
+                                <td>
+                                    <input type="number" min="1" step="any" class="@_v.InputClass(tMinKey)" id="pf-tier-min-@idx" @bind="t.MinQty" @bind:after='() => _v.Clear(tMinKey)' style="width:85px;min-height:34px;" />
+                                    @if (_v.Get(tMinKey) is { } tMinErr)
+                                    {
+                                        <div class="field-error mt-1">@tMinErr</div>
+                                    }
+                                </td>
+                                <td>
+                                    <input class="input" maxlength="120" @bind="t.TierName" style="min-height:34px;" />
+                                </td>
+                                <td>
+                                    <select class="select" @bind="t.DiscountType" @bind:after='() => _v.Clear(tValKey)' style="min-height:34px;">
+                                        <option value="FIXED_PRICE">Đơn giá (VNĐ)</option>
+                                        <option value="PERCENT_OFF">% Giảm</option>
+                                    </select>
+                                </td>
+                                <td class="text-right">
+                                    <input type="number" min="0" step="any" class="@_v.InputClass(tValKey)" id="pf-tier-val-@idx" @bind="t.DiscountValue" @bind:after='() => _v.Clear(tValKey)' style="width:110px;text-align:right;min-height:34px;" />
+                                    @if (_v.Get(tValKey) is { } tValErr)
+                                    {
+                                        <div class="field-error mt-1">@tValErr</div>
+                                    }
+                                </td>
+                                <td>
+                                    <select class="select" value="@(t.TargetGroupId?.ToString() ?? "")" @onchange="e => OnTierGroupChanged(t, e)" style="min-height:34px;">
+                                        <option value="">Tất cả nhóm</option>
+                                        @foreach (var g in _customerGroups)
+                                        {
+                                            <option value="@g.Id">@g.Name</option>
+                                        }
+                                    </select>
+                                </td>
+                                <td class="text-right">
+                                    <button type="button" class="btn btn-ghost btn-sm text-red" @onclick="() => RemoveTier(idx)">Xóa</button>
+                                </td>
+                            </tr>
+                        }
+                    }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="form-footer-bar">
+        <a class="btn btn-outline" href="/products">Hủy</a>
+        <div class="action-cluster">
+            <button type="button" class="btn btn-soft" disabled="@_isBusy" @onclick="() => SaveAsync(stayForNew: true)">Lưu &amp; Thêm tiếp</button>
+            <button type="button" class="btn btn-primary" disabled="@_isBusy" @onclick="() => SaveAsync(stayForNew: false)">Lưu sản phẩm</button>
+        </div>
+    </div>
+
+@code {
+    [Parameter] public long? Id { get; set; }
+
+    [SupplyParameterFromQuery(Name = "clone")]
+    public long? CloneId { get; set; }
+
+    private sealed class MutableUomRow
+    {
+        public long? Id { get; set; }
+        public string UomName { get; set; } = "Cái";
+        public decimal Factor { get; set; } = 1m;
+        public bool IsBase { get; set; }
+        public string Barcode { get; set; } = string.Empty;
+        public bool AllowSale { get; set; } = true;
+        public bool IsDefaultPurchase { get; set; }
+        public Dictionary<long, decimal> GroupPrices { get; set; } = new();
+    }
+
+    private sealed class MutableTierRow
+    {
+        public string UomName { get; set; } = "Cái";
+        public decimal MinQty { get; set; } = 10m;
+        public string TierName { get; set; } = "Mốc mua sỉ";
+        public string DiscountType { get; set; } = TierDiscountTypes.FixedPrice;
+        public decimal DiscountValue { get; set; }
+        public long? TargetGroupId { get; set; }
+    }
+
+    private sealed class MutableImageRow
+    {
+        public long? Id { get; set; }
+        public string ObjectKey { get; set; } = string.Empty;
+        public string ThumbnailKey { get; set; } = string.Empty;
+        public bool IsPrimary { get; set; }
+    }
+
+    private bool _loadedParamsInitialized;
+    private long? _loadedParamId;
+    private long? _loadedParamCloneId;
+    private string _activeTab = "general";
+    private long? _editingProductId;
+    private bool _isCloneMode;
+    private bool _lockBaseUom;
+
+    private string _sku = string.Empty;
+    private string _name = string.Empty;
+    private long? _categoryId;
+    private string _storageLocation = string.Empty;
+    private decimal _minStock = 10m;
+    private decimal? _maxStock = 100m;
+    private string _description = string.Empty;
+
+    private List<MutableUomRow> _uoms =
+    [
+        new MutableUomRow
+        {
+            UomName = "Cái",
+            Factor = 1m,
+            IsBase = true,
+            AllowSale = true,
+            IsDefaultPurchase = true
+        }
+    ];
+    private List<MutableTierRow> _tiers = [];
+    private List<MutableImageRow> _images = [];
+
+    private IReadOnlyList<ProductListItemDto> _allProducts = [];
+    private IReadOnlyList<CatalogItemDto> _categories = [];
+    private IReadOnlyList<CatalogItemDto> _uomTemplates = [];
+    private IReadOnlyList<CatalogItemDto> _customerGroups = [];
+    private IReadOnlyList<string> _locationSuggestions = [];
+
+    private string? _bannerTitle;
+    private string? _bannerDetail;
+    private readonly FormValidationState _v = new();
+    private long? _lastSavedId;
+    private bool _isBusy;
+    private bool _preserveBannerOnNextParams;
+
+    private MutableUomRow BaseUom
+    {
+        get
+        {
+            var found = _uoms.FirstOrDefault(u => u.IsBase) ?? _uoms.FirstOrDefault();
+            if (found != null) return found;
+            found = new MutableUomRow { IsBase = true, UomName = "Cái", Factor = 1m, AllowSale = true, IsDefaultPurchase = true };
+            _uoms.Add(found);
+            return found;
+        }
+    }
+
+    public void Dispose()
+    {
+    }
+    private string BaseUomName => BaseUom.UomName;
+
+    private string PageHeading => _editingProductId.HasValue
+        ? $"Chỉnh sửa: {_sku}"
+        : _isCloneMode ? "Nhân bản Sản phẩm" : "Thêm Sản phẩm mới";
+
+    private string SelectedSwitchValue => _editingProductId.HasValue ? _editingProductId.Value.ToString() : "NEW";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedParamsInitialized && _loadedParamId == Id && _loadedParamCloneId == CloneId)
+            return;
+
+        _loadedParamsInitialized = true;
+        _loadedParamId = Id;
+        _loadedParamCloneId = CloneId;
+        if (_preserveBannerOnNextParams)
+        {
+            _preserveBannerOnNextParams = false;
+        }
+        else
+        {
+            _bannerTitle = null;
+            _bannerDetail = null;
+            _lastSavedId = null;
+        }
+
+        try
+        {
+            await LoadCatalogLookupsAsync();
+            await LoadTargetProductAsync();
+        }
+        catch (Exception ex)
+        {
+            ShellNotifier.ShowToast($"Không thể tải thông tin sản phẩm: {ex.Message}", "error");
+        }
+    }
+
+    private async Task LoadCatalogLookupsAsync()
+    {
+        _categories = (await SettingsService.GetCatalogItemsAsync("categories")).Where(c => c.IsActive).ToList();
+        _uomTemplates = (await SettingsService.GetCatalogItemsAsync("uomTemplates")).Where(u => u.IsActive).ToList();
+        _customerGroups = await SettingsService.GetCatalogItemsAsync("customerGroups");
+        _locationSuggestions = await InventoryService.GetStorageLocationSuggestionsAsync();
+        _allProducts = await InventoryService.SearchProductsAsync(new ProductFilterQuery(StatusFilter: "ALL"));
+    }
+
+    private async Task LoadTargetProductAsync()
+    {
+        var targetId = Id ?? CloneId;
+        _isCloneMode = !Id.HasValue && CloneId.HasValue;
+
+        if (!targetId.HasValue)
+        {
+            ResetToNew();
+            return;
+        }
+
+        var detail = await InventoryService.GetProductDetailAsync(targetId.Value);
+        if (detail is null)
+        {
+            ResetToNew();
+            return;
+        }
+
+        _editingProductId = _isCloneMode ? null : detail.Id;
+        _lockBaseUom = detail.HasTransactions && !_isCloneMode;
+        _sku = _isCloneMode ? $"{detail.Sku}-COPY" : detail.Sku;
+        _name = _isCloneMode ? $"{detail.Name} (Bản sao)" : detail.Name;
+        _categoryId = detail.CategoryId;
+        _storageLocation = detail.StorageLocation ?? string.Empty;
+        _minStock = detail.MinStock;
+        _maxStock = detail.MaxStock;
+        _description = detail.Description ?? string.Empty;
+
+        _uoms = detail.Uoms.Select(u => new MutableUomRow
+        {
+            Id = _isCloneMode ? null : u.Id,
+            UomName = u.UomName,
+            Factor = u.Factor,
+            IsBase = u.IsBase,
+            Barcode = _isCloneMode ? string.Empty : (u.Barcode ?? string.Empty),
+            AllowSale = u.AllowSale,
+            IsDefaultPurchase = u.IsDefaultPurchase,
+            GroupPrices = new Dictionary<long, decimal>(u.GroupPrices)
+        }).ToList();
+
+        _tiers = detail.Tiers.Select(t => new MutableTierRow
+        {
+            UomName = t.UomName,
+            MinQty = t.MinQty,
+            TierName = t.TierName ?? string.Empty,
+            DiscountType = t.DiscountType,
+            DiscountValue = t.DiscountValue,
+            TargetGroupId = t.TargetGroupId
+        }).ToList();
+
+        _images = _isCloneMode
+            ? []
+            : detail.Images.Select(im => new MutableImageRow
+            {
+                Id = im.Id,
+                ObjectKey = im.ObjectKey,
+                ThumbnailKey = im.ThumbnailKey,
+                IsPrimary = im.IsPrimary
+            }).ToList();
+    }
+
+    private void ResetToNew()
+    {
+        _v.Clear();
+        _editingProductId = null;
+        _isCloneMode = false;
+        _lockBaseUom = false;
+        _sku = string.Empty;
+        _name = string.Empty;
+        _categoryId = _categories.FirstOrDefault()?.Id;
+        _storageLocation = string.Empty;
+        _minStock = 10m;
+        _maxStock = 100m;
+        _description = string.Empty;
+
+        _uoms =
+        [
+            new MutableUomRow
+            {
+                UomName = "Cái",
+                Factor = 1m,
+                IsBase = true,
+                AllowSale = true,
+                IsDefaultPurchase = true
+            }
+        ];
+        _tiers = [];
+        _images = [];
+    }
+
+    private void OnModeSwitchChanged(ChangeEventArgs e)
+    {
+        var val = e.Value?.ToString();
+        if (string.IsNullOrEmpty(val) || val == "NEW")
+        {
+            Navigation.NavigateTo("/products/create");
+            return;
+        }
+        if (long.TryParse(val, out var pid))
+            Navigation.NavigateTo($"/products/{pid}");
+    }
+
+    private void OnBaseUomChanged(ChangeEventArgs e)
+    {
+        if (_lockBaseUom) return;
+        _v.Clear("baseUom");
+        var oldName = BaseUom.UomName;
+        var next = e.Value?.ToString()?.Trim();
+        if (string.IsNullOrEmpty(next))
+        {
+            BaseUom.UomName = string.Empty;
+            _v.Set("baseUom", "Đơn vị bán lẻ nhỏ nhất không được để trống.");
+            return;
+        }
+        BaseUom.UomName = next;
+        foreach (var t in _tiers.Where(x => x.UomName == oldName))
+            t.UomName = next;
+    }
+
+    private void OnBaseBarcodeChanged(ChangeEventArgs e)
+    {
+        BaseUom.Barcode = e.Value?.ToString()?.Trim() ?? string.Empty;
+    }
+
+    private void OnUomNameChanged(int idx, ChangeEventArgs e)
+    {
+        var u = _uoms[idx];
+        if (u.IsBase) return;
+        _v.Clear($"uom-name-{idx}");
+        var oldName = u.UomName;
+        var next = e.Value?.ToString()?.Trim() ?? string.Empty;
+        u.UomName = next;
+        if (!string.IsNullOrEmpty(next))
+        {
+            foreach (var t in _tiers.Where(x => x.UomName == oldName))
+                t.UomName = next;
+        }
+    }
+
+    private void AddConversionUom()
+    {
+        var used = _uoms.Select(u => u.UomName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var tpl = _uomTemplates.FirstOrDefault(t => !used.Contains(t.Name) && t.Numeric1 > 1m)
+                  ?? _uomTemplates.LastOrDefault();
+        var name = tpl is not null && !used.Contains(tpl.Name) ? tpl.Name : $"Quy cách {_uoms.Count}";
+        var factor = tpl is not null && tpl.Numeric1 > 1m ? tpl.Numeric1 : 10m;
+
+        _uoms.Add(new MutableUomRow
+        {
+            UomName = name,
+            Factor = factor,
+            IsBase = false,
+            AllowSale = true,
+            IsDefaultPurchase = false
+        });
+        ShellNotifier.ShowToast($"Đã thêm \"{name}\" (1 {name} = {FormatHelpers.Qty(factor)} {BaseUomName}).");
+    }
+
+    private void RemoveUom(int idx)
+    {
+        var u = _uoms[idx];
+        if (u.IsBase) return;
+        _uoms.RemoveAt(idx);
+        _tiers.RemoveAll(t => t.UomName == u.UomName);
+        if (!_uoms.Any(x => x.IsDefaultPurchase))
+            BaseUom.IsDefaultPurchase = true;
+    }
+
+    private void SetDefaultPurchase(int idx)
+    {
+        for (var i = 0; i < _uoms.Count; i++)
+            _uoms[i].IsDefaultPurchase = i == idx;
+    }
+
+    private string BuildUomSummary()
+    {
+        var packs = _uoms.Where(u => !u.IsBase).ToList();
+        if (packs.Count == 0)
+            return $"Hiện đang bán theo 1 đơn vị duy nhất: {BaseUomName}.";
+        return "Quy đổi tự động: " + string.Join("  •  ", packs.Select(u => $"1 {u.UomName} = {FormatHelpers.Qty(u.Factor)} {BaseUomName}"));
+    }
+
+    private static void OnGroupPriceChanged(MutableUomRow u, long groupId, ChangeEventArgs e)
+    {
+        var raw = e.Value?.ToString();
+        var parsed = decimal.TryParse(
+            raw,
+            System.Globalization.NumberStyles.Any,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out var val)
+            ? Math.Max(0m, val)
+            : 0m;
+        u.GroupPrices[groupId] = parsed;
+    }
+
+    private void AddTierRow()
+    {
+        _tiers.Add(new MutableTierRow
+        {
+            UomName = BaseUomName,
+            MinQty = 10m,
+            TierName = "Mốc mua sỉ",
+            DiscountType = TierDiscountTypes.FixedPrice,
+            DiscountValue = 0m
+        });
+    }
+
+    private void RemoveTier(int idx) => _tiers.RemoveAt(idx);
+
+    private static void OnTierGroupChanged(MutableTierRow t, ChangeEventArgs e)
+    {
+        var raw = e.Value?.ToString();
+        t.TargetGroupId = long.TryParse(raw, out var gid) ? gid : null;
+    }
+
+    private async Task OnImagesSelectedAsync(InputFileChangeEventArgs e)
+    {
+        if (_isBusy) return;
+        _isBusy = true;
+        try
+        {
+            var files = e.GetMultipleFiles(10);
+            var uploadedCount = 0;
+            foreach (var file in files)
+            {
+                try
+                {
+                    await using var stream = file.OpenReadStream(MediaService.MaxFileSizeBytes);
+                    var keys = await MediaService.UploadProductImageAsync(_editingProductId ?? 0, stream);
+                    _images.Add(new MutableImageRow
+                    {
+                        ObjectKey = keys.ObjectKey,
+                        ThumbnailKey = keys.ThumbnailKey,
+                        IsPrimary = _images.Count == 0
+                    });
+                    uploadedCount++;
+                }
+                catch (DomainException ex)
+                {
+                    ShellNotifier.ShowToast(ex.Message, "error");
+                }
+                catch (Exception)
+                {
+                    ShellNotifier.ShowToast("Không thể upload ảnh lên MinIO. Kiểm tra kết nối MinIO.", "error");
+                }
+            }
+
+            if (uploadedCount > 0)
+                ShellNotifier.ShowToast($"Đã tải {uploadedCount} ảnh sản phẩm!");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private void SetPrimaryImage(int idx)
+    {
+        for (var i = 0; i < _images.Count; i++)
+            _images[i].IsPrimary = i == idx;
+    }
+
+    private void RemoveImage(int idx)
+    {
+        _images.RemoveAt(idx);
+        if (_images.Count > 0 && !_images.Any(im => im.IsPrimary))
+            _images[0].IsPrimary = true;
+    }
+
+    private async Task SaveAsync(bool stayForNew)
+    {
+        if (_isBusy) return;
+        _v.Clear();
+        string? firstTab = null;
+        string? firstEl = null;
+
+        void MarkError(string key, string msg, string tab, string elId)
+        {
+            _v.Set(key, msg);
+            firstTab ??= tab;
+            firstEl ??= elId;
+        }
+
+        if (string.IsNullOrWhiteSpace(_name))
+            MarkError("name", "Vui lòng nhập Tên sản phẩm.", "general", "pf-name");
+
+        if (_minStock < 0m)
+            MarkError("minStock", "Mức cảnh báo sắp hết không được âm.", "general", "pf-min");
+
+        if (_maxStock.HasValue && _maxStock.Value < _minStock)
+            MarkError("maxStock", "Cảnh báo tồn nhiều phải lớn hơn hoặc bằng mức sắp hết.", "general", "pf-max");
+
+        if (string.IsNullOrWhiteSpace(BaseUomName))
+            MarkError("baseUom", "Đơn vị bán lẻ nhỏ nhất không được để trống.", "uom", "pf-base-uom");
+
+        var seenUomNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < _uoms.Count; i++)
+        {
+            var u = _uoms[i];
+            if (string.IsNullOrWhiteSpace(u.UomName))
+            {
+                MarkError($"uom-name-{i}", "Tên đơn vị tính không được để trống.", "uom", u.IsBase ? "pf-base-uom" : $"pf-uom-name-{i}");
+            }
+            else if (!seenUomNames.Add(u.UomName.Trim()))
+            {
+                MarkError($"uom-name-{i}", "Tên đơn vị tính không được trùng nhau.", "uom", u.IsBase ? "pf-base-uom" : $"pf-uom-name-{i}");
+            }
+
+            if (!u.IsBase && u.Factor <= 0m)
+                MarkError($"uom-factor-{i}", "Hệ số quy đổi phải lớn hơn 0.", "uom", $"pf-uom-factor-{i}");
+        }
+
+        for (var i = 0; i < _tiers.Count; i++)
+        {
+            var t = _tiers[i];
+            if (t.MinQty <= 0m)
+                MarkError($"tier-min-{i}", "Mốc SL phải lớn hơn 0.", "pricing", $"pf-tier-min-{i}");
+            if (t.DiscountValue < 0m || (t.DiscountType == TierDiscountTypes.PercentOff && t.DiscountValue > 100m))
+                MarkError($"tier-val-{i}", t.DiscountType == TierDiscountTypes.PercentOff ? "% giảm tối đa 100%." : "Giá trị không được âm.", "pricing", $"pf-tier-val-{i}");
+        }
+
+        if (_v.HasErrors)
+        {
+            _activeTab = firstTab!;
+            ShellNotifier.ShowToast(_v.FirstErrorMessage!, "error");
+            await InvokeAsync(StateHasChanged);
+            if (!string.IsNullOrEmpty(firstEl))
+                await JS.InvokeVoidAsync("kiotInterop.focusAndScroll", firstEl);
+            return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            await SaveCoreAsync(stayForNew);
+        }
+        catch (Exception ex)
+        {
+            ShellNotifier.ShowToast($"Lỗi lưu sản phẩm: {ex.Message}", "error");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task SaveCoreAsync(bool stayForNew)
+    {
+        var req = new SaveProductRequest(
+            _editingProductId,
+            _sku,
+            _name,
+            _categoryId,
+            _storageLocation,
+            BaseUomName,
+            _minStock,
+            _maxStock,
+            _description,
+            _uoms.Select(u => new ProductUomInput(
+                u.Id,
+                u.UomName,
+                u.Factor,
+                u.IsBase,
+                u.Barcode,
+                u.AllowSale,
+                u.IsDefaultPurchase,
+                new Dictionary<long, decimal>(u.GroupPrices))).ToList(),
+            _tiers.Select(t => new ProductTierInput(
+                t.UomName,
+                t.MinQty,
+                t.TierName,
+                t.DiscountType,
+                t.DiscountValue,
+                t.TargetGroupId)).ToList(),
+            _images.Select((im, idx) => new ProductImageInput(
+                im.Id,
+                im.ObjectKey,
+                im.ThumbnailKey,
+                im.IsPrimary,
+                idx)).ToList());
+
+        var res = await InventoryService.SaveProductAsync(req);
+        if (!res.Success)
+        {
+            var errMsg = res.Error!.Message;
+            if (errMsg.Contains("SKU", StringComparison.OrdinalIgnoreCase))
+            {
+                _v.Set("sku", errMsg);
+                _activeTab = "general";
+                await JS.InvokeVoidAsync("kiotInterop.focusAndScroll", "pf-sku");
+            }
+            ShellNotifier.ShowToast(errMsg, "error");
+            return;
+        }
+
+        _lastSavedId = res.Data;
+        if (stayForNew)
+        {
+            _bannerTitle = $"Đã lưu sản phẩm \"{_name.Trim()}\"!";
+            _bannerDetail = "Sản phẩm đã được cập nhật vào danh sách Kho hàng. Bạn có thể nhập tiếp sản phẩm mới ngay bên dưới.";
+            ShellNotifier.ShowToast($"Đã lưu \"{_name.Trim()}\"! Sẵn sàng nhập sản phẩm tiếp theo.");
+            await LoadCatalogLookupsAsync();
+            ResetToNew();
+            if (Id.HasValue || CloneId.HasValue)
+            {
+                _preserveBannerOnNextParams = true;
+                Navigation.NavigateTo("/products/create", replace: true);
+            }
+            return;
+        }
+
+        ShellNotifier.ShowToast("Đã lưu sản phẩm!");
+        Navigation.NavigateTo($"/products?highlight={res.Data}");
+    }
+}

@@ -1,0 +1,35 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: kiot-dev-postgres
+    environment:
+      POSTGRES_DB: kiot_lite
+      POSTGRES_USER: kiot
+      POSTGRES_PASSWORD: kiot_dev_password
+      TZ: Asia/Ho_Chi_Minh
+    ports:
+      - "5433:5432"
+    volumes:
+      - kiot_dev_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kiot -d kiot_lite"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    container_name: kiot-dev-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: kiotadmin
+      MINIO_ROOT_PASSWORD: kiot_minio_password
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - kiot_dev_minio:/data
+
+volumes:
+  kiot_dev_pgdata:
+  kiot_dev_minio:

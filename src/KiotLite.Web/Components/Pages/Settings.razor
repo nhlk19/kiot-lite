@@ -1,0 +1,1488 @@
+@page "/settings"
+@attribute [Authorize]
+@implements IDisposable
+@using System.Text
+@inject SettingsService SettingsService
+@inject AuthService AuthService
+@inject MediaService MediaService
+@inject BackupService BackupService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject ShellStateNotifier ShellNotifier
+@inject IJSRuntime JS
+
+<PageTitle>Cài đặt — kiot</PageTitle>
+
+<div class="page-header">
+    <div class="page-title-wrap">
+        <h1>Cài đặt</h1>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(_bannerTitle))
+{
+    <div class="action-banner @(_bannerTone == "amber" ? "banner-amber" : "") mb-4">
+        <div>
+            <div class="font-bold">@_bannerTitle</div>
+            <div class="text-xs text-muted">@_bannerDetail</div>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" @onclick="() => _bannerTitle = null">✕</button>
+    </div>
+}
+
+<div class="card">
+    <div class="tabs" id="set-tabs">
+        <button type="button" class="tab-btn @(_activeTab == "admin" ? "active" : "")" @onclick='() => _activeTab = "admin"'>1. Tài khoản</button>
+        <button type="button" class="tab-btn @(_activeTab == "dicts" ? "active" : "")" @onclick='() => _activeTab = "dicts"'>2. Danh mục dùng chung</button>
+        <button type="button" class="tab-btn @(_activeTab == "wallets" ? "active" : "")" @onclick='() => _activeTab = "wallets"'>3. Ví tiền</button>
+        <button type="button" class="tab-btn @(_activeTab == "store" ? "active" : "")" @onclick='() => _activeTab = "store"'>4. Cửa hàng &amp; VietQR</button>
+        <button type="button" class="tab-btn @(_activeTab == "backup" ? "active" : "")" @onclick='() => _activeTab = "backup"'>5. Sao lưu dữ liệu</button>
+    </div>
+
+    @* TAB 1: SINGLE ADMIN ACCOUNT *@
+    <div class="card-body tab-panel @(_activeTab == "admin" ? "active" : "")" id="panel-admin">
+        <div class="flex justify-end mb-3 hide-mobile">
+            <span class="badge badge-green">Tài khoản Chủ cửa hàng duy nhất (VT-01)</span>
+        </div>
+
+        <div class="grid-2" style="gap:20px;">
+            <div class="card card-body">
+                <h3 style="margin:0 0 12px;font-size:15px;">Thông tin Hồ sơ Admin</h3>
+                <div class="@_vAdmin.GroupClass("admDisplayName", "form-group mb-3")">
+                    <label class="form-label" for="adm-display-name">Tên hiển thị (trên Header &amp; hóa đơn) <span class="required">*</span></label>
+                    <input class="@_vAdmin.InputClass("admDisplayName")"
+                           id="adm-display-name"
+                           maxlength="100"
+                           @bind="_admDisplayName"
+                           @bind:event="oninput"
+                           @bind:after='() => _vAdmin.Clear("admDisplayName")' />
+                    @if (_vAdmin.Get("admDisplayName") is { } admErr)
+                    {
+                        <div class="field-error">@admErr</div>
+                    }
+                </div>
+                <div class="grid-2 mb-3" style="gap:10px;">
+                    <div class="form-group mb-3">
+                        <label class="form-label">Tên đăng nhập <span class="required">*</span></label>
+                        <input class="input" value="@_admUsername" readonly style="background:var(--bg-muted);" />
+                    </div>
+                    <div class="form-group mb-3">
+                        <label class="form-label">SĐT liên hệ / khôi phục</label>
+                        <input class="input" maxlength="30" @bind="_admPhone" />
+                    </div>
+                </div>
+                <button type="button" class="btn btn-primary" disabled="@_isBusy" @onclick="SaveAdminProfileAsync">Lưu thông tin Admin</button>
+            </div>
+
+            <div class="card card-body">
+                <h3 style="margin:0 0 12px;font-size:15px;">Đổi mật khẩu Đăng nhập</h3>
+                <div class="@_vPwd.GroupClass("oldPassword", "form-group mb-3")">
+                    <label class="form-label" for="adm-old-pw">Mật khẩu hiện tại <span class="required">*</span></label>
+                    <input type="password"
+                           class="@_vPwd.InputClass("oldPassword")"
+                           id="adm-old-pw"
+                           maxlength="72"
+                           placeholder="Nhập mật khẩu hiện tại..."
+                           @bind="_oldPassword"
+                           @bind:event="oninput"
+                           @bind:after='() => _vPwd.Clear("oldPassword")' />
+                    @if (_vPwd.Get("oldPassword") is { } oldPwErr)
+                    {
+                        <div class="field-error">@oldPwErr</div>
+                    }
+                </div>
+                <div class="grid-2" style="gap:10px;">
+                    <div class="@_vPwd.GroupClass("newPassword", "form-group mb-3")">
+                        <label class="form-label" for="adm-new-pw">Mật khẩu mới (tối thiểu 6 ký tự) <span class="required">*</span></label>
+                        <input type="password"
+                               class="@_vPwd.InputClass("newPassword")"
+                               id="adm-new-pw"
+                               maxlength="72"
+                               @bind="_newPassword"
+                               @bind:event="oninput"
+                               @bind:after='() => _vPwd.Clear("newPassword")' />
+                        @if (_vPwd.Get("newPassword") is { } newPwErr)
+                        {
+                            <div class="field-error">@newPwErr</div>
+                        }
+                    </div>
+                    <div class="@_vPwd.GroupClass("confirmPassword", "form-group mb-3")">
+                        <label class="form-label" for="adm-confirm-pw">Xác nhận mật khẩu mới <span class="required">*</span></label>
+                        <input type="password"
+                               class="@_vPwd.InputClass("confirmPassword")"
+                               id="adm-confirm-pw"
+                               maxlength="72"
+                               @bind="_confirmPassword"
+                               @bind:event="oninput"
+                               @bind:after='() => _vPwd.Clear("confirmPassword")' />
+                        @if (_vPwd.Get("confirmPassword") is { } confPwErr)
+                        {
+                            <div class="field-error">@confPwErr</div>
+                        }
+                    </div>
+                </div>
+                <button type="button" class="btn btn-soft" disabled="@_isBusy" @onclick="ChangePasswordAsync">Cập nhật mật khẩu mới</button>
+            </div>
+        </div>
+    </div>
+
+    @* TAB 2: DYNAMIC CATALOGS CRUD *@
+    <div class="card-body tab-panel @(_activeTab == "dicts" ? "active" : "")" id="panel-dicts">
+        <div class="flex justify-between items-center flex-wrap gap-3 mb-4">
+            <div class="tabs-pills" style="flex-wrap:wrap;">
+                @foreach (var cat in CatalogDefs)
+                {
+                    <button type="button"
+                            class="tab-btn @(_curCatKey == cat.Key ? "active" : "")"
+                            @onclick="() => SelectCatalogAsync(cat.Key)">
+                        @cat.Label
+                    </button>
+                }
+            </div>
+            @if (_curCatKey != "customerGroups")
+            {
+                <button type="button" class="btn btn-primary btn-sm" @onclick="() => OpenCatalogModal(null)">+ Thêm mới</button>
+            }
+        </div>
+
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        @if (_curCatKey == "categories")
+                        {
+                            <th>Tên nhóm hàng</th>
+                            <th>Trạng thái</th>
+                        }
+                        else if (_curCatKey == "locations")
+                        {
+                            <th>Tên vị trí kệ</th>
+                            <th>Khu vực / Mô tả</th>
+                            <th>Trạng thái</th>
+                        }
+                        else if (_curCatKey == "uomTemplates")
+                        {
+                            <th>Tên đơn vị</th>
+                            <th>Số lượng quy đổi</th>
+                            <th>Trạng thái</th>
+                        }
+                        else if (_curCatKey == "expenseCategories")
+                        {
+                            <th>Tên danh mục chi phí</th>
+                            <th>Tính vào Lãi/Lỗ</th>
+                            <th>Áp dụng cho</th>
+                            <th>Trạng thái</th>
+                        }
+                        else if (_curCatKey == "purchaseCostTypes")
+                        {
+                            <th>Tên loại chi phí</th>
+                            <th>Bên nhận mặc định</th>
+                            <th>Trạng thái</th>
+                        }
+                        else if (_curCatKey == "customerGroups")
+                        {
+                            <th>Mã nhóm</th>
+                            <th>Tên nhóm hiển thị</th>
+                            <th>Hạn mức gợi ý</th>
+                            <th>Kỳ hạn nợ mặc định</th>
+                        }
+                        else if (_curCatKey == "vietqrBanks")
+                        {
+                            <th>Viết tắt</th>
+                            <th>Tên ngân hàng</th>
+                            <th>Mã BIN</th>
+                            <th>Trạng thái</th>
+                        }
+                        <th class="text-right">Thao tác</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in _catItems)
+                    {
+                        var rowCls = _flashCatId == r.Id ? "row-flash row-highlight-saved" : "";
+                        <tr class="@rowCls">
+                            @if (_curCatKey == "categories")
+                            {
+                                <td class="font-bold">@r.Name</td>
+                                <td>@RenderStatusPill(r.IsActive)</td>
+                            }
+                            else if (_curCatKey == "locations")
+                            {
+                                <td class="font-bold">@r.Name</td>
+                                <td class="text-muted">@(r.Extra1 ?? "—")</td>
+                                <td>@RenderStatusPill(r.IsActive)</td>
+                            }
+                            else if (_curCatKey == "uomTemplates")
+                            {
+                                <td class="font-bold">@r.Name</td>
+                                <td>×@FormatHelpers.Qty(r.Numeric1)</td>
+                                <td>@RenderStatusPill(r.IsActive)</td>
+                            }
+                            else if (_curCatKey == "expenseCategories")
+                            {
+                                var segLbl = r.Extra1 switch
+                                {
+                                    SegmentScopes.Retail => "Khách lẻ",
+                                    SegmentScopes.Wholesale => "Khách buôn",
+                                    _ => "Dùng chung"
+                                };
+                                <td class="font-bold">
+                                    @r.Name
+                                    @if (r.IsSystem)
+                                    {
+                                        <span class="badge badge-blue">Hệ thống</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (r.Bool1)
+                                    {
+                                        <span class="badge badge-green">Có</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge badge-gray">Không</span>
+                                    }
+                                </td>
+                                <td><span class="badge badge-gray">@segLbl</span></td>
+                                <td>@RenderStatusPill(r.IsActive)</td>
+                            }
+                            else if (_curCatKey == "purchaseCostTypes")
+                            {
+                                <td class="font-bold">@r.Name</td>
+                                <td>
+                                    @if (r.Extra1 == PurchaseCostPaidTo.Carrier)
+                                    {
+                                        <span class="badge badge-amber">Trả riêng nhà xe</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge badge-blue">Trả cùng NCC</span>
+                                    }
+                                </td>
+                                <td>@RenderStatusPill(r.IsActive)</td>
+                            }
+                            else if (_curCatKey == "customerGroups")
+                            {
+                                <td><code>@r.Code</code></td>
+                                <td class="font-bold">@r.Name</td>
+                                <td>@FormatHelpers.Vnd(r.Numeric1)</td>
+                                <td>@r.Int1 ngày</td>
+                            }
+                            else if (_curCatKey == "vietqrBanks")
+                            {
+                                <td class="font-bold">@r.Extra1</td>
+                                <td>@r.Name</td>
+                                <td><code>@r.Extra2</code></td>
+                                <td>@RenderStatusPill(r.IsActive)</td>
+                            }
+                            <td class="text-right">
+                                <div style="display:inline-flex;gap:6px;">
+                                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => OpenCatalogModal(r)">Sửa</button>
+                                    @if (_curCatKey != "customerGroups" && !r.IsSystem)
+                                    {
+                                        <button type="button" class="btn btn-soft btn-sm" disabled="@_isBusy" @onclick="() => ToggleCatalogActiveAsync(r)">
+                                            @(r.IsActive ? "Ngừng" : "Mở lại")
+                                        </button>
+                                    }
+                                    @if (_curCatKey != "customerGroups" && !r.IsSystem && !r.HasTransactions)
+                                    {
+                                        <button type="button" class="btn btn-danger-outline btn-sm" @onclick="() => ConfirmDeleteCatalog(r)">Xóa</button>
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    @* TAB 3: WALLETS CRUD *@
+    <div class="card-body tab-panel @(_activeTab == "wallets" ? "active" : "")" id="panel-wallets">
+        <div class="flex justify-end mb-3">
+            <button type="button" class="btn btn-primary btn-sm" @onclick="() => OpenWalletModal(null)">+ Thêm ví tiền mới</button>
+        </div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Tên ví tiền</th>
+                        <th>Phân loại</th>
+                        <th>Ngân hàng / Số TK</th>
+                        <th class="text-right">Số dư đầu kỳ</th>
+                        <th class="text-right">Số dư hiện tại</th>
+                        <th>Trạng thái</th>
+                        <th class="text-right">Thao tác</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var w in _wallets)
+                    {
+                        var rowCls = _flashWalletId == w.Id ? "row-flash row-highlight-saved" : "";
+                        <tr class="@rowCls">
+                            <td class="font-bold">@w.Name</td>
+                            <td><span class="badge badge-gray">@w.AccountType</span></td>
+                            <td>@(w.BankName ?? "—") • @(w.AccountNo ?? "—")</td>
+                            <td class="text-right">@FormatHelpers.Vnd(w.OpeningBalance)</td>
+                            <td class="text-right font-bold text-green">@FormatHelpers.Vnd(w.CurrentBalance)</td>
+                            <td>@RenderStatusPill(w.IsActive)</td>
+                            <td class="text-right">
+                                <div style="display:inline-flex;gap:6px;">
+                                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => OpenWalletModal(w)">Sửa</button>
+                                    <button type="button" class="btn btn-soft btn-sm" disabled="@_isBusy" @onclick="() => ToggleWalletActiveAsync(w)">
+                                        @(w.IsActive ? "Ngừng" : "Mở lại")
+                                    </button>
+                                    @if (!w.IsSystem && !w.HasTransactions)
+                                    {
+                                        <button type="button" class="btn btn-danger-outline btn-sm" @onclick="() => ConfirmDeleteWallet(w)">Xóa</button>
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    @* TAB 4: STORE, PRINT & VIETQR *@
+    <div class="card-body tab-panel @(_activeTab == "store" ? "active" : "")" id="panel-store">
+        <div class="grid-2" style="gap:20px;">
+            <div style="display:flex;flex-direction:column;gap:12px;">
+                <div class="@_vStore.GroupClass("storeName")">
+                    <label class="form-label" for="store-name">Tên cửa hàng <span class="required">*</span></label>
+                    <input class="@_vStore.InputClass("storeName")"
+                           id="store-name"
+                           maxlength="200"
+                           @bind="_storeName"
+                           @bind:event="oninput"
+                           @bind:after='() => _vStore.Clear("storeName")' />
+                    @if (_vStore.Get("storeName") is { } storeErr)
+                    {
+                        <div class="field-error">@storeErr</div>
+                    }
+                </div>
+                <div class="grid-3" style="gap:10px;">
+                    <div class="form-group">
+                        <label class="form-label">Số điện thoại</label>
+                        <input class="input" maxlength="30" @bind="_storePhone" />
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Khổ in mặc định</label>
+                        <select class="select" @bind="_storePrintSize">
+                            <option value="A5">Khổ A5</option>
+                            <option value="A4">Khổ A4</option>
+                            <option value="K80">Khổ K80</option>
+                        </select>
+                    </div>
+                    <div class="@_vStore.GroupClass("storeApDueDays")">
+                        <label class="form-label" for="store-ap-days">Nhắc trả nợ NCC trước (ngày)</label>
+                        <input type="number" min="0" max="30" class="@_vStore.InputClass("storeApDueDays")" id="store-ap-days" @bind="_storeApDueDays" @bind:after='() => _vStore.Clear("storeApDueDays")' />
+                        @if (_vStore.Get("storeApDueDays") is { } apErr)
+                        {
+                            <div class="field-error">@apErr</div>
+                        }
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Địa chỉ cửa hàng</label>
+                    <input class="input" maxlength="500" @bind="_storeAddress" />
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Logo cửa hàng</label>
+                    <div class="flex items-center gap-3 flex-wrap">
+                        @if (!string.IsNullOrEmpty(_storeLogoKey))
+                        {
+                            <img src="/api/files/@_storeLogoKey" alt="Logo cửa hàng" style="width:52px;height:52px;object-fit:cover;border-radius:10px;border:1px solid #bbf7d0;" />
+                        }
+                        else
+                        {
+                            <span class="thumb-box" style="width:52px;height:52px;">
+                                <KiotIcon Name="camera" Size="20" />
+                            </span>
+                        }
+                        <InputFile OnChange="UploadLogoAsync" accept="image/*" disabled="@_isBusy" class="input" style="flex:1;min-width:200px;" />
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Lời cảm ơn cuối hóa đơn</label>
+                    <textarea class="textarea" maxlength="500" @bind="_storeFooterNote"></textarea>
+                </div>
+                <div>
+                    <button type="button" class="btn btn-primary" disabled="@_isBusy" @onclick="SaveStoreSettingsAsync">Lưu cấu hình Cửa hàng &amp; VietQR</button>
+                </div>
+            </div>
+
+            <div class="card card-body" style="background:#f0fdf4;border-color:#bbf7d0;display:flex;flex-direction:column;gap:12px;">
+                <h3 style="margin:0;font-size:15px;color:#15803d;">Tài khoản nhận VietQR</h3>
+                <div class="form-group">
+                    <label class="form-label">Ngân hàng</label>
+                    <select class="select" @bind="_storeBankBin" @bind:after="RefreshQrPreview">
+                        <option value="">-- Chọn ngân hàng --</option>
+                        @foreach (var b in _activeBanks)
+                        {
+                            <option value="@b.Extra2">@b.Extra1 — @b.Name (BIN: @b.Extra2)</option>
+                        }
+                    </select>
+                </div>
+                <div class="grid-2" style="gap:10px;">
+                    <div class="form-group">
+                        <label class="form-label">Số tài khoản</label>
+                        <input class="input" maxlength="50" @bind="_storeAccountNo" @bind:event="oninput" @bind:after="RefreshQrPreview" />
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Tên chủ tài khoản</label>
+                        <input class="input" maxlength="100" @bind="_storeAccountName" @bind:event="oninput" @bind:after="RefreshQrPreview" />
+                    </div>
+                </div>
+                <div style="display:flex;align-items:center;gap:14px;background:#fff;padding:12px;border-radius:12px;border:1px solid #bbf7d0;">
+                    <div style="width:76px;height:76px;display:flex;align-items:center;justify-content:center;">
+                        @if (!string.IsNullOrWhiteSpace(_qrPreviewSvg))
+                        {
+                            @((MarkupString)_qrPreviewSvg)
+                        }
+                        else
+                        {
+                            <KiotIcon Name="qrCode" Size="64" />
+                        }
+                    </div>
+                    <div>
+                        <div class="font-bold text-sm text-green">Xem trước VietQR</div>
+                        <div class="text-xs text-muted mt-1">@GetQrSummaryLabel()</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @* TAB 5: BACKUP & RESTORE *@
+    <div class="card-body tab-panel @(_activeTab == "backup" ? "active" : "")" id="panel-backup">
+        <div class="card card-body" style="background:#f0fdf4;border-color:#bbf7d0;max-width:700px;">
+            <h3 style="margin:0 0 8px;font-size:15px;color:#15803d;">Sao lưu &amp; Khôi phục dữ liệu</h3>
+            <p class="text-sm text-muted" style="margin-top:0;">
+                Đóng gói đồng bộ cơ sở dữ liệu PostgreSQL (<code>pg_dump -Fc</code>) và toàn bộ ảnh kho MinIO thành 1 tệp dự phòng <code>.tar.gz</code>.
+            </p>
+
+            @if (_backupStatus.LastBackupAt.HasValue)
+            {
+                var sizeMb = Math.Round(_backupStatus.LastBackupSizeBytes / (1024m * 1024m), 2, MidpointRounding.AwayFromZero);
+                <div class="alert alert-green mb-3" id="set-last-backup-info">
+                    Bản sao lưu gần nhất: <strong>@VietnamClock.FormatDateTime(_backupStatus.LastBackupAt.Value)</strong> •
+                    Tệp: <strong>@_backupStatus.LastBackupFileName</strong> •
+                    Kích thước: <strong>@(sizeMb.ToString("0.##")) MB</strong> (@_backupStatus.LastBackupMinioObjects ảnh)
+                </div>
+            }
+            else
+            {
+                <div class="alert alert-blue mb-3" id="set-last-backup-info">
+                    Chưa có lịch sử sao lưu từ giao diện. Bấm nút bên dưới để tải bản sao lưu đầu tiên.
+                </div>
+            }
+
+            @if (!_backupStatus.PgToolsAvailable && !string.IsNullOrWhiteSpace(_backupStatus.PgToolsMessage))
+            {
+                <div class="alert alert-amber mb-3">@_backupStatus.PgToolsMessage</div>
+            }
+
+            <div id="set-backup-csrf-form" class="flex gap-2 flex-wrap items-center">
+                <AntiforgeryToken />
+                <button type="button"
+                        class="btn btn-primary"
+                        id="set-backup-now-btn"
+                        disabled="@(!_backupStatus.PgToolsAvailable || _isBusy)"
+                        @onclick="DownloadBackupAsync">
+                    Sao lưu dữ liệu ngay &amp; Tải về (.tar.gz)
+                </button>
+
+                <label class="btn btn-outline @(_isBusy ? "disabled" : "")" style="cursor:pointer;">
+                    Khôi phục từ file (.tar.gz)
+                    <InputFile id="set-restore-file-input"
+                               OnChange="OnRestoreFileSelectedAsync"
+                               accept=".tar.gz,.gz"
+                               disabled="@_isBusy"
+                               style="display:none;" />
+                </label>
+
+                <button type="button"
+                        class="btn btn-ghost btn-sm"
+                        disabled="@_isBusy"
+                        @onclick="RefreshBackupStatusAsync">
+                    Làm mới trạng thái
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@* Generic CRUD Modal for Catalogs & Wallets *@
+@if (_crudModalOpen)
+{
+    <div class="modal-backdrop open" @onclick="CloseCrudModal">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-header">
+                <h3 class="modal-title">@_crudModalTitle</h3>
+                <button type="button" class="btn btn-ghost btn-sm" @onclick="CloseCrudModal">✕</button>
+            </div>
+            <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
+                @if (_crudIsWallet)
+                {
+                    <div class="@_vCrud.GroupClass("walletName")">
+                        <label class="form-label" for="crud-wallet-name">Tên ví tiền <span class="required">*</span></label>
+                        <input class="@_vCrud.InputClass("walletName")"
+                               id="crud-wallet-name"
+                               maxlength="100"
+                               @bind="_editWalletName"
+                               @bind:event="oninput"
+                               @bind:after='() => _vCrud.Clear("walletName")' />
+                        @if (_vCrud.Get("walletName") is { } wNameErr)
+                        {
+                            <div class="field-error">@wNameErr</div>
+                        }
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Loại ví</label>
+                        <select class="select" @bind="_editWalletType">
+                            <option value="CASH">Tiền mặt (CASH)</option>
+                            <option value="BUSINESS_BANK">Ngân hàng Hộ KD</option>
+                            <option value="E_WALLET">Ví điện tử</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Ngân hàng / Quầy</label>
+                        <input class="input" maxlength="100" @bind="_editWalletBank" />
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Số tài khoản</label>
+                        <input class="input" maxlength="50" @bind="_editWalletAccountNo" />
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Số dư đầu kỳ (VNĐ)</label>
+                        <input type="number" class="input" @bind="_editWalletOpening" />
+                    </div>
+                }
+                else
+                {
+                    @if (_curCatKey == "vietqrBanks")
+                    {
+                        <div class="@_vCrud.GroupClass("catExtra1")">
+                            <label class="form-label" for="crud-bank-abbr">Tên viết tắt (VD: BIDV, VCB) <span class="required">*</span></label>
+                            <input class="@_vCrud.InputClass("catExtra1")"
+                                   id="crud-bank-abbr"
+                                   maxlength="20"
+                                   @bind="_editCatExtra1"
+                                   @bind:event="oninput"
+                                   @bind:after='() => _vCrud.Clear("catExtra1")' />
+                            @if (_vCrud.Get("catExtra1") is { } abbrErr)
+                            {
+                                <div class="field-error">@abbrErr</div>
+                            }
+                        </div>
+                    }
+                    <div class="@_vCrud.GroupClass("catName")">
+                        <label class="form-label" for="crud-cat-name">Tên hiển thị <span class="required">*</span></label>
+                        <input class="@_vCrud.InputClass("catName")"
+                               id="crud-cat-name"
+                               maxlength="100"
+                               @bind="_editCatName"
+                               @bind:event="oninput"
+                               @bind:after='() => _vCrud.Clear("catName")' />
+                        @if (_vCrud.Get("catName") is { } cNameErr)
+                        {
+                            <div class="field-error">@cNameErr</div>
+                        }
+                    </div>
+                    @if (_curCatKey == "locations")
+                    {
+                        <div class="form-group">
+                            <label class="form-label">Khu vực / Ghi chú</label>
+                            <input class="input" maxlength="255" @bind="_editCatExtra1" />
+                        </div>
+                    }
+                    else if (_curCatKey == "uomTemplates")
+                    {
+                        <div class="@_vCrud.GroupClass("catNumeric1")">
+                            <label class="form-label" for="crud-cat-num">Số lượng quy đổi gợi ý (VD: 1 Thùng = 24)</label>
+                            <input type="number" step="0.01" class="@_vCrud.InputClass("catNumeric1")" id="crud-cat-num" @bind="_editCatNumeric1" @bind:after='() => _vCrud.Clear("catNumeric1")' />
+                            @if (_vCrud.Get("catNumeric1") is { } numErr)
+                            {
+                                <div class="field-error">@numErr</div>
+                            }
+                        </div>
+                    }
+                    else if (_curCatKey == "expenseCategories")
+                    {
+                        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;">
+                            <input type="checkbox" @bind="_editCatBool1" style="accent-color:#16a34a;" />
+                            <span>Mặc định tính vào Lãi/Lỗ</span>
+                        </label>
+                        <div class="form-group">
+                            <label class="form-label">Áp dụng cho nhóm khách</label>
+                            <select class="select" @bind="_editCatExtra1">
+                                <option value="SHARED">Dùng chung (Chia theo doanh thu)</option>
+                                <option value="RETAIL">Khách lẻ</option>
+                                <option value="WHOLESALE">Khách buôn</option>
+                            </select>
+                        </div>
+                    }
+                    else if (_curCatKey == "purchaseCostTypes")
+                    {
+                        <div class="form-group">
+                            <label class="form-label">Bên nhận mặc định</label>
+                            <select class="select" @bind="_editCatExtra1">
+                                <option value="CARRIER">Trả riêng nhà xe (trừ ví ngay)</option>
+                                <option value="SUPPLIER">Trả cùng NCC (cộng vào nợ NCC)</option>
+                            </select>
+                        </div>
+                    }
+                    else if (_curCatKey == "customerGroups")
+                    {
+                        <div class="@_vCrud.GroupClass("catNumeric1")">
+                            <label class="form-label" for="crud-cat-num">Hạn mức nợ gợi ý (VNĐ)</label>
+                            <input type="number" class="@_vCrud.InputClass("catNumeric1")" id="crud-cat-num" @bind="_editCatNumeric1" @bind:after='() => _vCrud.Clear("catNumeric1")' />
+                            @if (_vCrud.Get("catNumeric1") is { } numErr2)
+                            {
+                                <div class="field-error">@numErr2</div>
+                            }
+                        </div>
+                        <div class="@_vCrud.GroupClass("catInt1")">
+                            <label class="form-label" for="crud-cat-int">Kỳ hạn nợ mặc định (ngày)</label>
+                            <input type="number" class="@_vCrud.InputClass("catInt1")" id="crud-cat-int" @bind="_editCatInt1" @bind:after='() => _vCrud.Clear("catInt1")' />
+                            @if (_vCrud.Get("catInt1") is { } intErr)
+                            {
+                                <div class="field-error">@intErr</div>
+                            }
+                        </div>
+                    }
+                    else if (_curCatKey == "vietqrBanks")
+                    {
+                        <div class="@_vCrud.GroupClass("catExtra2")">
+                            <label class="form-label" for="crud-bank-bin">Mã BIN ngân hàng (6 số) <span class="required">*</span></label>
+                            <input class="@_vCrud.InputClass("catExtra2")"
+                                   id="crud-bank-bin"
+                                   maxlength="6"
+                                   @bind="_editCatExtra2"
+                                   @bind:event="oninput"
+                                   @bind:after='() => _vCrud.Clear("catExtra2")' />
+                            @if (_vCrud.Get("catExtra2") is { } binErr)
+                            {
+                                <div class="field-error">@binErr</div>
+                            }
+                        </div>
+                    }
+                }
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline" disabled="@_isBusy" @onclick="CloseCrudModal">Hủy</button>
+                <button type="button" class="btn btn-primary" disabled="@_isBusy" @onclick="SaveCrudModalAsync">Lưu danh mục</button>
+            </div>
+        </div>
+    </div>
+}
+
+<ConfirmModal Visible="_confirmVisible"
+              Title="@_confirmTitle"
+              Message="@_confirmMessage"
+              ConfirmText="Xác nhận xóa"
+              Tone="danger"
+              IsBusy="@_isBusy"
+              OnConfirm="ExecuteConfirmDeleteAsync"
+              OnCancel="() => { if (!_isBusy) _confirmVisible = false; }" />
+
+<ConfirmModal Visible="_restoreConfirmVisible"
+              Title="Xác nhận khôi phục toàn bộ dữ liệu?"
+              Message="@($"Thao tác này sẽ ghi đè dữ liệu hiện tại bằng bản sao lưu \"{_pendingRestoreFileName}\". Bạn có chắc chắn muốn tiếp tục?")"
+              ConfirmText="Khôi phục dữ liệu"
+              Tone="danger"
+              IsBusy="@_isBusy"
+              OnConfirm="ExecuteRestoreAsync"
+              OnCancel="CancelRestoreModal" />
+
+@code {
+    [SupplyParameterFromQuery(Name = "tab")]
+    public string? QueryTab { get; set; }
+
+    private static readonly (string Key, string Label)[] CatalogDefs =
+    [
+        ("categories", "Nhóm hàng"),
+        ("locations", "Vị trí kệ kho"),
+        ("uomTemplates", "ĐVT mẫu"),
+        ("expenseCategories", "Chi phí cửa hàng"),
+        ("purchaseCostTypes", "Loại phí mua hàng"),
+        ("customerGroups", "Nhóm khách hàng"),
+        ("vietqrBanks", "Ngân hàng VietQR")
+    ];
+
+    private string _activeTab = "admin";
+    private string _curCatKey = "categories";
+    private string? _bannerTitle;
+    private string? _bannerDetail;
+    private string _bannerTone = "green";
+    private BackupStatusDto _backupStatus = new(null, null, 0, 0, true, null);
+    private readonly FormValidationState _vAdmin = new();
+    private readonly FormValidationState _vPwd = new();
+    private readonly FormValidationState _vCrud = new();
+    private readonly FormValidationState _vStore = new();
+    private string? _pendingRestoreFileName;
+    private bool _restoreConfirmVisible;
+    private bool _isBusy;
+    private bool _disposed;
+
+    // Admin profile state
+    private long _admUserId;
+    private string _admUsername = "admin";
+    private string _admDisplayName = string.Empty;
+    private string _admPhone = string.Empty;
+    private string _oldPassword = string.Empty;
+    private string _newPassword = string.Empty;
+    private string _confirmPassword = string.Empty;
+
+    // Catalogs & wallets
+    private IReadOnlyList<CatalogItemDto> _catItems = [];
+    private IReadOnlyList<CatalogItemDto> _activeBanks = [];
+    private IReadOnlyList<FundAccountDto> _wallets = [];
+    private long? _flashCatId;
+    private long? _flashWalletId;
+
+    // Store & VietQR
+    private string _storeName = string.Empty;
+    private string _storePhone = string.Empty;
+    private string _storeAddress = string.Empty;
+    private string? _storeLogoKey;
+    private string _storePrintSize = PrintSizes.A5;
+    private short _storeApDueDays = 2;
+    private string _storeFooterNote = string.Empty;
+    private string _storeBankBin = string.Empty;
+    private string _storeAccountNo = string.Empty;
+    private string _storeAccountName = string.Empty;
+    private string? _qrPreviewSvg;
+
+    // Modal state
+    private bool _crudModalOpen;
+    private bool _crudIsWallet;
+    private string _crudModalTitle = string.Empty;
+    private long _editCatId;
+    private string _editCatName = string.Empty;
+    private string? _editCatExtra1;
+    private string? _editCatExtra2;
+    private decimal _editCatNumeric1;
+    private int _editCatInt1;
+    private bool _editCatBool1 = true;
+
+    private long? _editWalletId;
+    private string _editWalletName = string.Empty;
+    private string _editWalletType = FundAccountTypes.BusinessBank;
+    private string _editWalletBank = string.Empty;
+    private string _editWalletAccountNo = string.Empty;
+    private decimal _editWalletOpening;
+
+    // Confirm modal
+    private bool _confirmVisible;
+    private string _confirmTitle = string.Empty;
+    private string _confirmMessage = string.Empty;
+    private Func<Task>? _confirmAction;
+
+    private string? _lastQueryTab;
+
+    protected override async Task OnInitializedAsync()
+    {
+        ShellNotifier.EscapePressed += OnEscapePressed;
+        try
+        {
+            await LoadAdminProfileAsync();
+            await LoadCatalogsAsync();
+            await LoadWalletsAsync();
+            await LoadStoreAsync();
+            _backupStatus = await BackupService.GetStatusAsync();
+        }
+        catch (Exception ex)
+        {
+            ShellNotifier.ShowToast($"Không thể tải cấu hình: {ex.Message}", "error");
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        ShellNotifier.EscapePressed -= OnEscapePressed;
+    }
+
+    private void OnEscapePressed()
+    {
+        if (_disposed || _isBusy) return;
+        var changed = false;
+        if (_crudModalOpen) { _crudModalOpen = false; changed = true; }
+        if (_confirmVisible) { _confirmVisible = false; changed = true; }
+        if (_restoreConfirmVisible)
+        {
+            _restoreConfirmVisible = false;
+            _pendingRestoreFileName = null;
+            changed = true;
+        }
+        if (changed) _ = InvokeAsync(StateHasChanged);
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (!string.Equals(_lastQueryTab, QueryTab, StringComparison.OrdinalIgnoreCase))
+        {
+            _lastQueryTab = QueryTab;
+            if (QueryTab is "admin" or "dicts" or "wallets" or "store" or "backup")
+                _activeTab = QueryTab;
+        }
+    }
+
+    private async Task LoadAdminProfileAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var idStr = authState.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (long.TryParse(idStr, out var uid))
+        {
+            _admUserId = uid;
+            var prof = await AuthService.GetProfileAsync(uid);
+            if (prof is not null)
+            {
+                _admUsername = prof.Username;
+                _admDisplayName = prof.DisplayName;
+                _admPhone = prof.Phone ?? string.Empty;
+            }
+        }
+    }
+
+    private async Task LoadCatalogsAsync()
+    {
+        _catItems = await SettingsService.GetCatalogItemsAsync(_curCatKey);
+        var banks = await SettingsService.GetCatalogItemsAsync("vietqrBanks");
+        _activeBanks = banks.Where(b => b.IsActive).ToList();
+    }
+
+    private async Task LoadWalletsAsync() => _wallets = await SettingsService.GetFundAccountsAsync();
+
+    private async Task LoadStoreAsync()
+    {
+        var s = await SettingsService.GetStoreSettingsAsync();
+        _storeName = s.StoreName;
+        _storePhone = s.Phone ?? string.Empty;
+        _storeAddress = s.Address ?? string.Empty;
+        _storeLogoKey = s.LogoObjectKey;
+        _storePrintSize = s.DefaultPrintSize;
+        _storeApDueDays = s.ApDueSoonDays;
+        _storeFooterNote = s.FooterNote ?? string.Empty;
+        _storeBankBin = s.VietQrBankBin ?? string.Empty;
+        _storeAccountNo = s.VietQrAccountNo ?? string.Empty;
+        _storeAccountName = s.VietQrAccountName ?? string.Empty;
+        RefreshQrPreview();
+    }
+
+    private async Task SaveAdminProfileAsync()
+    {
+        if (_isBusy) return;
+        _vAdmin.Clear();
+        if (string.IsNullOrWhiteSpace(_admDisplayName))
+        {
+            _vAdmin.Set("admDisplayName", "Tên hiển thị không được để trống.");
+            ShellNotifier.ShowToast("Tên hiển thị không được để trống!", "error");
+            await JS.InvokeVoidAsync("kiotInterop.focusAndScroll", "adm-display-name");
+            return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            var res = await AuthService.UpdateProfileAsync(_admUserId, _admDisplayName, _admPhone);
+            if (!res.Success)
+            {
+                ShellNotifier.ShowToast(res.Error!.Message, "error");
+                return;
+            }
+            ShellNotifier.NotifyShellContextChanged();
+            _bannerTone = "green";
+            _bannerTitle = $"Đã lưu hồ sơ Admin (@{res.Data!.Username})!";
+            _bannerDetail = $"Tên hiển thị \"{res.Data.DisplayName}\" đã được đồng bộ lên thanh Header phía trên.";
+            ShellNotifier.ShowToast("Đã cập nhật hồ sơ Admin & đồng bộ Header!");
+        }
+        catch (Exception ex)
+        {
+            ShellNotifier.ShowToast($"Lỗi cập nhật hồ sơ: {ex.Message}", "error");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task ChangePasswordAsync()
+    {
+        if (_isBusy) return;
+        _vPwd.Clear();
+        string? firstPwEl = null;
+
+        if (string.IsNullOrWhiteSpace(_oldPassword))
+        {
+            _vPwd.Set("oldPassword", "Vui lòng nhập mật khẩu hiện tại.");
+            firstPwEl ??= "adm-old-pw";
+        }
+        if (string.IsNullOrWhiteSpace(_newPassword))
+        {
+            _vPwd.Set("newPassword", "Vui lòng nhập mật khẩu mới.");
+            firstPwEl ??= "adm-new-pw";
+        }
+        else if (_newPassword.Length < 6 || Encoding.UTF8.GetByteCount(_newPassword) > 72)
+        {
+            _vPwd.Set("newPassword", "Mật khẩu mới phải từ 6 ký tự đến tối đa 72 byte.");
+            firstPwEl ??= "adm-new-pw";
+        }
+        if (string.IsNullOrWhiteSpace(_confirmPassword) || _newPassword != _confirmPassword)
+        {
+            _vPwd.Set("confirmPassword", "Mật khẩu xác nhận không khớp.");
+            firstPwEl ??= "adm-confirm-pw";
+        }
+
+        if (_vPwd.HasErrors)
+        {
+            ShellNotifier.ShowToast(_vPwd.FirstErrorMessage!, "error");
+            if (firstPwEl is not null)
+                await JS.InvokeVoidAsync("kiotInterop.focusAndScroll", firstPwEl);
+            return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            var res = await AuthService.ChangePasswordAsync(_admUserId, _oldPassword, _newPassword);
+            if (!res.Success)
+            {
+                if (res.Error!.Message.Contains("hiện tại", StringComparison.OrdinalIgnoreCase)
+                    || res.Error.Message.Contains("cũ", StringComparison.OrdinalIgnoreCase))
+                {
+                    _vPwd.Set("oldPassword", res.Error.Message);
+                    await JS.InvokeVoidAsync("kiotInterop.focusAndScroll", "adm-old-pw");
+                }
+                ShellNotifier.ShowToast(res.Error.Message, "error");
+                return;
+            }
+            _oldPassword = _newPassword = _confirmPassword = string.Empty;
+            _bannerTone = "green";
+            _bannerTitle = "Đã đổi mật khẩu đăng nhập!";
+            _bannerDetail = "Mật khẩu mới đã có hiệu lực từ lần đăng nhập kế tiếp.";
+            ShellNotifier.ShowToast("Đổi mật khẩu Admin thành công!");
+        }
+        catch (Exception ex)
+        {
+            ShellNotifier.ShowToast($"Lỗi đổi mật khẩu: {ex.Message}", "error");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task SelectCatalogAsync(string key)
+    {
+        _curCatKey = key;
+        _flashCatId = null;
+        await LoadCatalogsAsync();
+    }
+
+    private void OpenCatalogModal(CatalogItemDto? item)
+    {
+        _vCrud.Clear();
+        _crudIsWallet = false;
+        _editCatId = item?.Id ?? 0;
+        _editCatName = item?.Name ?? string.Empty;
+        _editCatExtra1 = item?.Extra1 ?? (_curCatKey switch
+        {
+            "expenseCategories" => SegmentScopes.Shared,
+            "purchaseCostTypes" => PurchaseCostPaidTo.Carrier,
+            _ => string.Empty
+        });
+        _editCatExtra2 = item?.Extra2 ?? string.Empty;
+        _editCatNumeric1 = item?.Numeric1 ?? (_curCatKey == "uomTemplates" ? 1m : 20000000m);
+        _editCatInt1 = item?.Int1 ?? 15;
+        _editCatBool1 = item?.Bool1 ?? true;
+
+        var titleLabel = CatalogDefs.First(c => c.Key == _curCatKey).Label;
+        _crudModalTitle = (item is null ? "Thêm mới " : "Chỉnh sửa ") + titleLabel;
+        _crudModalOpen = true;
+    }
+
+    private void OpenWalletModal(FundAccountDto? wallet)
+    {
+        _vCrud.Clear();
+        _crudIsWallet = true;
+        _editWalletId = wallet?.Id;
+        _editWalletName = wallet?.Name ?? string.Empty;
+        _editWalletType = wallet?.AccountType ?? FundAccountTypes.BusinessBank;
+        _editWalletBank = wallet?.BankName ?? string.Empty;
+        _editWalletAccountNo = wallet?.AccountNo ?? string.Empty;
+        _editWalletOpening = wallet?.OpeningBalance ?? 0m;
+        _crudModalTitle = (wallet is null ? "Thêm mới " : "Chỉnh sửa ") + "Ví tiền Sổ quỹ";
+        _crudModalOpen = true;
+    }
+
+    private void CloseCrudModal() => _crudModalOpen = false;
+
+    private async Task SaveCrudModalAsync()
+    {
+        if (_isBusy) return;
+        _vCrud.Clear();
+        string? firstCrudEl = null;
+
+        if (_crudIsWallet)
+        {
+            if (string.IsNullOrWhiteSpace(_editWalletName))
+            {
+                _vCrud.Set("walletName", "Tên ví tiền không được để trống.");
+                firstCrudEl ??= "crud-wallet-name";
+            }
+        }
+        else
+        {
+            if (_curCatKey == "vietqrBanks" && string.IsNullOrWhiteSpace(_editCatExtra1))
+            {
+                _vCrud.Set("catExtra1", "Vui lòng nhập tên viết tắt ngân hàng.");
+                firstCrudEl ??= "crud-bank-abbr";
+            }
+            if (string.IsNullOrWhiteSpace(_editCatName))
+            {
+                _vCrud.Set("catName", "Tên hiển thị không được để trống.");
+                firstCrudEl ??= "crud-cat-name";
+            }
+            if (_curCatKey == "uomTemplates" && _editCatNumeric1 <= 0m)
+            {
+                _vCrud.Set("catNumeric1", "Số lượng quy đổi phải lớn hơn 0.");
+                firstCrudEl ??= "crud-cat-num";
+            }
+            if (_curCatKey == "customerGroups")
+            {
+                if (_editCatNumeric1 < 0m)
+                {
+                    _vCrud.Set("catNumeric1", "Hạn mức nợ không được âm.");
+                    firstCrudEl ??= "crud-cat-num";
+                }
+                if (_editCatInt1 < 0 || _editCatInt1 > ValidationLimits.MaxPaymentDays)
+                {
+                    _vCrud.Set("catInt1", $"Kỳ hạn nợ phải từ 0 đến {ValidationLimits.MaxPaymentDays} ngày.");
+                    firstCrudEl ??= "crud-cat-int";
+                }
+            }
+            if (_curCatKey == "vietqrBanks" && (string.IsNullOrWhiteSpace(_editCatExtra2) || _editCatExtra2.Trim().Length != 6 || !_editCatExtra2.Trim().All(char.IsDigit)))
+            {
+                _vCrud.Set("catExtra2", "Mã BIN ngân hàng phải gồm đúng 6 chữ số.");
+                firstCrudEl ??= "crud-bank-bin";
+            }
+        }
+
+        if (_vCrud.HasErrors)
+        {
+            ShellNotifier.ShowToast(_vCrud.FirstErrorMessage!, "error");
+            if (firstCrudEl is not null)
+                await JS.InvokeVoidAsync("kiotInterop.focusAndScroll", firstCrudEl);
+            return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            if (_crudIsWallet)
+            {
+                var wRes = await SettingsService.SaveFundAccountAsync(new SaveFundAccountRequest(
+                    _editWalletId,
+                    _editWalletName,
+                    _editWalletType,
+                    _editWalletBank,
+                    _editWalletAccountNo,
+                    _editWalletOpening));
+                if (!wRes.Success)
+                {
+                    ShellNotifier.ShowToast(wRes.Error!.Message, "error");
+                    return;
+                }
+                _flashWalletId = wRes.Data!.Id;
+                _crudModalOpen = false;
+                await LoadWalletsAsync();
+                ShellNotifier.ShowToast($"Đã lưu ví \"{wRes.Data.Name}\"!");
+                return;
+            }
+
+            var cRes = await SettingsService.UpsertCatalogItemAsync(_curCatKey, new CatalogItemDto(
+                _editCatId,
+                "",
+                _editCatName,
+                _editCatExtra1,
+                _editCatExtra2,
+                _editCatNumeric1,
+                _editCatInt1,
+                _editCatBool1,
+                false,
+                true,
+                false));
+
+            if (!cRes.Success)
+            {
+                ShellNotifier.ShowToast(cRes.Error!.Message, "error");
+                return;
+            }
+
+            _crudModalOpen = false;
+            await LoadCatalogsAsync();
+            var titleLabel = CatalogDefs.First(c => c.Key == _curCatKey).Label;
+            _bannerTone = "green";
+            _bannerTitle = $"Đã lưu \"{_editCatName}\" vào {titleLabel}!";
+            _bannerDetail = "Danh mục đã được đồng bộ sang các màn hình nghiệp vụ liên quan.";
+            ShellNotifier.ShowToast($"Đã lưu & đồng bộ \"{_editCatName}\"!");
+        }
+        catch (Exception ex)
+        {
+            ShellNotifier.ShowToast($"Lỗi lưu danh mục: {ex.Message}", "error");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task ToggleCatalogActiveAsync(CatalogItemDto item)
+    {
+        if (_isBusy) return;
+        _isBusy = true;
+        try
+        {
+            var res = await SettingsService.ToggleCatalogActiveAsync(_curCatKey, item.Id);
+            if (!res.Success)
+            {
+                ShellNotifier.ShowToast(res.Error!.Message, "error");
+                return;
+            }
+            _flashCatId = item.Id;
+            await LoadCatalogsAsync();
+            ShellNotifier.ShowToast($"Đã cập nhật trạng thái \"{item.Name}\"!");
+        }
+        catch (Exception ex)
+        {
+            ShellNotifier.ShowToast($"Lỗi cập nhật trạng thái: {ex.Message}", "error");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private void ConfirmDeleteCatalog(CatalogItemDto item)
+    {
+        _confirmTitle = $"Xóa mục \"{item.Name}\"?";
+        _confirmMessage = "Mục này chưa có giao dịch liên quan và sẽ bị xóa khỏi danh mục dùng chung.";
+        _confirmAction = async () =>
+        {
+            var res = await SettingsService.DeleteCatalogItemAsync(_curCatKey, item.Id);
+            if (!res.Success)
+            {
+                ShellNotifier.ShowToast(res.Error!.Message, "error");
+                return;
+            }
+            await LoadCatalogsAsync();
+            ShellNotifier.ShowToast($"Đã xóa \"{item.Name}\".", "warning");
+        };
+        _confirmVisible = true;
+    }
+
+    private async Task ToggleWalletActiveAsync(FundAccountDto wallet)
+    {
+        if (_isBusy) return;
+        _isBusy = true;
+        try
+        {
+            var res = await SettingsService.ToggleFundAccountActiveAsync(wallet.Id);
+            if (!res.Success)
+            {
+                ShellNotifier.ShowToast(res.Error!.Message, "error");
+                return;
+            }
+            _flashWalletId = wallet.Id;
+            await LoadWalletsAsync();
+            ShellNotifier.ShowToast($"Đã cập nhật trạng thái ví \"{wallet.Name}\"!");
+        }
+        catch (Exception ex)
+        {
+            ShellNotifier.ShowToast($"Lỗi cập nhật ví: {ex.Message}", "error");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private void ConfirmDeleteWallet(FundAccountDto wallet)
+    {
+        _confirmTitle = $"Xóa ví \"{wallet.Name}\"?";
+        _confirmMessage = "Ví này chưa phát sinh giao dịch và sẽ bị xóa khỏi Sổ quỹ.";
+        _confirmAction = async () =>
+        {
+            var res = await SettingsService.DeleteFundAccountAsync(wallet.Id);
+            if (!res.Success)
+            {
+                ShellNotifier.ShowToast(res.Error!.Message, "error");
+                return;
+            }
+            await LoadWalletsAsync();
+            ShellNotifier.ShowToast($"Đã xóa ví \"{wallet.Name}\".", "warning");
+        };
+        _confirmVisible = true;
+    }
+
+    private async Task ExecuteConfirmDeleteAsync()
+    {
+        if (_isBusy) return;
+        _isBusy = true;
+        try
+        {
+            _confirmVisible = false;
+            if (_confirmAction is not null)
+                await _confirmAction();
+        }
+        catch (Exception ex)
+        {
+            ShellNotifier.ShowToast($"Lỗi xóa mục: {ex.Message}", "error");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task UploadLogoAsync(InputFileChangeEventArgs e)
+    {
+        if (_isBusy) return;
+        var file = e.File;
+        if (file is null) return;
+        _isBusy = true;
+        try
+        {
+            await using var stream = file.OpenReadStream(MediaService.MaxFileSizeBytes);
+            var key = await MediaService.UploadStoreLogoAsync(stream);
+            var oldRes = await SettingsService.UpdateStoreLogoAsync(key);
+            if (oldRes.Success && !string.IsNullOrWhiteSpace(oldRes.Data))
+                await MediaService.RemoveObjectQuietlyAsync(oldRes.Data);
+            _storeLogoKey = key;
+            ShellNotifier.ShowToast($"Đã tải & lưu Logo \"{file.Name}\"!");
+        }
+        catch (DomainException ex)
+        {
+            ShellNotifier.ShowToast(ex.Message, "error");
+        }
+        catch (Exception)
+        {
+            ShellNotifier.ShowToast("Không thể tải ảnh lên MinIO. Kiểm tra kết nối dịch vụ lưu trữ ảnh.", "error");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task SaveStoreSettingsAsync()
+    {
+        if (_isBusy) return;
+        _vStore.Clear();
+        string? firstStoreEl = null;
+
+        if (string.IsNullOrWhiteSpace(_storeName))
+        {
+            _vStore.Set("storeName", "Tên cửa hàng không được để trống.");
+            firstStoreEl ??= "store-name";
+        }
+        if (_storeApDueDays < 0 || _storeApDueDays > 30)
+        {
+            _vStore.Set("storeApDueDays", "Số ngày nhắc trả nợ NCC phải từ 0 đến 30.");
+            firstStoreEl ??= "store-ap-days";
+        }
+
+        if (_vStore.HasErrors)
+        {
+            ShellNotifier.ShowToast(_vStore.FirstErrorMessage!, "error");
+            if (firstStoreEl is not null)
+                await JS.InvokeVoidAsync("kiotInterop.focusAndScroll", firstStoreEl);
+            return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            var res = await SettingsService.SaveStoreSettingsAsync(new StoreSettingDto(
+                _storeName,
+                _storePhone,
+                _storeAddress,
+                _storeLogoKey,
+                _storePrintSize,
+                _storeApDueDays,
+                _storeFooterNote,
+                _storeBankBin,
+                _storeAccountNo,
+                _storeAccountName));
+
+            if (!res.Success)
+            {
+                ShellNotifier.ShowToast(res.Error!.Message, "error");
+                return;
+            }
+
+            RefreshQrPreview();
+            ShellNotifier.NotifyShellContextChanged();
+            _bannerTone = "green";
+            _bannerTitle = "Đã lưu cấu hình Cửa hàng & tài khoản nhận VietQR!";
+            _bannerDetail = $"Tên shop, khổ in mặc định ({_storePrintSize}) và mã QR đã sẵn sàng khi xuất hóa đơn.";
+            ShellNotifier.ShowToast("Đã lưu thông tin cửa hàng & VietQR!");
+        }
+        catch (Exception ex)
+        {
+            ShellNotifier.ShowToast($"Lỗi lưu cấu hình: {ex.Message}", "error");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private void RefreshQrPreview()
+    {
+        if (string.IsNullOrWhiteSpace(_storeBankBin) || string.IsNullOrWhiteSpace(_storeAccountNo))
+        {
+            _qrPreviewSvg = null;
+            return;
+        }
+
+        var payload = VietQrHelper.BuildEmvCoPayload(_storeBankBin, _storeAccountNo);
+        _qrPreviewSvg = VietQrHelper.GenerateSvg(payload, 3);
+    }
+
+    private string GetQrSummaryLabel()
+    {
+        var bank = _activeBanks.FirstOrDefault(b => b.Extra2 == _storeBankBin);
+        var bankName = bank?.Name ?? "Chưa chọn ngân hàng";
+        var accNo = string.IsNullOrWhiteSpace(_storeAccountNo) ? "—" : _storeAccountNo;
+        var accName = string.IsNullOrWhiteSpace(_storeAccountName) ? "—" : _storeAccountName;
+        return $"{bankName} • STK: {accNo} • {accName}";
+    }
+
+    private async Task DownloadBackupAsync()
+    {
+        if (_isBusy) return;
+        _isBusy = true;
+        try
+        {
+            var res = await JS.InvokeAsync<JsActionResult>("kiotInterop.downloadBackupWithCsrf", "set-backup-csrf-form", "/api/v1/backup/download");
+            if (!res.Ok)
+            {
+                ShellNotifier.ShowToast(res.Message ?? "Không thể tạo bản sao lưu.", "error");
+                return;
+            }
+            _backupStatus = await BackupService.GetStatusAsync();
+            ShellNotifier.ShowToast($"Đã tạo & tải bản sao lưu {res.Message}!");
+        }
+        catch (Exception ex)
+        {
+            ShellNotifier.ShowToast($"Lỗi sao lưu: {ex.Message}", "error");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task RefreshBackupStatusAsync()
+    {
+        if (_isBusy) return;
+        _isBusy = true;
+        try
+        {
+            _backupStatus = await BackupService.GetStatusAsync();
+            ShellNotifier.ShowToast("Đã làm mới trạng thái sao lưu.");
+        }
+        catch (Exception ex)
+        {
+            ShellNotifier.ShowToast($"Lỗi tải trạng thái sao lưu: {ex.Message}", "error");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task OnRestoreFileSelectedAsync(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file is null) return;
+        if (file.Size > 200L * 1024 * 1024)
+        {
+            await JS.InvokeVoidAsync("kiotInterop.clearFileInput", "set-restore-file-input");
+            ShellNotifier.ShowToast("Tệp sao lưu vượt quá giới hạn 200 MB.", "error");
+            return;
+        }
+
+        _pendingRestoreFileName = file.Name;
+        _restoreConfirmVisible = true;
+    }
+
+    private async Task CancelRestoreModal()
+    {
+        if (_isBusy) return;
+        _restoreConfirmVisible = false;
+        _pendingRestoreFileName = null;
+        try
+        {
+            await JS.InvokeVoidAsync("kiotInterop.clearFileInput", "set-restore-file-input");
+        }
+        catch
+        {
+            // Ignore
+        }
+    }
+
+    private async Task ExecuteRestoreAsync()
+    {
+        if (_isBusy) return;
+        _restoreConfirmVisible = false;
+        _pendingRestoreFileName = null;
+        _isBusy = true;
+        try
+        {
+            var res = await JS.InvokeAsync<JsActionResult>(
+                "kiotInterop.uploadRestoreWithCsrf",
+                "set-restore-file-input",
+                "set-backup-csrf-form",
+                "/api/v1/backup/restore");
+            if (!res.Ok)
+            {
+                ShellNotifier.ShowToast(res.Message ?? "Khôi phục dữ liệu thất bại.", "error");
+                return;
+            }
+
+            await LoadAdminProfileAsync();
+            await LoadCatalogsAsync();
+            await LoadWalletsAsync();
+            await LoadStoreAsync();
+            _backupStatus = await BackupService.GetStatusAsync();
+            ShellNotifier.NotifyShellContextChanged();
+            _bannerTone = "green";
+            _bannerTitle = "Khôi phục dữ liệu thành công!";
+            _bannerDetail = res.Message;
+            ShellNotifier.ShowToast("Đã khôi phục toàn bộ dữ liệu từ bản sao lưu!");
+        }
+        catch (Exception ex)
+        {
+            ShellNotifier.ShowToast(ex.Message, "error");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private sealed record JsActionResult(bool Ok, string? Message);
+
+    private static RenderFragment RenderStatusPill(bool active) => builder =>
+    {
+        builder.OpenElement(0, "span");
+        builder.AddAttribute(1, "class", active ? "badge badge-green" : "badge badge-gray");
+        builder.AddContent(2, active ? "Đang dùng" : "Ngừng dùng");
+        builder.CloseElement();
+    };
+}

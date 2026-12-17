@@ -1,0 +1,292 @@
+@page "/reports/other"
+@attribute [Authorize]
+@using System.Globalization
+@inject ReportService ReportService
+@inject SettingsService SettingsService
+@inject ShellStateNotifier ShellNotifier
+
+<PageTitle>Báo cáo Kho &amp; Công nợ — kiot</PageTitle>
+
+<div class="page-header">
+    <div class="page-title-wrap">
+        <h1>Báo cáo Kho &amp; Công nợ</h1>
+    </div>
+    <div class="page-actions">
+        <div class="action-cluster">
+            <a class="btn btn-outline hide-mobile" id="ro-csv-btn" href="@GetExportUrl("csv")" download>Xuất CSV (UTF-8)</a>
+            <a class="btn btn-primary" id="ro-xlsx-btn" href="@GetExportUrl("xlsx")" download>Xuất Excel (.xlsx)</a>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="tabs" id="ro-tabs">
+        <button type="button" class="tab-btn @(_mainTab == "inv" ? "active" : "")" @onclick='() => _mainTab = "inv"'>1. Xuất – Nhập – Tồn kho</button>
+        <button type="button" class="tab-btn @(_mainTab == "aging" ? "active" : "")" @onclick='() => SwitchToAgingAsync()'>2. Nợ Khách &amp; NCC</button>
+    </div>
+
+    @if (_mainTab == "inv")
+    {
+        <div class="card-body tab-panel active" id="panel-inv">
+            <div class="flex justify-between items-center flex-wrap gap-3 mb-3">
+                <div class="flex gap-2 flex-wrap">
+                    <input type="date" class="input" style="width:142px;" value="@_fromDate.ToString("yyyy-MM-dd")" @onchange="OnFromChangedAsync" />
+                    <input type="date" class="input" style="width:142px;" value="@_toDate.ToString("yyyy-MM-dd")" @onchange="OnToChangedAsync" />
+                    <select class="select" id="xnt-cat-filter" style="width:190px;" @onchange="OnCategoryChangedAsync">
+                        <option value="">Tất cả nhóm hàng</option>
+                        @foreach (var c in _categories)
+                        {
+                            <option value="@c.Id" selected="@(_categoryId == c.Id)">@c.Name</option>
+                        }
+                    </select>
+                    <select class="select" id="xnt-loc-filter" style="width:185px;" @onchange="OnLocationChangedAsync">
+                        <option value="ALL" selected="@(_location == "ALL")">Tất cả vị trí kệ</option>
+                        @foreach (var l in _locations)
+                        {
+                            <option value="@l.Name" selected="@(_location == l.Name)">@l.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="alert alert-green" style="padding:8px 14px;">
+                    <span>Tổng giá trị tồn kho cuối kỳ:</span>
+                    <strong style="font-size:16px;" id="xnt-total-val">@FormatHelpers.Vnd(_invReport.TotalInventoryValue)</strong>
+                </div>
+            </div>
+
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Mã hàng &amp; Sản phẩm</th>
+                            <th>Vị trí</th>
+                            <th>ĐVT</th>
+                            <th class="text-right">Tồn đầu kỳ</th>
+                            <th class="text-right">Nhập kỳ</th>
+                            <th class="text-right">Xuất kỳ</th>
+                            <th class="text-right">Kiểm kho</th>
+                            <th class="text-right">Tồn cuối</th>
+                            <th class="text-right">Giá vốn BQ</th>
+                            <th class="text-right">Giá trị kho</th>
+                        </tr>
+                    </thead>
+                    <tbody id="ro-xnt-tbody">
+                        @if (_invReport.Rows.Count == 0)
+                        {
+                            <tr><td colspan="10" class="text-center text-muted" style="padding:24px;">Không có mặt hàng nào phù hợp bộ lọc.</td></tr>
+                        }
+                        else
+                        {
+                            @foreach (var r in _invReport.Rows)
+                            {
+                                <tr>
+                                    <td>
+                                        <div class="font-semibold">@r.Name</div>
+                                        <div class="text-xs text-muted">@r.Sku</div>
+                                    </td>
+                                    <td><span class="badge badge-gray">@r.StorageLocation</span></td>
+                                    <td>@r.BaseUomName</td>
+                                    <td class="text-right">@FormatHelpers.Qty(r.OpeningQty)</td>
+                                    <td class="text-right text-green">+@FormatHelpers.Qty(r.InQty)</td>
+                                    <td class="text-right text-red">-@FormatHelpers.Qty(r.OutQty)</td>
+                                    <td class="text-right @(r.AdjQty < 0m ? "text-red" : r.AdjQty > 0m ? "text-green" : "text-muted")">
+                                        @(r.AdjQty > 0m ? "+" : "")@FormatHelpers.Qty(r.AdjQty)
+                                    </td>
+                                    <td class="text-right font-bold">@FormatHelpers.Qty(r.ClosingQty)</td>
+                                    <td class="text-right">@FormatHelpers.Vnd(r.AvgCostPrice)</td>
+                                    <td class="text-right font-bold text-green">@FormatHelpers.Vnd(r.InventoryValue)</td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="card-body tab-panel active" id="panel-aging">
+            <div class="flex justify-between items-center mb-4">
+                <div class="tabs-pills" id="aging-party-tabs">
+                    <button type="button" class="tab-btn @(_agingParty == "AR" ? "active" : "")" @onclick='() => SetAgingPartyAsync("AR")'>Khách hàng đang nợ</button>
+                    <button type="button" class="tab-btn @(_agingParty == "AP" ? "active" : "")" @onclick='() => SetAgingPartyAsync("AP")'>Nợ Nhà cung cấp</button>
+                </div>
+                <span class="text-xs text-muted">Tính đến ngày @_agingReport.AsOfDate.ToString("dd/MM/yyyy")</span>
+            </div>
+
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Đối tác</th>
+                            <th class="text-right">Trong hạn</th>
+                            <th class="text-right">Quá 1–15 ngày</th>
+                            <th class="text-right">Quá 16–30 ngày</th>
+                            <th class="text-right">Quá &gt; 30 ngày</th>
+                            <th class="text-right">Tổng nợ</th>
+                        </tr>
+                    </thead>
+                    <tbody id="ro-aging-tbody">
+                        @if (_agingReport.Rows.Count == 0)
+                        {
+                            <tr><td colspan="6" class="text-center text-muted" style="padding:24px;">Hiện không có công nợ tồn đọng.</td></tr>
+                        }
+                        else
+                        {
+                            @foreach (var r in _agingReport.Rows)
+                            {
+                                <tr>
+                                    <td>
+                                        <div class="font-bold">@r.PartyName</div>
+                                        <div class="text-xs text-muted">@r.PartyCode • @(r.Phone ?? "—")</div>
+                                    </td>
+                                    <td class="text-right">@FormatHelpers.Vnd(r.InTerm)</td>
+                                    <td class="text-right @(r.Overdue1To15 > 0m ? "text-amber font-bold" : "text-muted")">@FormatHelpers.Vnd(r.Overdue1To15)</td>
+                                    <td class="text-right @(r.Overdue16To30 > 0m ? "text-red font-bold" : "text-muted")">@FormatHelpers.Vnd(r.Overdue16To30)</td>
+                                    <td class="text-right @(r.OverdueOver30 > 0m ? "text-red font-bold" : "text-muted")">@FormatHelpers.Vnd(r.OverdueOver30)</td>
+                                    <td class="text-right font-bold">@FormatHelpers.Vnd(r.TotalDebt)</td>
+                                </tr>
+                            }
+                            <tr style="background:#f8fafc;">
+                                <td class="font-bold">Tổng cộng</td>
+                                <td class="text-right font-bold">@FormatHelpers.Vnd(_agingReport.TotalInTerm)</td>
+                                <td class="text-right font-bold text-amber">@FormatHelpers.Vnd(_agingReport.TotalOverdue1To15)</td>
+                                <td class="text-right font-bold text-red">@FormatHelpers.Vnd(_agingReport.TotalOverdue16To30)</td>
+                                <td class="text-right font-bold text-red">@FormatHelpers.Vnd(_agingReport.TotalOverdueOver30)</td>
+                                <td class="text-right font-bold text-red">@FormatHelpers.Vnd(_agingReport.GrandTotalDebt)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private string _mainTab = "inv";
+    private string _agingParty = "AR";
+    private DateOnly _fromDate;
+    private DateOnly _toDate;
+    private long? _categoryId;
+    private string _location = "ALL";
+
+    private IReadOnlyList<CatalogItemDto> _categories = [];
+    private IReadOnlyList<CatalogItemDto> _locations = [];
+    private InventoryReportDto _invReport = new(VietnamClock.TodayDate(), VietnamClock.TodayDate(), [], 0m);
+    private DebtAgingReportDto _agingReport = new("AR", VietnamClock.TodayDate(), [], 0m, 0m, 0m, 0m, 0m);
+    private int _invSeq;
+    private int _agingSeq;
+
+    protected override async Task OnInitializedAsync()
+    {
+        (_fromDate, _toDate) = ReportService.ResolvePeriodRange("month");
+        try
+        {
+            _categories = (await SettingsService.GetCatalogItemsAsync("categories")).Where(c => c.IsActive).ToList();
+            _locations = (await SettingsService.GetCatalogItemsAsync("locations")).Where(l => l.IsActive).ToList();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            ShellNotifier.ShowToast($"Không thể tải danh mục bộ lọc: {ex.Message}", "warning");
+        }
+        await LoadInvAsync();
+        await LoadAgingAsync();
+    }
+
+    private async Task SwitchToAgingAsync()
+    {
+        _mainTab = "aging";
+        await LoadAgingAsync();
+    }
+
+    private async Task SetAgingPartyAsync(string party)
+    {
+        _agingParty = party;
+        await LoadAgingAsync();
+    }
+
+    private async Task OnFromChangedAsync(ChangeEventArgs e)
+    {
+        if (DateOnly.TryParseExact(e.Value?.ToString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d))
+        {
+            _fromDate = d;
+            (_fromDate, _toDate) = ValidationLimits.ClampFilterRange(_fromDate, _toDate);
+            await LoadInvAsync();
+        }
+    }
+
+    private async Task OnToChangedAsync(ChangeEventArgs e)
+    {
+        if (DateOnly.TryParseExact(e.Value?.ToString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d))
+        {
+            _toDate = d;
+            (_fromDate, _toDate) = ValidationLimits.ClampFilterRange(_fromDate, _toDate);
+            await LoadInvAsync();
+        }
+    }
+
+    private async Task OnCategoryChangedAsync(ChangeEventArgs e)
+    {
+        _categoryId = long.TryParse(e.Value?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) ? id : null;
+        await LoadInvAsync();
+    }
+
+    private async Task OnLocationChangedAsync(ChangeEventArgs e)
+    {
+        _location = e.Value?.ToString() ?? "ALL";
+        await LoadInvAsync();
+    }
+
+    private async Task LoadInvAsync()
+    {
+        var seq = ++_invSeq;
+        try
+        {
+            var res = await ReportService.GetInventoryReportAsync(_fromDate, _toDate, _categoryId, _location);
+            if (seq == _invSeq)
+            {
+                _invReport = res;
+                _fromDate = res.FromDate;
+                _toDate = res.ToDate;
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            ShellNotifier.ShowToast($"Không thể tải báo cáo Xuất-Nhập-Tồn: {ex.Message}", "error");
+        }
+    }
+
+    private async Task LoadAgingAsync()
+    {
+        var seq = ++_agingSeq;
+        try
+        {
+            var res = await ReportService.GetDebtAgingAsync(_agingParty);
+            if (seq == _agingSeq)
+                _agingReport = res;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            ShellNotifier.ShowToast($"Không thể tải báo cáo Tuổi nợ: {ex.Message}", "error");
+        }
+    }
+
+    private string GetExportUrl(string format)
+    {
+        if (_mainTab == "inv")
+        {
+            var qs = new List<string>
+            {
+                "period=custom",
+                $"from={_fromDate:yyyy-MM-dd}",
+                $"to={_toDate:yyyy-MM-dd}",
+                $"format={format}"
+            };
+            if (_categoryId.HasValue) qs.Add($"categoryId={_categoryId.Value}");
+            if (!string.IsNullOrEmpty(_location) && _location != "ALL") qs.Add($"location={Uri.EscapeDataString(_location)}");
+            return $"/api/v1/reports/inventory/export?{string.Join("&", qs)}";
+        }
+
+        return $"/api/v1/reports/debt-aging/export?partyType={_agingParty}&format={format}";
+    }
+}

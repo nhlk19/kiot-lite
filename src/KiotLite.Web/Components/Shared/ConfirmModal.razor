@@ -1,0 +1,36 @@
+@if (Visible)
+{
+    <div class="modal-backdrop open" @onclick="HandleCancelAsync">
+        <div class="modal" style="max-width:440px;" @onclick:stopPropagation="true">
+            <div class="modal-header">
+                <h3 class="modal-title">@Title</h3>
+                <button type="button" class="btn btn-ghost btn-sm" disabled="@IsBusy" @onclick="HandleCancelAsync">✕</button>
+            </div>
+            <div class="modal-body">
+                <p style="margin:0;color:var(--text-secondary);">@Message</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline" disabled="@IsBusy" @onclick="HandleCancelAsync">Hủy</button>
+                <button type="button"
+                        class="btn @(Tone == "danger" ? "btn-danger" : "btn-primary")"
+                        disabled="@IsBusy"
+                        @onclick="OnConfirm">
+                    @(IsBusy ? "Đang xử lý..." : ConfirmText)
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public string Title { get; set; } = string.Empty;
+    [Parameter] public string Message { get; set; } = string.Empty;
+    [Parameter] public string ConfirmText { get; set; } = "Xác nhận";
+    [Parameter] public string Tone { get; set; } = "primary";
+    [Parameter] public bool IsBusy { get; set; }
+    [Parameter] public EventCallback OnConfirm { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private Task HandleCancelAsync() => IsBusy ? Task.CompletedTask : OnCancel.InvokeAsync();
+}

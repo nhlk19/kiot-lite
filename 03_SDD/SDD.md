@@ -2,10 +2,10 @@
 
 | Thông tin | Chi tiết |
 | :--- | :--- |
-| **Mã & Phiên bản** | `SDD-QLCH-v1.0` |
+| **Mã & Phiên bản** | `SDD-QLCH-v1.2` |
 | **Tài liệu nguồn** | [AGENTS.md](../AGENTS.md) · [BRD.md](../01_BRD/BRD.md) (`v1.2 Final`) · [FSD.md](../02_FSD/FSD.md) (`v1.0`) · [Deployment_Plan_Local.md](../05_ProjectPlan/Deployment_Plan_Local.md) |
-| **Stack cố định** | **PostgreSQL 16** (`NUMERIC`, `unaccent`, `SELECT ... FOR UPDATE`) · **MinIO** (Private Bucket) · **Docker Compose** |
-| **Stack Web App đề xuất** | **TypeScript Full-Stack**: Frontend `React + Vite + Tailwind CSS` + Backend `Node.js (Fastify)` đóng gói chung 1 container `app` *(hợp đồng API & DB độc lập framework)* |
+| **Stack cố định** | **PostgreSQL 16** (`NUMERIC`, `unaccent`, `pg_trgm`, `pgcrypto`, `SELECT ... FOR UPDATE`) · **MinIO** (Private Bucket) · **Docker Compose** |
+| **Stack Web App** | **C# Full-Stack (`.NET 8 LTS`)**: `ASP.NET Core Blazor Web App (InteractiveServer + Static SSR Auth)` + CSS trực tiếp từ `04_Mockup/_shared/styles.css` (`wwwroot/css/kiot.css`) + `EF Core 8 (Npgsql) + Raw SQL + DbUp` đóng gói chung 1 container `app` (Debian `mcr.microsoft.com/dotnet/aspnet:8.0`, không dùng Alpine) |
 
 ---
 
@@ -16,17 +16,20 @@
 
 ```mermaid
 flowchart TB
-    CLIENT["Trình duyệt Desktop / Mobile (Wi-Fi hoặc Tailscale HTTPS)"] -->|"127.0.0.1 / Tailscale"| PROXY["proxy: Caddy / Nginx (Reverse Proxy duy nhất)"]
-    PROXY --> APP["app: React SPA + Fastify REST API + File Proxy"]
-    APP -->|"SQL Transaction (SELECT FOR UPDATE)"| PG[("postgres: PostgreSQL 16 + unaccent + pg_trgm")]
-    APP -->|"S3 Internal API (Private Bucket)"| MINIO[("minio: MinIO Object Storage")]
+    CLIENT["Trình duyệt Desktop / Mobile (Wi-Fi hoặc Tailscale HTTPS)"] -->|"127.0.0.1 / Tailscale"| PROXY["proxy: Caddy / Nginx (Reverse Proxy + WebSocket /_blazor)"]
+    PROXY --> APP["app: ASP.NET Core .NET 8 Blazor Web App (InteractiveServer + Static SSR Auth + Minimal API File/PDF/Export/Backup)"]
+    APP -->|"EF Core 8 + Raw SQL (SELECT FOR UPDATE) + DbUp"| PG[("postgres: PostgreSQL 16 + unaccent + pg_trgm + pgcrypto")]
+    APP -->|"MinIO .NET SDK (Private Bucket)"| MINIO[("minio: MinIO Object Storage")]
 ```
 
-- **Cô lập mạng:** `postgres` (`5432`) và `minio` (`9000`/`9001`) chỉ nằm trong mạng Docker nội bộ, không mở port ra host hay Internet.
-- **Lớp Backend (`app`):**
-  - `HTTP/Auth Layer`: Xác thực Cookie HTTP-only (JWT ký HS256 hoặc Session ID), Rate limit đăng nhập, Zod request validation, chuẩn hóa JSON response.
-  - `Domain Services`: `PricingService` (`MIN` engine), `InventoryService`, `PurchasingService`, `SalesService`, `ReturnService`, `DebtService`, `CashbookService`, `ReportService`, `MediaService`, `PrintExportService`, `BackupService`.
-  - `Data Access`: `pg` / `Drizzle ORM` với helper `withTransaction(fn)` truyền `tx` xuống mọi repository để đảm bảo ACID tuyệt đối; mọi phép tính tiền/thuế/tỷ lệ ở Backend dùng **`decimal.js`** (`ROUND_HALF_UP`), không dùng JS floating-point `Number` trực tiếp.
+- **Cô lập mạng & Proxy:** `postgres` (`5432`) và `minio` (`9000`/`9001`) chỉ nằm trong mạng Docker nội bộ, không mở port ra host hay Internet. `proxy` chuyển tiếp `X-Forwarded-For`/`X-Forwarded-Proto` và hỗ trợ WebSocket (`Upgrade`, `Connection`) cho Blazor SignalR `/_blazor`.
+- **Phân lớp Ứng dụng (`app` — 100% C# `.NET 8 LTS`):**
+  - `UI & HTTP/Auth Layer`:
+    - `MH-00` Đăng nhập/Đăng xuất dùng **Static SSR** (`POST /auth/login`, `POST /auth/logout`) với **ASP.NET Core Cookie Authentication** (`HttpOnly`, `SameSite=Lax`, persistent 30 ngày khi bật *"Ghi nhớ đăng nhập"*), lưu khóa DataProtection ra volume `/app/keys`, bật `UseForwardedHeaders()` sau Reverse Proxy, giới hạn tốc độ bằng `Microsoft.AspNetCore.RateLimiting`, băm/đối chiếu mật khẩu bằng `BCrypt.Net-Next` (`BCrypt.Verify` / `HashPassword(..., workFactor: 10)` — cấm `EnhancedVerify`/`EnhancedHashPassword` để tương thích hash `$2a$10$` từ `pgcrypto`).
+    - Giao diện 14 màn hình (`MH-00..13`) dùng **Blazor `InteractiveServer`**, tái sử dụng thẳng `04_Mockup/_shared/styles.css` (`wwwroot/css/kiot.css`) — không cần build pipeline JS/CSS bên ngoài; port biểu đồ SVG từ `04_Mockup/_shared/charts.js` sang Razor component; chỉ dùng JS Interop tối thiểu (`wwwroot/js/kiot-interop.js`) cho `window.print()` + `@page`, phím tắt `/` & `Escape`, và lưu nháp tạm `sessionStorage` kết hợp `DRAFT` DB + tăng `CircuitOptions.DisconnectedCircuitRetentionPeriod` (5–10 phút) cùng thông báo reconnect tiếng Việt để chuyển sang Zalo trên 4G không mất giỏ hàng POS (`MH-05`) / phiếu kiểm kho (`MH-04`).
+    - Validation dùng `FluentValidation` (tiêm và gọi tường minh `IValidator<T>`, không dùng auto-validation cũ); xử lý lỗi tập trung qua `IExceptionHandler` và `DomainResult`/`DomainException` mang mã lỗi chuẩn.
+  - `Domain Services` (tiêm trực tiếp qua DI vào Blazor components & Minimal API endpoints): 15 dịch vụ (`AuthService`, `SettingsService`, `PricingService` (`MIN` engine), `InventoryService`, `StockTakeService`, `PurchasingService`, `SalesService`, `ReturnService`, `DebtService`, `CashbookService`, `AlertService`, `ReportService`, `MediaService`, `PrintExportService`, `BackupService`) kèm `DevDemoSeeder` (chỉ chạy ở `ASPNETCORE_ENVIRONMENT=Development` với cờ `--seed-demo` hoặc `--seed-demo-only`, giữ sạch dữ liệu Go-live tại `004_seed_defaults.sql`).
+  - `Data Access`: **EF Core 8 (`Npgsql.EntityFrameworkCore.PostgreSQL`)** cho CRUD/entity thông qua **`IDbContextFactory<AppDbContext>`** (`await using var db = await dbFactory.CreateDbContextAsync(ct)` — cấm inject `AppDbContext` dạng `Scoped` dài hạn trong Blazor Server) + **Raw SQL (`FromSqlInterpolated` / `NpgsqlCommand`)** cho khóa dòng `SELECT ... FOR UPDATE`, tìm kiếm `immutable_unaccent`/`pg_trgm`, hàm `public.next_document_code(p_doc_type, p_doc_date)` và báo cáo `P&L`/XNT/Tuổi nợ; quản lý schema theo hướng **SQL-first bằng `DbUp` (`dbup-postgresql`, bắt buộc `.WithVariablesDisabled()` do SQL dùng `$$`)** chạy trực tiếp `db/migrations/*.sql` *(cấm `ef migrations`)*. Mọi phép tính tiền/số lượng/tỷ lệ dùng **`decimal`** + helper **`MidpointRounding.AwayFromZero`** *(cấm `float`/`double`; đã lược bỏ thuế VAT theo `DECISION-04`)*; dùng `long` cho PK (trừ `store_settings.id` là `short`), `DateOnly` cho cột `DATE`, `DateTimeOffset` + `TZ=Asia/Ho_Chi_Minh` cho `TIMESTAMPTZ`.
 
 ---
 
@@ -58,18 +61,18 @@ erDiagram
 ```
 
 ### 2.2. Chuẩn CSDL, Extension & Chỉ mục Tìm kiếm
-- **Extensions bắt buộc:** `CREATE EXTENSION IF NOT EXISTS unaccent;`, `CREATE EXTENSION IF NOT EXISTS pg_trgm;`.
-- **Tìm kiếm Tiếng Việt không dấu (`< 500ms` POS):** Tạo hàm `immutable_unaccent(text)` (`IMMUTABLE`) bọc `unaccent('unaccent', $1)`, kết hợp cột/trigger `search_text` và `GIN INDEX ... gin_trgm_ops` trên `products`, `customers`, `suppliers`.
-- **Sinh mã chứng từ (`BR-02`):** Bảng `document_sequences (doc_type, prefix_date, last_seq)` cập nhật nguyên tử bằng `INSERT ... ON CONFLICT (doc_type, prefix_date) DO UPDATE SET last_seq = last_seq + 1 RETURNING last_seq` trong chính Transaction chốt chứng từ → định dạng `{PREFIX}-YYYYMMDD-{000}`.
-- **Kiểu dữ liệu chuẩn:** Tiền VNĐ `NUMERIC(18,0)`; Giá vốn bình quân `NUMERIC(18,2)`; SL quy đổi & hệ số ĐVT `NUMERIC(18,4)`.
+- **Extensions bắt buộc:** `CREATE EXTENSION IF NOT EXISTS unaccent;`, `CREATE EXTENSION IF NOT EXISTS pg_trgm;`, `CREATE EXTENSION IF NOT EXISTS pgcrypto;` *(dùng băm BCrypt khi seed tài khoản Admin `VT-01`)*.
+- **Tìm kiếm Tiếng Việt không dấu (`< 500ms` POS):** Tạo hàm `public.immutable_unaccent(text)` (`IMMUTABLE PARALLEL SAFE STRICT`) bọc `public.unaccent('public.unaccent', $1)` (map bổ sung `'đ'/'Đ' -> 'd'/'D'`) và hàm `public.normalize_search_text(VARIADIC parts text[])`, kết hợp cột/trigger `search_text` và `GIN INDEX ... gin_trgm_ops` trên `products`, `customers`, `suppliers`.
+- **Sinh mã chứng từ (`BR-02`):** Bảng `document_sequences (doc_type, prefix_date, last_seq)` cập nhật nguyên tử qua hàm `public.next_document_code(p_doc_type, p_doc_date)` (`INSERT ... ON CONFLICT (doc_type, prefix_date) DO UPDATE SET last_seq = last_seq + 1 RETURNING last_seq`) trong chính Transaction chốt chứng từ → định dạng `{PREFIX}-YYYYMMDD-{000}` *(tầng C# truyền tường minh ngày hiện tại theo múi giờ `Asia/Ho_Chi_Minh`)*.
+- **Kiểu dữ liệu chuẩn:** Tiền VNĐ `NUMERIC(18,0)`; Giá vốn bình quân & giá trị CK `NUMERIC(18,2)` *(riêng `fixed_discount_pct` là `NUMERIC(5,2)`)*; SL quy đổi & hệ số ĐVT `NUMERIC(18,4)`.
 
 ### 2.3. Chi tiết Bảng & Ràng buộc Dữ liệu
 
 | Nhóm | Bảng | Các cột cốt lõi & Kiểu dữ liệu | Khóa / Index / Ràng buộc quan trọng |
 | :--- | :--- | :--- | :--- |
 | **`TT-10`** | `users` | `id`, `username` `VARCHAR(50)`, `display_name` `VARCHAR(100)`, `phone` `VARCHAR(30)`, `password_hash` `TEXT`, `failed_attempts` `SMALLINT`, `locked_until` `TIMESTAMPTZ`, `last_login_at` `TIMESTAMPTZ` | `UNIQUE(username)` *(1 Admin duy nhất `VT-01`)* |
-| | `store_settings` | `id` `SMALLINT` (=1), `store_name`, `phone`, `address`, `logo_object_key`, `default_print_size` (`A4`/`A5`/`K80`), `footer_note`, `vietqr_bank_bin`, `vietqr_account_no`, `vietqr_account_name` | Single-row check `id = 1` |
-| | `uom_templates`, `vietqr_banks`, `document_sequences` | `uom_templates(id, name UNIQUE, default_factor, is_active)`; `vietqr_banks(id, bin, short_name, name, is_active)`; `document_sequences(doc_type, prefix_date, last_seq INT)` | `PK(doc_type, prefix_date)` |
+| | `store_settings` | `id` `SMALLINT` (=1), `store_name`, `phone`, `address`, `logo_object_key`, `default_print_size` (`A4`/`A5`/`K80`), `ap_due_soon_days` `SMALLINT`, `footer_note`, `vietqr_bank_bin`, `vietqr_account_no`, `vietqr_account_name` | Single-row check `id = 1`, `CHECK(ap_due_soon_days >= 0)` |
+| | `uom_templates`, `vietqr_banks`, `document_sequences` | `uom_templates(id, name UNIQUE, default_factor, is_active)`; `vietqr_banks(id, bin, short_name, name, is_active)`; `document_sequences(doc_type, prefix_date, last_seq INT)` | `UNIQUE(bin)`, `UNIQUE(short_name)` trên `vietqr_banks`; `PK(doc_type, prefix_date)` |
 | **`TT-01`** | `categories`, `storage_locations` | `categories(id, name UNIQUE, is_active)`; `storage_locations(id, name UNIQUE, zone, is_active)` | Danh mục dùng chung CRUD |
 | | `products` | `id`, `sku` `VARCHAR(50)`, `name` `VARCHAR(255)`, `category_id` `FK`, `storage_location` `VARCHAR(100)`, `base_uom_name` `VARCHAR(50)`, `on_hand_qty` `NUMERIC(18,4)`, `reserved_qty` `NUMERIC(18,4)`, `avg_cost_price` `NUMERIC(18,2)`, `min_stock` `NUMERIC(18,4)`, `max_stock` `NUMERIC(18,4)`, `description` `TEXT`, `is_active` `BOOLEAN`, `search_text` `TEXT`, `created_at`, `updated_at` | `UNIQUE(sku)`, `CHECK(on_hand_qty >= 0 AND reserved_qty >= 0 AND on_hand_qty >= reserved_qty)`, `GIN(search_text gin_trgm_ops)` |
 | | `product_uoms` | `id`, `product_id` `FK`, `uom_name` `VARCHAR(50)`, `factor` `NUMERIC(18,4)`, `is_base` `BOOLEAN`, `barcode` `VARCHAR(100)`, `allow_sale` `BOOLEAN`, `is_default_purchase` `BOOLEAN` | `UNIQUE(product_id, uom_name)`, `CHECK(factor > 0)`, partial `UNIQUE(barcode) WHERE barcode IS NOT NULL` |
@@ -89,7 +92,7 @@ erDiagram
 | | `sales_returns`, `sales_return_items` | Header: `id`, `code`, `sales_order_id` `FK`, `customer_id` `FK`, `return_date`, `status`, `total_return_amount`, `refund_mode` (`OFFSET_AR`/`CUSTOMER_CREDIT`/`REFUND`), `ar_offset_amount`, `credit_added_amount`, `cash_refund_amount`, `note`, `completed_at`. Item: `sales_return_id` `FK`, `sales_order_item_id` `FK`, `product_id` `FK`, `uom_id` `FK`, `uom_factor`, `qty`, `base_qty`, `return_unit_price`, `line_total`, `orig_cost_snapshot` | `UNIQUE(code)` |
 | **`TT-07`** | `order_payments` | `id`, `ref_type`, `ref_id`, `payment_phase` (`DEPOSIT`/`CHECKOUT`/`REFUND`), `fund_account_id` `FK`, `amount` `NUMERIC(18,0)`, `cash_tendered` `NUMERIC(18,0) NULL`, `payment_date`, `cash_transaction_id` `FK` | `INDEX(ref_type, ref_id)`, `CHECK(amount > 0)` |
 | | `debt_payments`, `debt_payment_allocations` | Header: `id`, `code`, `party_type` (`CUSTOMER`/`SUPPLIER`), `party_id`, `mode` (`FIFO`/`MANUAL`), `total_amount` `NUMERIC(18,0)`, `payment_date`, `note`. Alloc: `debt_payment_id` `FK`, `target_type`, `target_id`, `allocated_amount` `NUMERIC(18,0)` | `UNIQUE(code)` |
-| **`TT-08`** | `stock_takes`, `stock_take_items` | Header: `id`, `code`, `scope_type`, `scope_location`, `take_date`, `status`, `total_diff_qty`, `total_diff_value`, `balanced_at`. Item: `stock_take_id` `FK`, `product_id` `FK`, `counted_uom_id` `FK NULL`, `counted_qty`, `system_on_hand_qty`, `actual_base_qty`, `diff_base_qty`, `avg_cost_snapshot`, `diff_value`, `reason_note` | `UNIQUE(code)` |
+| **`TT-08`** | `stock_takes`, `stock_take_items` | Header: `id`, `code`, `scope_type`, `scope_location`, `take_date`, `status`, `total_diff_qty`, `total_diff_value`, `note` `TEXT`, `balanced_at`. Item: `stock_take_id` `FK`, `product_id` `FK`, `counted_uom_id` `FK NULL`, `counted_qty`, `system_on_hand_qty`, `actual_base_qty`, `diff_base_qty`, `avg_cost_snapshot`, `diff_value`, `reason_note` | `UNIQUE(code)`, `UNIQUE(stock_take_id, product_id)` |
 | | `inventory_ledger` | `id`, `product_id` `FK`, `change_type` (`PURCHASE_IN`/`PURCHASE_RETURN_OUT`/`SALES_OUT`/`RETURN_IN`/`ADJUST_IN`/`ADJUST_OUT`), `qty_delta` `NUMERIC(18,4)`, `balance_after` `NUMERIC(18,4)`, `unit_cost` `NUMERIC(18,2)`, `ref_type`, `ref_id`, `ref_code`, `created_at` | `INDEX(product_id, created_at DESC)` |
 | **`TT-09`** | `fund_accounts` | `id`, `code` `VARCHAR(30)`, `name`, `account_type` (`CASH`/`BUSINESS_BANK`/`E_WALLET`), `bank_name`, `account_no`, `opening_balance` `NUMERIC(18,0)`, `current_balance` `NUMERIC(18,0)`, `is_active` | `UNIQUE(code)` |
 | | `expense_categories` | `id`, `name`, `default_include_in_pnl` `BOOLEAN`, `default_segment_scope` (`SHARED`/`RETAIL`/`WHOLESALE`), `is_system` `BOOLEAN`, `is_active` `BOOLEAN` | `UNIQUE(name)` |
@@ -97,77 +100,90 @@ erDiagram
 
 ---
 
-## 3. Thiết kế Giao thức API (`/api/v1/*`) & Luồng Transaction
+## 3. Thiết kế Tầng Dịch vụ C#, HTTP Endpoints & Luồng Transaction
 
-### 3.1. Chuẩn Phản hồi & Mã lỗi Nghiệp vụ
-- Thành công: `{ "success": true, "data": ..., "meta"?: { "page", "limit", "total" } }`.
-- Lỗi nghiệp vụ: HTTP `4xx` với `{ "success": false, "error": { "code": "...", "message": "Tiếng Việt cho người dùng", "details"?: ... } }`:
-  - `401 UNAUTHORIZED` | `403 ACCOUNT_LOCKED` (kèm `locked_until`)
-  - `409 INSUFFICIENT_STOCK` (trả danh sách `[{ product_id, name, required_base_qty, available_qty }]`)
-  - `409 CREDIT_LIMIT_OR_OVERDUE` (trả `{ current_debt, credit_limit, new_debt, overdue_orders_count, requires_override: true }` để POS mở modal duyệt ngoại lệ `is_credit_override = true`)
-  - `409 IMMUTABLE_DOCUMENT` | `409 STOCK_BELOW_RESERVED`
+### 3.1. Chuẩn Kết quả Dịch vụ, Phản hồi HTTP & Mã lỗi Nghiệp vụ
+- **Thao tác nghiệp vụ nội bộ (14 màn hình Blazor `InteractiveServer`):** Gọi trực tiếp **C# Application/Domain Services** trả `DomainResult<T>` hoặc ném `DomainException(code, message, details)` — không cần vòng qua REST JSON nội bộ.
+- **HTTP Endpoints bắt buộc (Static SSR & Minimal APIs):** Phản hồi tệp tải/stream (`image/webp`, `application/pdf`, `.xlsx`, `.csv`, `.tar.gz`), redirect SSR (`/auth/login`, `/auth/logout`), hoặc JSON `{ "success": true, "data": ... }`; khi có lỗi HTTP trả `4xx` theo `{ "success": false, "error": { "code": "...", "message": "Tiếng Việt cho người dùng", "details"?: ... } }`.
+- **Bộ mã lỗi nghiệp vụ chuẩn (dùng chung cho `DomainException` và HTTP `4xx`):**
+  - `UNAUTHORIZED` (`401`) | `ACCOUNT_LOCKED` (`403`, kèm `locked_until`)
+  - `INSUFFICIENT_STOCK` (`409`, trả danh sách `[{ product_id, name, required_base_qty, available_qty }]`)
+  - `CREDIT_LIMIT_OR_OVERDUE` (`409`, trả `{ current_debt, credit_limit, new_debt, overdue_orders_count, requires_override: true }` để POS mở modal duyệt ngoại lệ `is_credit_override = true`)
+  - `IMMUTABLE_DOCUMENT` (`409`) | `STOCK_BELOW_RESERVED` (`409`)
 
-### 3.2. Danh mục Endpoints Chính theo Màn hình
+### 3.2. Danh mục Domain Services & HTTP Endpoints theo Màn hình
 
-| Nhóm | Endpoints cốt lõi | Phục vụ MH |
+- **HTTP Endpoints bắt buộc (Static SSR & Minimal APIs):**
+  - Auth & Health: `POST /auth/login`, `POST /auth/logout` *(Static SSR Cookie Auth)*, `GET /health`
+  - File Proxy (MinIO): `GET /api/files/{**key}` *(xác thực Cookie session, chống `..` traversal, stream object)*
+  - PDF Zalo: `GET /api/v1/sales-orders/{id}/pdf?size=A4|A5`
+  - Xuất bảng tính: `GET /api/v1/products/export`, `GET /api/v1/cashbook/export`, `GET /api/v1/reports/{type}/export?format=xlsx|csv`
+  - Sao lưu & Khôi phục (`MH-13` Tab 5): `GET /api/v1/backup/status`, `POST /api/v1/backup/download`, `POST /api/v1/backup/restore`
+
+| Nhóm | C# Domain Services (gọi trực tiếp từ Blazor) & HTTP Endpoints | Phục vụ MH |
 | :--- | :--- | :--- |
-| **Auth & Health** | `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`, `PATCH /auth/profile`, `POST /auth/change-password`, `GET /health` | `MH-00`, `MH-13` |
-| **Dashboard & Search** | `GET /dashboard?period=7d\|month\|quarter`, `GET /search/global?q=...` | `MH-01`, Header |
-| **Products & Pricing** | `GET/POST /products`, `GET/PATCH /products/:id`, `PATCH /products/:id/status`, `POST /products/:id/images`, `DELETE /products/:id/images/:imgId`, `POST /pricing/resolve` *(trả `unit_price`, `price_rule_type`, `candidates`)*, `GET /products/export` | `MH-02`, `MH-03`, `MH-05` |
-| **Media (MinIO)** | `GET /api/files/:key(*)` *(route ngoài `/api/v1`, kiểm tra session, stream object từ MinIO)* | Toàn hệ thống |
-| **Stock-takes** | `GET/POST /stock-takes`, `GET/PATCH /stock-takes/:id`, `POST /stock-takes/:id/balance`, `POST /stock-takes/:id/cancel` | `MH-04` |
-| **Sales & Returns** | `GET/POST /sales-orders`, `GET/PATCH /sales-orders/:id`, `POST /sales-orders/:id/confirm`, `POST /sales-orders/:id/deposit`, `POST /sales-orders/:id/complete`, `POST /sales-orders/:id/cancel`, `GET /sales-orders/:id/print-data`, `GET /sales-orders/:id/pdf`, `GET/POST /sales-returns`, `POST /sales-returns/:id/complete` | `MH-05`, `MH-06` |
-| **Purchases & Returns** | `GET/POST /purchase-orders`, `GET/PATCH /purchase-orders/:id`, `POST /purchase-orders/:id/complete`, `POST /purchase-orders/:id/cancel`, `GET/POST /purchase-returns`, `POST /purchase-returns/:id/complete` | `MH-07`, `MH-09` |
-| **Customers & A/R** | `GET/POST /customers`, `GET/PATCH /customers/:id`, `PUT /customers/:id/custom-prices`, `POST /customers/:id/debt-payments` *(FIFO hoặc Manual + đa ví)* | `MH-08`, `MH-05` |
-| **Suppliers & A/P** | `GET/POST /suppliers`, `GET/PATCH /suppliers/:id`, `POST /suppliers/:id/debt-payments` | `MH-09` |
-| **Cashbook** | `GET /cashbook/accounts`, `GET /cashbook/transactions`, `POST /cashbook/income`, `POST /cashbook/expense`, `POST /cashbook/transfer`, `POST /cashbook/transactions/:id/reverse`, `GET /cashbook/export` | `MH-10` |
-| **Reports** | `GET /reports/pnl`, `GET /reports/inventory`, `GET /reports/debt-aging`, `GET /reports/:type/export?format=xlsx\|csv` | `MH-11`, `MH-12` |
-| **Settings & Backup** | `GET/PUT /settings/store`, `POST/PATCH /settings/fund-accounts`, `CRUD /settings/categories`, `CRUD /settings/locations`, `CRUD /settings/uom-templates`, `CRUD /settings/expense-categories`, `CRUD /settings/purchase-cost-types`, `CRUD /settings/vietqr-banks`, `GET/PATCH /settings/customer-groups`, `POST /backup/download` | `MH-13` |
+| **Auth & Health** | HTTP `POST /auth/login`, `POST /auth/logout`, `GET /health`; `AuthService` (`GetProfileAsync`, `UpdateProfileAsync`, `ChangePasswordAsync`) | `MH-00`, `MH-13` |
+| **Dashboard & Search** | `ReportService.GetDashboardAsync(period)` (`7d\|month\|quarter`), `AlertService.GetAlertsAsync()`, `InventoryService.SearchGlobalAsync(query)` | `MH-01`, Header |
+| **Products & Pricing** | `InventoryService` (CRUD sản phẩm, ĐVT, trạng thái), `MediaService` (upload/xóa ảnh), `PricingService.ResolvePriceAsync(...)` *(trả `unit_price`, `price_rule_type`, `candidates`)*, `PrintExportService` (HTTP `GET /api/v1/products/export`) | `MH-02`, `MH-03`, `MH-05` |
+| **Media (MinIO)** | HTTP `GET /api/files/{**key}` *(kiểm tra Cookie session, stream object từ MinIO)* | Toàn hệ thống |
+| **Stock-takes** | `StockTakeService` (CRUD phiếu kiểm, `BalanceAsync`, `CancelAsync`) | `MH-04` |
+| **Sales & Returns** | `SalesService` (CRUD đơn, `ConfirmAsync`, `AddDepositAsync`, `CompleteAsync`, `CancelAsync`, `GetPrintDataAsync`), `ReturnService` (CRUD & `CompleteSalesReturnAsync`), `PrintExportService` (HTTP `GET /api/v1/sales-orders/{id}/pdf?size=A4\|A5`) | `MH-05`, `MH-06` |
+| **Purchases & Returns** | `PurchasingService` (CRUD phiếu nhập, `CompleteAsync`, `CancelAsync`), `ReturnService` (CRUD & `CompletePurchaseReturnAsync`) | `MH-07`, `MH-09` |
+| **Customers & A/R** | `DebtService` (CRUD khách, `SaveCustomPricesAsync`, `CollectCustomerDebtAsync` theo `FIFO`/`MANUAL` + đa ví) | `MH-08`, `MH-05` |
+| **Suppliers & A/P** | `DebtService` (CRUD NCC, `PaySupplierDebtAsync`) | `MH-09` |
+| **Cashbook** | `CashbookService` (danh sách ví/giao dịch kèm lọc danh mục chi phí & tìm kiếm không dấu trên toàn bộ kết quả lọc SQL, `CreateIncomeAsync`, `CreateExpenseAsync`, `TransferAsync`, `ReverseTransactionAsync`), `PrintExportService` (HTTP `GET /api/v1/cashbook/export`, hỗ trợ `expenseCategoryId`) | `MH-10` |
+| **Reports** | `ReportService` (`GetPnlAsync` với tỷ lệ phân bổ `SHARED` clamp trong `[0, 1]`, `GetInventoryReportAsync`, `GetDebtAgingAsync`), `PrintExportService` (HTTP `GET /api/v1/reports/{type}/export?format=xlsx\|csv`) | `MH-11`, `MH-12` |
+| **Settings & Backup** | `SettingsService` (`store_settings`, `fund_accounts`, `categories`, `storage_locations`, `uom_templates`, `expense_categories`, `purchase_cost_types`, `vietqr_banks`, `customer_groups`), `BackupService` (`GetStatusAsync`, `CreateBackupAsync`, `RestoreFromStreamAsync`, `ExtractArchiveSafeAsync`, `ValidateArchiveEntryPath`); HTTP `GET /api/v1/backup/status`, `POST /api/v1/backup/download`, `POST /api/v1/backup/restore` | `MH-13` |
 
 ### 3.3. Trình tự Xử lý 03 Transaction Trọng yếu
+*(Mọi transaction tạo `AppDbContext` mới từ `IDbContextFactory<AppDbContext>`, mở `BeginTransactionAsync`, khóa dòng bằng Raw SQL `SELECT ... FOR UPDATE` theo `product_id ASC`, làm tròn `decimal` với `MidpointRounding.AwayFromZero` và sinh mã qua `public.next_document_code` theo ngày `Asia/Ho_Chi_Minh`.)*
 
-1. **`POST /sales-orders/:id/complete` (Chốt xuất kho Bán hàng):**
+1. **`SalesService.CompleteAsync` (Chốt xuất kho Bán hàng):**
    - Bắt đầu Transaction (`BEGIN`): lock `sales_orders` (`FOR UPDATE`), verify `status IN ('DRAFT', 'CONFIRMED')`.
    - Lock toàn bộ `products` trong đơn theo thứ tự `product_id ASC` (`FOR UPDATE`).
    - Nếu từ `DRAFT`: check `base_qty <= (on_hand_qty - reserved_qty)`; trừ `on_hand_qty -= base_qty`. Nếu từ `CONFIRMED`: check `on_hand_qty >= base_qty` và `reserved_qty >= base_qty`; trừ `on_hand_qty -= base_qty` & `reserved_qty -= base_qty`. Ghi `cost_price_snapshot = product.avg_cost_price` và thêm `inventory_ledger (SALES_OUT)`.
    - Kiểm tra `credit_used_amount <= customer.credit_balance`; nếu dùng thì trừ `customer.credit_balance -= credit_used_amount` (`credit_used_amount` giảm số tiền phải thu mà **không** giảm `order_total` để tránh trừ trùng doanh thu trả hàng).
-   - Tính `new_paid_amount = paid_amount + SUM(payments[].amount)` và `remaining_debt = MAX(0, order_total - credit_used_amount - new_paid_amount)`. Kiểm tra nhóm `RETAIL` bắt buộc `remaining_debt == 0`. Nếu khách buôn còn `remaining_debt > 0`: kiểm tra hạn mức & đơn quá hạn; nếu vi phạm và `!is_credit_override` → `ROLLBACK` trả `409 CREDIT_LIMIT_OR_OVERDUE`.
+   - Tính `new_paid_amount = paid_amount + SUM(payments[].amount)` và `remaining_debt = MAX(0, order_total - credit_used_amount - new_paid_amount)`. Kiểm tra nhóm `RETAIL` bắt buộc `remaining_debt == 0`. Nếu khách buôn còn `remaining_debt > 0`: kiểm tra hạn mức & đơn quá hạn; nếu vi phạm và `!is_credit_override` → `ROLLBACK`, ném `DomainException(CREDIT_LIMIT_OR_OVERDUE)` (`409`).
    - Cập nhật `customer.current_debt += remaining_debt`.
    - Với từng dòng `payments[]`: lock `fund_accounts`, cộng `current_balance += amount`, ghi `cash_transactions (INCOME, include_in_pnl = FALSE)` và `order_payments`. Sinh mã `DH-...` nếu chưa có (`COMPLETED`), `COMMIT`.
 
-2. **`POST /purchase-orders/:id/complete` (Hoàn thành Nhập kho NCC):**
-   - `BEGIN`: lock `purchase_orders` (`FOR UPDATE`), tính phân bổ `alloc_order_discount` và `alloc_purchase_cost` (dồn phần dư vào dòng cuối theo `FSD 2.3`).
+2. **`PurchasingService.CompleteAsync` (Hoàn thành Nhập kho NCC):**
+   - `BEGIN`: lock `purchase_orders` (`FOR UPDATE`), tính phân bổ `alloc_order_discount` và `alloc_purchase_cost` (`MidpointRounding.AwayFromZero`, dồn phần dư vào dòng cuối theo `FSD 2.3`).
    - Lock `products` theo `product_id ASC`: tính `avg_cost_new` theo công thức Moving Average (`on_hand_old > 0` vs `<= 0`), cộng `on_hand_qty += base_qty`, cập nhật `avg_cost_price = avg_cost_new`, ghi `inventory_ledger (PURCHASE_IN)`.
    - Nếu có chi phí `paid_to = 'CARRIER'`: bắt buộc có `fund_account_id`; lock `fund_accounts`, trừ `current_balance -= cost.amount`, ghi `cash_transactions (EXPENSE, include_in_pnl = FALSE, source_type = 'AUTO_PURCHASE')`.
    - Xử lý phần trả ngay NCC (`payments[]`) và cộng `remaining_debt` vào `suppliers.current_debt`. `COMMIT`.
 
-3. **`POST /stock-takes/:id/balance` (Cân bằng Kiểm kho):**
+3. **`StockTakeService.BalanceAsync` (Cân bằng Kiểm kho):**
    - `BEGIN`: lock `stock_takes` & `products` (`product_id ASC`).
-   - Với từng dòng kiểm: nếu `actual_base_qty < product.reserved_qty` → `ROLLBACK` trả `409 STOCK_BELOW_RESERVED`.
+   - Với từng dòng kiểm: nếu `actual_base_qty < product.reserved_qty` → `ROLLBACK`, ném `DomainException(STOCK_BELOW_RESERVED)` (`409`).
    - Nếu `diff_base_qty != 0`: đặt `product.on_hand_qty = actual_base_qty`, ghi `inventory_ledger` (`ADJUST_IN` hoặc `ADJUST_OUT` với `unit_cost = product.avg_cost_price`). Cập nhật `status = 'BALANCED'`, `COMMIT`.
 
 ---
 
-## 4. Thiết kế Media (MinIO), PDF Zalo, Excel/CSV & Bảo mật
+## 4. Thiết kế Media (MinIO), PDF Zalo, Excel/CSV & Backup (`.NET 8`)
 
-1. **MinIO Storage Service:**
-   - Nhận `multipart/form-data`, xác thực định dạng thực bằng magic bytes (`image/jpeg`, `image/png`, `image/webp`) và size `<= 5 MB`.
-   - Dùng `sharp` xóa metadata EXIF, xuất 2 phiên bản WebP:
+1. **MinIO Storage Service (`MediaService`):**
+   - Nhận luồng ảnh từ `InputFile` / upload stream (copy sang `MemoryStream` có giới hạn `<= 5 MB`), xác thực định dạng thực bằng magic bytes qua **`SixLabors.ImageSharp` (`Image.DetectFormatAsync`)** (`image/jpeg`, `image/png`, `image/webp`) và kiểm tra kích thước bằng `Image.IdentifyAsync` (tua `Position = 0` trước khi `Image.LoadAsync`).
+   - Dùng **`SixLabors.ImageSharp`** xóa metadata EXIF (`image.Metadata.ExifProfile = null`), xuất 2 phiên bản WebP:
      - `products/{productId}/{uuid}.webp` (chiều rộng tối đa `1200px`, quality `82`).
      - `products/{productId}/{uuid}_thumb.webp` (resize cover `300×300px`, quality `78`).
-   - Đẩy vào MinIO bucket `kiot-lite-images` (policy `Private`). Khi xóa ảnh ở `MH-03`, xóa khỏi DB trước rồi gọi `removeObject` trên MinIO.
-   - Route `GET /api/files/*`: kiểm tra session hợp lệ, chuẩn hóa key chống `..` traversal, stream object từ MinIO về client với `Cache-Control: private, max-age=86400`.
-2. **Sinh PDF gửi Zalo & In giấy (`A4 / A5 / K80`):**
-   - Backend tích hợp **`pdfmake`** nhúng bộ font Unicode tiếng Việt (`Roboto` / `Inter`) để sinh trực tiếp file `HoaDon_<MaDon>_<TenKhach>.pdf` khổ A4 hoặc A5 trên endpoint `GET /api/v1/sales-orders/:id/pdf?size=A5` — tải nhanh `< 300ms` trên cả điện thoại Android/iOS lẫn PC (không phụ thuộc Chromium/Puppeteer cồng kềnh).
-   - Trình duyệt sử dụng thêm Print CSS (`@media print`) cho nút **`In ngay`** (hỗ trợ A4, A5 và K80 80mm). Mã **VietQR** sinh SVG/PNG trực tiếp theo chuẩn NAPAS EMVCo (`bin`, `accountNo`, `amount`, `addInfo = MaDon`).
-3. **Xuất `.xlsx` & `.csv`:**
-   - Dùng `ExcelJS` xuất `.xlsx` chuẩn kiểu số `#,##0`, căn phải tiền tệ, freeze header và dòng `Tổng cộng` dùng công thức `SUM(...)`. Xuất `.csv` gắn `\uFEFF` (UTF-8 BOM) ở đầu stream.
-4. **Sao lưu Dữ liệu (`MH-13` Backup Trigger):**
-   - Nút `Sao lưu dữ liệu ngay` gọi `pg_dump` (custom/plain `.sql.gz`) + đồng bộ thư mục ảnh MinIO vào file nén `.tar.gz` tạm để Chủ shop tải về dự phòng; tự động hóa định kỳ hằng ngày thực hiện theo `Deployment_Plan_Local.md` ở bước Deploy.
+   - Đẩy vào MinIO bucket `kiot-lite-images` (policy `Private`) qua **`Minio` .NET SDK** (`PutObjectAsync`, `GetObjectAsync`, `RemoveObjectAsync`). Khi xóa ảnh ở `MH-03`, xóa khỏi DB trước rồi gọi `RemoveObjectAsync` trên MinIO.
+   - Endpoint `GET /api/files/{**key}`: kiểm tra Cookie session hợp lệ, chuẩn hóa key chống `..` traversal, stream object từ MinIO về client với `Cache-Control: private, max-age=86400`.
+2. **Sinh PDF gửi Zalo & In giấy (`A4 / A5 / K80` — `PrintExportService`):**
+   - Tích hợp **`QuestPDF`** *(Community License — cấu hình `QuestPDF.Settings.License = LicenseType.Community` khi khởi động, miễn phí cho doanh thu `< $1M/năm`; chạy trên Debian `glibc`, không dùng `-alpine`)* nhúng bộ font Unicode tiếng Việt (`Roboto` / `Inter` `.ttf` qua `FontManager.RegisterFont`) để sinh trực tiếp file `HoaDon_<MaDon>_<TenKhach>.pdf` khổ A4 hoặc A5 trên endpoint `GET /api/v1/sales-orders/{id}/pdf?size=A5` — tải nhanh `< 300ms` trên cả điện thoại Android/iOS lẫn PC (không phụ thuộc trình duyệt headless cồng kềnh).
+   - Trình duyệt sử dụng thêm Print CSS (`@media print` + `@page` qua `window.print()` trong `wwwroot/js/kiot-interop.js`) cho nút **`In ngay`** (hỗ trợ A4, A5 và K80 80mm). Mã **VietQR** sinh SVG/PNG trực tiếp theo chuẩn NAPAS EMVCo (`bin`, `accountNo`, `amount`, `addInfo = MaDon`) bằng **`QRCoder`**.
+3. **Xuất `.xlsx` & `.csv` (`PrintExportService`):**
+   - Dùng **`ClosedXML`** xuất `.xlsx` chuẩn kiểu số `#,##0`, căn phải tiền tệ, `FreezeRows`, đặt độ rộng cột rõ ràng kèm cấu hình an toàn `DefaultGraphicEngine("DejaVu Sans")` (fallback tự động nếu thiếu font hệ thống) và dòng `Tổng cộng` dùng công thức `SUM(...)`. Xuất `.csv` gắn UTF-8 BOM (`0xEF 0xBB 0xBF` via `encoding.GetPreamble()`) ở đầu mảng byte để Microsoft Excel mở không lỗi tiếng Việt.
+4. **Sao lưu & Khôi phục Dữ liệu (`MH-13` Tab 5 — `BackupService`):**
+   - **Trạng thái (`GET /api/v1/backup/status`):** Trả thông tin bản sao lưu gần nhất, dung lượng và trạng thái sẵn sàng của `pg_dump` / `pg_restore`.
+   - **Sao lưu ngay (`POST /api/v1/backup/download`):** Gọi `pg_dump -Fc` *(qua `ProcessStartInfo.ArgumentList` + biến môi trường `PGPASSWORD`; cài `postgresql-client-16` trong container production)* + tải đồng bộ object từ MinIO qua `Minio` SDK, đóng gói thành 1 file `.tar.gz` bằng `System.Formats.Tar` & `GZipStream` để Chủ shop tải về dự phòng; tự động hóa định kỳ hằng ngày thực hiện theo [Deployment_Plan_Local.md](../05_ProjectPlan/Deployment_Plan_Local.md) ở bước Deploy.
+   - **Khôi phục (`POST /api/v1/backup/restore`):** Cấu hình giới hạn upload `204 MB` (`RequestSizeLimitAttribute` & `MultipartBodyLengthLimit` cho gói tối đa `200 MB`), giải nén an toàn qua `ExtractArchiveSafeAsync` & `ValidateArchiveEntryPath` (chuẩn hóa tiền tố `./`, bỏ qua PAX extended headers, chặn tuyệt đối `..` / đường dẫn tuyệt đối / symlink / hardlink / entry đặc biệt), chạy `pg_restore --clean --if-exists --no-owner --no-privileges` phục hồi PostgreSQL và đồng bộ lại ảnh lên bucket `kiot-lite-images`.
 
 ---
 
-## 5. Tham chiếu Chuyển tiếp sang `04_Mockup` & `DB`
+## 5. Hiện trạng Triển khai & Chuyển tiếp sang `Deploy`
 
-- **Cho `04_Mockup`:** Toàn bộ 14 màn hình (`MH-00..13`) gọi đúng hợp đồng dữ liệu tại Mục 3.2; màn hình `MH-05` thiết kế song song khung Desktop 2 cột và Mobile 2 Tab (`Giỏ hàng` / `Thanh toán`) + Sticky Footer, ưu tiên ô chọn hàng không dấu có thumbnail + vị trí kệ (không phụ thuộc scanner) và nút `Tải PDF gửi Zalo`.
-- **Cho `DB (PostgreSQL)`:** Chuyển trực tiếp **35 bảng** tại Mục 2.3 thành SQL DDL migration (`001_init_extensions.sql`, `002_core_tables.sql`, `003_indexes_triggers.sql`, `004_seed_defaults.sql`).
+- **Từ `04_Mockup` (đã đối chiếu):** Toàn bộ 14 màn hình (`MH-00..13`) khớp hợp đồng dữ liệu tại Mục 3.2; màn hình `MH-05` thiết kế song song khung Desktop 2 cột và Mobile 2 Tab (`Giỏ hàng` / `Thanh toán`) + Sticky Footer, tái sử dụng trực tiếp `04_Mockup/_shared/styles.css` (`wwwroot/css/kiot.css`) và port biểu đồ SVG từ `04_Mockup/_shared/charts.js` sang `GroupedBarChart.razor` & `SegmentComparisonChart.razor`.
+- **Từ `DB (PostgreSQL)` (đã khởi tạo):** Bộ 4 file SQL DDL migration (`db/migrations/001_init_extensions.sql` .. `004_seed_defaults.sql`) đã triển khai đầy đủ **35 bảng**, index `GIN(search_text gin_trgm_ops)`, trigger `search_text`/`updated_at`, hàm `next_document_code` và dữ liệu seed mặc định.
+- **Từ `Code (C# .NET 8 LTS)` (đã hoàn thành Phase 0–5):** Khởi tạo `KiotLite.sln` ([src/KiotLite.Web](../src/KiotLite.Web/) + [tests/KiotLite.Tests](../tests/KiotLite.Tests/)) pin `.NET 8.0.420` tại [global.json](../global.json), chạy `DbUp` (`.WithVariablesDisabled()`) trên `db/migrations/*.sql`, tuân thủ [kiot-dotnet-conventions](../.agents/skills/kiot-dotnet-conventions/SKILL.md), đi kèm môi trường dev tại [docker-compose.dev.yml](../docker-compose.dev.yml) (`postgres:16` + `cgr.dev/chainguard/minio:latest`) và đạt `71/71` tests passing.
+- **Bước tiếp theo (`Deploy`):** Đóng gói production `Dockerfile` (`aspnet:8.0`, `postgresql-client-16`, `fonts-dejavu-core`, `tzdata`), Reverse Proxy + WebSocket (`/_blazor`) và Tailscale VPN + backup cron theo [Deployment_Plan_Local.md](../05_ProjectPlan/Deployment_Plan_Local.md).

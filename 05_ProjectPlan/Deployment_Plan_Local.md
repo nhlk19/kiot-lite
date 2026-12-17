@@ -3,8 +3,8 @@
 | Thông tin | Chi tiết |
 | :--- | :--- |
 | **Mục đích** | Hướng dẫn kiến trúc mạng, đóng gói Docker và quy trình 6 bước triển khai `kiot-lite` chạy hoàn toàn **local & ẩn danh riêng tư** tại máy của Chủ cửa hàng |
-| **Hạ tầng cố định** | `Reverse Proxy (Caddy/Nginx)` + `Web App` + `PostgreSQL (unaccent)` + `MinIO (Private Bucket)` trong **Docker Compose** |
-| **Tài liệu liên quan** | [BRD.md](../01_BRD/BRD.md) · [AGENTS.md](../AGENTS.md) |
+| **Hạ tầng cố định** | `Reverse Proxy (Caddy/Nginx)` + `Web App (.NET 8 Blazor)` + `PostgreSQL 16 (unaccent, pg_trgm, pgcrypto)` + `MinIO (Private Bucket)` trong **Docker Compose** |
+| **Tài liệu liên quan** | [BRD.md](../01_BRD/BRD.md) · [SDD.md](../03_SDD/SDD.md) · [AGENTS.md](../AGENTS.md) |
 | **Giai đoạn sử dụng** | Đầu vào trực tiếp cho `03_SDD` (Kiến trúc hệ thống) và bước đóng gói `Code` |
 
 ---
@@ -33,10 +33,10 @@ flowchart TB
 
     subgraph HOST["Máy chạy Local tại cửa hàng / nhà (0 Open Internet Ports)"]
         TS["Tailscale VPN (Chỉ thiết bị được cấp quyền)"]
-        PROXY["Caddy / Nginx Reverse Proxy (Bind 127.0.0.1)"]
+        PROXY["Caddy / Nginx Reverse Proxy (Bind 127.0.0.1 + WebSocket)"]
         subgraph DOCKER_NET["Docker Internal Network (Không expose DB/MinIO)"]
-            APP["kiot-lite App (Frontend + Backend)"]
-            PG[("PostgreSQL 16 + unaccent")]
+            APP["kiot-lite App (.NET 8 Blazor Web App)"]
+            PG[("PostgreSQL 16 + unaccent + pg_trgm + pgcrypto")]
             MINIO[("MinIO - Private Bucket")]
         end
         VOL[("Persistent Data + Daily Backup")]
@@ -46,7 +46,7 @@ flowchart TB
     PHONE -->|"Tailscale HTTPS"| TS --> PROXY
     PROXY --> APP
     APP --> PG
-    APP -->|"Đọc/Ghi ảnh qua Proxy nội bộ"| MINIO
+    APP -->|"MinIO .NET SDK (Mạng nội bộ)"| MINIO
     PG -.-> VOL
     MINIO -.-> VOL
 ```
@@ -54,8 +54,8 @@ flowchart TB
 ### Quy tắc Bảo mật Bắt buộc
 1. **Zero Port Forwarding:** Không mở cổng trên Modem/Router nhà mạng, không trỏ tên miền công cộng về IP tiệm.
 2. **Cô lập PostgreSQL & MinIO:** Trong `docker-compose.yml`, container `postgres` (`5432`) và `minio` (`9000`/`9001`) **tuyệt đối không khai báo `ports:` ra ngoài host** — chỉ giao tiếp bên trong mạng Docker nội bộ.
-3. **Bảo vệ Ảnh sản phẩm:** MinIO bucket đặt quyền `Private` (cấm public URL). Ảnh được Backend phục vụ qua endpoint nội bộ (VD: `/api/files/:key`) có kiểm tra session đăng nhập `MH-00`.
-4. **Mật khẩu & Bí mật cục bộ:** File `.env` chỉ tạo trên máy tiệm (không commit lên Git), dùng chuỗi ngẫu nhiên ≥ 24 ký tự cho `POSTGRES_PASSWORD`, `MINIO_ROOT_PASSWORD`, `SESSION_SECRET`.
+3. **Bảo vệ Ảnh sản phẩm:** MinIO bucket đặt quyền `Private` (cấm public URL). Ảnh được ứng dụng phục vụ qua endpoint nội bộ (`/api/files/{**key}`) có kiểm tra Cookie session đăng nhập `MH-00`.
+4. **Mật khẩu, Bí mật & Khóa Cookie cục bộ:** File `.env` chỉ tạo trên máy tiệm (không commit lên Git), dùng chuỗi ngẫu nhiên ≥ 24 ký tự cho `POSTGRES_PASSWORD`, `MINIO_ROOT_PASSWORD` và đặt `TZ=Asia/Ho_Chi_Minh`. Khóa mã hóa Cookie ASP.NET Core (DataProtection) lưu bền vững ra volume `./data/dataprotection:/app/keys` (không commit lên Git; đảm bảo quyền ghi cho user non-root `app` UID `1654` của `.NET 8` hoặc dùng Docker named volume) để phiên đăng nhập 30 ngày không bị rớt khi khởi động lại container.
 
 ---
 
@@ -63,9 +63,9 @@ flowchart TB
 
 *(Khung kiến trúc dịch vụ mẫu để chi tiết hóa tại giai đoạn `03_SDD` & `Code`)*
 
-- **`proxy` (Caddy/Nginx):** Điểm vào duy nhất, chỉ listen `127.0.0.1:8080` (hoặc IP Tailscale/LAN được phép).
-- **`app` (Web + API):** Chứa giao diện Responsive Desktop/Mobile, API xử lý Transaction (`SELECT ... FOR UPDATE`), nén ảnh + tạo thumbnail trước khi đẩy lên MinIO.
-- **`postgres` (PostgreSQL 16):** Lưu vào volume `./data/postgres`; tự chạy script bật extension `unaccent` khi khởi tạo DB lần đầu.
+- **`proxy` (Caddy/Nginx):** Điểm vào duy nhất, chỉ listen `127.0.0.1:8080` (hoặc IP Tailscale/LAN được phép). Bắt buộc chuyển tiếp header (`X-Forwarded-For`, `X-Forwarded-Proto`) và cấu hình WebSocket (`Upgrade`, `Connection`) cho Blazor SignalR `/_blazor` nếu dùng Nginx *(Caddy tự động hỗ trợ)*.
+- **`app` (ASP.NET Core `.NET 8 LTS` Blazor Web App):** Dùng base image Debian **`mcr.microsoft.com/dotnet/aspnet:8.0`** *(không dùng Alpine)*, chạy ở `ASPNETCORE_HTTP_PORTS=8080`, `TZ=Asia/Ho_Chi_Minh`, gắn volume `./data/dataprotection:/app/keys`; cài sẵn `tzdata`, `fontconfig`, `fonts-dejavu-core` (cho `ClosedXML`) và `postgresql-client-16` *(cài qua PGDG apt repo trên Debian 12 Bookworm, hoặc dùng tag Ubuntu 24.04 `aspnet:8.0-noble`)* cho `pg_dump -Fc`/`pg_restore`. Bật `UseForwardedHeaders()`, tự chạy `DbUp` (`db/migrations/*.sql`) khi khởi động, phục vụ giao diện Responsive Desktop/Mobile, xử lý Transaction (`SELECT ... FOR UPDATE`), nén ảnh `SixLabors.ImageSharp` lên MinIO và xuất PDF/Excel.
+- **`postgres` (PostgreSQL 16):** Lưu vào volume `./data/postgres`; bộ migration `DbUp` tự bật các extension `unaccent`, `pg_trgm`, `pgcrypto` khi khởi tạo DB lần đầu.
 - **`minio` (MinIO):** Lưu vào volume `./data/minio`; kèm job khởi tạo `mc` tạo private bucket `kiot-lite-images`.
 - Tất cả container đặt **`restart: unless-stopped`** và có `healthcheck` đầy đủ.
 
@@ -83,12 +83,12 @@ flowchart TB
 
 ### Bước 2 — Chép bộ cài & Tạo file `.env` riêng
 - Clone repo hoặc chép gói cài đặt (hỗ trợ cả chép file Docker image `.tar` qua USB nếu máy tiệm không muốn cài môi trường build).
-- Copy `.env.example` thành `.env`, sinh mật khẩu ngẫu nhiên riêng cho `POSTGRES_PASSWORD`, `MINIO_ROOT_PASSWORD`, `SESSION_SECRET`.
+- Copy `.env.example` thành `.env`, sinh mật khẩu ngẫu nhiên riêng cho `POSTGRES_PASSWORD`, `MINIO_ROOT_PASSWORD`, đặt `TZ=Asia/Ho_Chi_Minh` và chuẩn bị volume `./data/dataprotection` (gắn vào `/app/keys` để lưu khóa DataProtection Cookie của ASP.NET Core).
 
 ### Bước 3 — Khởi chạy cụm Docker & Khởi tạo dữ liệu gốc
 - Chạy `docker compose up -d`.
 - Xác nhận toàn bộ container ở trạng thái `healthy`:
-  - PostgreSQL đã bật `unaccent` và chạy xong schema migration.
+  - PostgreSQL đã bật `unaccent`, `pg_trgm`, `pgcrypto` và `DbUp` đã chạy xong bộ `db/migrations/*.sql`.
   - MinIO đã tạo xong bucket private.
   - Seed sẵn 1 tài khoản Chủ cửa hàng (`VT-01`), 4 nhóm khách hàng và 2 ví Sổ quỹ mặc định (`CASH`, `BUSINESS_BANK`).
 - Đăng nhập lần đầu (`MH-00`) và **đổi mật khẩu mặc định ngay lập tức**.

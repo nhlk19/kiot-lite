@@ -1,0 +1,126 @@
+.pos-layout {
+    display: grid;
+    grid-template-columns: 1.48fr 1fr;
+    gap: 16px;
+    align-items: start;
+}
+
+.pos-search-wrap {
+    position: relative;
+    flex: 1;
+}
+
+.pos-dropdown {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    right: 0;
+    background: #ffffff;
+    border: 1px solid var(--border-green);
+    border-radius: 14px;
+    box-shadow: var(--shadow-lg);
+    max-height: 360px;
+    overflow-y: auto;
+    z-index: 45;
+    display: none;
+    padding: 6px;
+}
+
+.pos-dropdown.open {
+    display: block;
+}
+
+.pos-pick-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 10px;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: background 0.12s ease;
+}
+
+.pos-pick-row:hover {
+    background: var(--brand-50);
+}
+
+.pos-pick-row.out-stock {
+    opacity: 0.55;
+    background: #f8fafc;
+}
+
+.price-rule-pill {
+    display: inline-block;
+    margin-top: 3px;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 1px 7px;
+    border-radius: 6px;
+    background: var(--brand-50);
+    color: var(--brand-800);
+    border: 1px solid var(--brand-200);
+}
+
+.price-rule-pill.manual {
+    background: var(--warning-50);
+    color: var(--warning-700);
+    border-color: #fde68a;
+}
+
+.pos-mobile-tabs {
+    display: none;
+    margin-bottom: 12px;
+}
+
+.pos-sticky-mobile-footer {
+    display: none;
+}
+
+.pos-pay-btn-full-active {
+    background: var(--brand-600) !important;
+    color: #ffffff !important;
+    border-color: var(--brand-600) !important;
+    box-shadow: 0 2px 6px rgba(22, 163, 74, 0.25);
+}
+
+.pos-pay-btn-debt-active {
+    background: #d97706 !important;
+    color: #ffffff !important;
+    border-color: #d97706 !important;
+    box-shadow: 0 2px 6px rgba(217, 119, 6, 0.28);
+}
+
+@media (max-width: 1024px) {
+    .pos-layout {
+        grid-template-columns: 1fr;
+    }
+
+    .pos-mobile-tabs {
+        display: flex;
+    }
+
+    .pos-col-hidden-mobile {
+        display: none !important;
+    }
+
+    .pos-sticky-mobile-footer {
+        display: flex;
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: calc(60px + env(safe-area-inset-bottom, 0px));
+        z-index: 95;
+        background: #ffffff;
+        border-top: 2px solid var(--brand-600);
+        padding: 10px 14px;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        box-shadow: 0 -6px 20px rgba(15, 23, 42, 0.1);
+    }
+
+    .pos-layout {
+        padding-bottom: calc(146px + env(safe-area-inset-bottom, 0px));
+    }
+}

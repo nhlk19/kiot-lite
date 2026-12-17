@@ -1,0 +1,879 @@
+@page "/inventory/stock-takes"
+@attribute [Authorize]
+@implements IDisposable
+@using System.Text.Json
+@inject StockTakeService StockTakeService
+@inject InventoryService InventoryService
+@inject ShellStateNotifier ShellNotifier
+@inject IJSRuntime JS
+
+<PageTitle>Kiểm kho — kiot</PageTitle>
+
+<div class="page-header">
+    <div class="page-title-wrap">
+        <h1>Kiểm kho &amp; Cân bằng Tồn</h1>
+    </div>
+    <div class="page-actions">
+        <button type="button" class="btn btn-primary" id="st-new-btn" @onclick="StartNewStockTakeAsync">
+            + Tạo phiếu kiểm kho mới
+        </button>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(_actionTitle))
+{
+    <div id="st-action-banner" class="action-result-banner @(_actionTone == "blue" ? "tone-blue" : "")">
+        <div>
+            <div class="font-bold">@_actionTitle</div>
+            @if (!string.IsNullOrWhiteSpace(_actionDetail))
+            {
+                <div class="text-xs text-muted">@_actionDetail</div>
+            }
+        </div>
+        <div class="action-result-actions">
+            <a class="btn btn-sm btn-primary" href="/products">Xem Tồn kho mới →</a>
+            @if (_actionShowNewButton)
+            {
+                <button type="button" class="btn btn-sm btn-outline" @onclick="StartNewStockTakeAsync">+ Tạo phiếu kiểm tiếp theo</button>
+            }
+            <button type="button" class="btn btn-ghost btn-sm" @onclick="() => _actionTitle = null">✕</button>
+        </div>
+    </div>
+}
+
+<div class="grid-split-wide">
+    <!-- Left: Stock take list -->
+    <section class="card">
+        <div class="card-header">
+            <h3 class="card-title">Danh sách Phiếu kiểm kho</h3>
+        </div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Mã &amp; Phạm vi</th>
+                        <th class="text-right">Lệch giá trị</th>
+                        <th>Trạng thái</th>
+                    </tr>
+                </thead>
+                <tbody id="st-list-tbody">
+                    @if (_list.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="3" class="text-center text-muted" style="padding:24px;">
+                                Chưa có phiếu kiểm kho nào.
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var s in _list)
+                        {
+                            var isFlash = _activeId == s.Id || (!string.IsNullOrWhiteSpace(_flashCode) && _flashCode == s.Code);
+                            var scopeLabel = s.ScopeType switch
+                            {
+                                StockTakeScopeTypes.All => "Toàn kho • Tất cả kệ",
+                                StockTakeScopeTypes.Custom => "Tùy chọn • Chọn SKU",
+                                _ => $"Theo Vị trí kệ • {s.ScopeLocation ?? "—"}"
+                            };
+                            <tr style="cursor:pointer;"
+                                class="@(isFlash ? "row-flash row-highlight-saved" : "")"
+                                @onclick="() => SelectStockTakeAsync(s.Id)">
+                                <td>
+                                    <div class="font-bold">@s.Code</div>
+                                    <div class="text-xs text-muted">@scopeLabel</div>
+                                </td>
+                                <td class="text-right font-semibold @(s.TotalDiffValue < 0m ? "text-red" : s.TotalDiffValue > 0m ? "text-green" : "text-muted")">
+                                    @FormatHelpers.Vnd(s.TotalDiffValue)
+                                </td>
+                                <td>
+                                    @if (s.Status == DocumentStatuses.Balanced)
+                                    {
+                                        <span class="badge badge-green">Đã cân bằng</span>
+                                    }
+                                    else if (s.Status == DocumentStatuses.Cancelled)
+                                    {
+                                        <span class="badge badge-gray">Đã hủy</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge badge-amber">Đang kiểm</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- Right: Active Stock Take Form -->
+    <section class="card">
+        <div class="card-header">
+            <h3 class="card-title">
+                Phiếu kiểm: <span class="text-green" id="st-active-code">@_activeCodeDisplay</span>
+            </h3>
+            @if (_activeStatus == DocumentStatuses.Balanced)
+            {
+                <span class="badge badge-green" id="st-status-badge">Đã cân bằng</span>
+            }
+            else if (_activeStatus == DocumentStatuses.Cancelled)
+            {
+                <span class="badge badge-gray" id="st-status-badge">Đã hủy</span>
+            }
+            else
+            {
+                <span class="badge badge-amber" id="st-status-badge">Đang kiểm</span>
+            }
+        </div>
+        <div class="card-body">
+            @if (_reservedViolations.Count > 0)
+            {
+                <div id="st-reserved-block-err" class="alert alert-red mb-3">
+                    <div>
+                        @foreach (var v in _reservedViolations)
+                        {
+                            <div>
+                                <strong>Không thể cân bằng kho:</strong> @v.ProductName có số lượng đếm
+                                (@FormatHelpers.Qty(v.ActualBaseQty) @v.BaseUomName) thấp hơn hàng đang giữ chỗ
+                                (@FormatHelpers.Qty(v.ReservedQty) @v.BaseUomName
+                                @if (v.HoldingOrders.Count > 0)
+                                {
+                                    <span> tại đơn </span>
+                                    @for (var hi = 0; hi < v.HoldingOrders.Count; hi++)
+                                    {
+                                        var h = v.HoldingOrders[hi];
+                                        if (hi > 0) { <span>, </span> }
+                                        <a href="/orders?open=@h.OrderId" style="text-decoration:underline;font-weight:700;">@h.OrderCode</a>
+                                    }
+                                }
+                                ). Hãy hủy giữ hàng trước khi cân bằng!
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+            else if (!string.IsNullOrWhiteSpace(_errorMessage))
+            {
+                <div class="alert alert-red mb-3">
+                    <span>@_errorMessage</span>
+                </div>
+            }
+
+            <div class="grid-3 mb-4" style="gap:10px;align-items:end;">
+                <div class="form-group">
+                    <label class="form-label">Phạm vi kiểm</label>
+                    <select class="select"
+                            id="st-scope-type"
+                            disabled="@IsReadOnly"
+                            value="@_scopeType"
+                            @onchange="OnScopeTypeChangedAsync">
+                        <option value="@StockTakeScopeTypes.Location">Theo Vị trí kệ</option>
+                        <option value="@StockTakeScopeTypes.All">Toàn kho</option>
+                        <option value="@StockTakeScopeTypes.Custom">Tùy chọn (chọn từng SP)</option>
+                    </select>
+                </div>
+
+                @if (_scopeType == StockTakeScopeTypes.Location)
+                {
+                    <div class="form-group" id="st-loc-group">
+                        <label class="form-label">Chọn Vị trí kệ</label>
+                        <select class="select"
+                                id="st-scope-loc"
+                                disabled="@IsReadOnly"
+                                value="@_scopeLocation"
+                                @onchange="OnScopeLocationChangedAsync">
+                            @if (_locations.Count == 0)
+                            {
+                                <option value="">-- Chưa có vị trí kệ --</option>
+                            }
+                            else
+                            {
+                                @foreach (var loc in _locations)
+                                {
+                                    <option value="@loc">@loc</option>
+                                }
+                            }
+                        </select>
+                    </div>
+                }
+                else if (_scopeType == StockTakeScopeTypes.Custom)
+                {
+                    <div class="form-group">
+                        <label class="form-label">Thêm sản phẩm vào phiếu</label>
+                        <select @key="_customSelectKey"
+                                class="select"
+                                disabled="@IsReadOnly"
+                                value="@_customAddProductId"
+                                @onchange="OnCustomProductPickedAsync">
+                            <option value="0">-- Chọn SKU cần kiểm --</option>
+                            @foreach (var ap in _allActiveProducts)
+                            {
+                                <option value="@ap.ProductId">@ap.Sku — @ap.Name</option>
+                            }
+                        </select>
+                    </div>
+                }
+
+                <button type="button"
+                        class="btn btn-soft"
+                        id="st-load-btn"
+                        disabled="@IsReadOnly"
+                        @onclick="LoadScopeRowsAsync">
+                    Tải danh sách hàng
+                </button>
+            </div>
+
+            @{
+                var showDeleteCol = _scopeType == StockTakeScopeTypes.Custom && !IsReadOnly;
+            }
+            <div class="table-wrap mb-4">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Sản phẩm &amp; Vị trí</th>
+                            <th class="text-right">Tồn máy / Giữ chỗ</th>
+                            <th>ĐVT đếm</th>
+                            <th class="text-right">SL đếm được *</th>
+                            <th class="text-right">Chênh lệch</th>
+                            <th class="text-right">Giá trị lệch</th>
+                            @if (showDeleteCol)
+                            {
+                                <th></th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody id="st-items-tbody">
+                        @if (_rows.Count == 0)
+                        {
+                            <tr>
+                                <td colspan="@(showDeleteCol ? 7 : 6)" class="text-center text-muted" style="padding:24px;">
+                                    Chưa có sản phẩm trong phạm vi kiểm. Chọn phạm vi khác hoặc bấm <strong>Tải danh sách hàng</strong>.
+                                </td>
+                            </tr>
+                        }
+                        else
+                        {
+                            @for (var i = 0; i < _rows.Count; i++)
+                            {
+                                var idx = i;
+                                var row = _rows[idx];
+                                var uom = row.Uoms.FirstOrDefault(u => u.Id == row.CountedUomId) ?? row.Uoms.FirstOrDefault();
+                                var factor = uom?.Factor ?? 1m;
+                                var actualBase = IsReadOnly ? row.LockedActualBaseQty : MoneyMath.RoundQty(row.CountedQty * factor);
+                                var diffBase = IsReadOnly ? row.LockedDiffBaseQty : (actualBase - row.SystemOnHandQty);
+                                var diffVal = IsReadOnly ? row.LockedDiffValue : MoneyMath.RoundVnd(diffBase * row.AvgCostPrice);
+                                var belowReserved = !IsReadOnly && actualBase < row.ReservedQty;
+
+                                <tr data-st-row="@idx">
+                                    <td>
+                                        <div class="font-semibold">@row.Name</div>
+                                        <div class="text-xs text-muted">@row.Sku • <strong>@row.StorageLocation</strong></div>
+                                    </td>
+                                    <td class="text-right">
+                                        <div><strong>@FormatHelpers.Qty(row.SystemOnHandQty)</strong> @row.BaseUomName</div>
+                                        <div class="text-xs text-amber">Giữ chỗ: @FormatHelpers.Qty(row.ReservedQty)</div>
+                                    </td>
+                                    <td>
+                                        <select class="select"
+                                                style="min-height:34px;min-width:110px;"
+                                                disabled="@IsReadOnly"
+                                                value="@row.CountedUomId"
+                                                @onchange="e => OnRowUomChangedAsync(idx, e)">
+                                            @foreach (var u in row.Uoms)
+                                            {
+                                                <option value="@u.Id">@u.UomName</option>
+                                            }
+                                        </select>
+                                    </td>
+                                    <td class="text-right">
+                                        <input type="number"
+                                               min="0"
+                                               step="any"
+                                               class="@(belowReserved ? "input is-invalid" : "input")"
+                                               disabled="@IsReadOnly"
+                                               value="@row.CountedQty"
+                                               style="width:90px;text-align:right;min-height:34px;"
+                                               @oninput="e => OnRowCountInputAsync(idx, e)" />
+                                        @if (belowReserved)
+                                        {
+                                            <div class="field-error">
+                                                Thực tế &lt; Giữ chỗ (@FormatHelpers.Qty(row.ReservedQty))!
+                                            </div>
+                                        }
+                                    </td>
+                                    <td class="text-right font-bold @(diffBase < 0m ? "text-red" : diffBase > 0m ? "text-green" : "text-muted")">
+                                        @(diffBase > 0m ? "+" : "")@FormatHelpers.Qty(diffBase) @row.BaseUomName
+                                    </td>
+                                    <td class="text-right font-bold @(diffVal < 0m ? "text-red" : diffVal > 0m ? "text-green" : "text-muted")">
+                                        @FormatHelpers.Vnd(diffVal)
+                                    </td>
+                                    @if (showDeleteCol)
+                                    {
+                                        <td class="text-right">
+                                            <button type="button"
+                                                    class="btn btn-ghost btn-sm text-red"
+                                                    title="Bỏ sản phẩm khỏi phiếu kiểm"
+                                                    @onclick="() => RemoveCustomRowAsync(idx)">
+                                                ✕
+                                            </button>
+                                        </td>
+                                    }
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            @{
+                var totalDiffVal = ComputeTotalDiffValue();
+            }
+            <div class="flex justify-between items-center flex-wrap gap-3" style="background:#f0fdf4;border:1px solid #bbf7d0;padding:12px 16px;border-radius:12px;">
+                <div>
+                    <span class="text-sm">Chênh lệch giá trị:</span>
+                    <strong id="st-total-diff-val"
+                            class="@(totalDiffVal < 0m ? "text-red" : "text-green")"
+                            style="font-size:17px;margin-left:6px;">
+                        @FormatHelpers.Vnd(totalDiffVal)
+                    </strong>
+                </div>
+                <div class="flex gap-2 flex-wrap">
+                    @if (_activeId.HasValue && _activeStatus == DocumentStatuses.Draft)
+                    {
+                        <button type="button"
+                                class="btn btn-danger-outline"
+                                disabled="@_isBusy"
+                                @onclick="() => _showCancelConfirm = true">
+                            Hủy phiếu
+                        </button>
+                    }
+                    <button type="button"
+                            class="btn btn-outline"
+                            id="st-draft-btn"
+                            disabled="@(IsReadOnly || _isBusy || _rows.Count == 0)"
+                            @onclick="SaveDraftAsync">
+                        Lưu tạm
+                    </button>
+                    <button type="button"
+                            class="btn btn-primary"
+                            id="st-balance-btn"
+                            disabled="@(IsReadOnly || _isBusy || _rows.Count == 0)"
+                            @onclick="BalanceAsync">
+                        Hoàn thành &amp; Cân bằng kho
+                    </button>
+                </div>
+            </div>
+        </div>
+    </section>
+</div>
+
+<ConfirmModal Visible="@_showCancelConfirm"
+              Title="@($"Hủy phiếu kiểm {_activeCodeDisplay}?")"
+              Message="Phiếu kiểm nháp sẽ chuyển sang trạng thái Đã hủy và không làm thay đổi tồn kho."
+              ConfirmText="Hủy phiếu"
+              Tone="danger"
+              IsBusy="@_isBusy"
+              OnConfirm="ConfirmCancelAsync"
+              OnCancel="() => { if (!_isBusy) _showCancelConfirm = false; }" />
+
+@code {
+    private const string SessionDraftKey = "kiot_stock_take_draft_v1";
+
+    private int _customSelectKey;
+    private bool _disposed;
+
+    private List<StockTakeSummaryDto> _list = [];
+    private List<string> _locations = [];
+    private List<StockTakeProductDto> _allActiveProducts = [];
+    private List<RowState> _rows = [];
+
+    private long? _activeId;
+    private string _activeCodeDisplay = "Phiếu kiểm mới";
+    private string _activeStatus = DocumentStatuses.Draft;
+    private string _scopeType = StockTakeScopeTypes.Location;
+    private string _scopeLocation = string.Empty;
+    private long _customAddProductId;
+
+    private string? _flashCode;
+    private string? _errorMessage;
+    private List<StockReservedViolationDto> _reservedViolations = [];
+    private bool _isBusy;
+    private bool _showCancelConfirm;
+    private bool _checkedSessionDraft;
+
+    private string? _actionTitle;
+    private string? _actionDetail;
+    private string _actionTone = "green";
+    private bool _actionShowNewButton;
+
+    private bool IsReadOnly => _activeStatus != DocumentStatuses.Draft;
+
+    private sealed class RowState
+    {
+        public long ProductId { get; set; }
+        public string Sku { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string StorageLocation { get; set; } = string.Empty;
+        public string BaseUomName { get; set; } = string.Empty;
+        public decimal SystemOnHandQty { get; set; }
+        public decimal ReservedQty { get; set; }
+        public decimal AvgCostPrice { get; set; }
+        public long CountedUomId { get; set; }
+        public decimal CountedQty { get; set; }
+        public decimal LockedActualBaseQty { get; set; }
+        public decimal LockedDiffBaseQty { get; set; }
+        public decimal LockedDiffValue { get; set; }
+        public IReadOnlyList<PurchaseUomOptionDto> Uoms { get; set; } = [];
+    }
+
+    private sealed record SessionDraftSnapshot(
+        string ScopeType,
+        string ScopeLocation,
+        List<StockTakeItemInput> Items);
+
+    protected override async Task OnInitializedAsync()
+    {
+        ShellNotifier.EscapePressed += OnEscapePressed;
+        try
+        {
+            await LoadMetadataAsync();
+
+            var existingDraft = _list.FirstOrDefault(x => x.Status == DocumentStatuses.Draft);
+            if (existingDraft is not null)
+            {
+                await SelectStockTakeAsync(existingDraft.Id);
+            }
+            else
+            {
+                await LoadScopeRowsAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            ShellNotifier.ShowToast($"Không thể tải dữ liệu kiểm kho: {ex.Message}", "error");
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        ShellNotifier.EscapePressed -= OnEscapePressed;
+    }
+
+    private void OnEscapePressed()
+    {
+        if (_disposed || _isBusy) return;
+        if (_showCancelConfirm)
+        {
+            _showCancelConfirm = false;
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || _checkedSessionDraft)
+            return;
+
+        _checkedSessionDraft = true;
+        if (_activeId.HasValue)
+            return;
+
+        try
+        {
+            var raw = await JS.InvokeAsync<string?>("kiotInterop.loadSessionDraft", SessionDraftKey);
+            if (string.IsNullOrWhiteSpace(raw))
+                return;
+
+            var snap = JsonSerializer.Deserialize<SessionDraftSnapshot>(raw);
+            if (snap is null || snap.Items.Count == 0)
+                return;
+
+            var qtyByProd = snap.Items.ToDictionary(i => i.ProductId, i => i);
+            _scopeType = snap.ScopeType;
+            _scopeLocation = snap.ScopeLocation;
+            var products = await StockTakeService.LoadProductsForScopeAsync(
+                _scopeType,
+                _scopeLocation,
+                snap.Items.Select(i => i.ProductId).ToList());
+            _rows = products.Select(p =>
+            {
+                var row = ToRowState(p);
+                if (qtyByProd.TryGetValue(p.ProductId, out var saved))
+                {
+                    if (p.Uoms.Any(u => u.Id == saved.CountedUomId))
+                        row.CountedUomId = saved.CountedUomId;
+                    row.CountedQty = saved.CountedQty;
+                }
+                return row;
+            }).ToList();
+            StateHasChanged();
+        }
+        catch
+        {
+            // Ignore corrupt/unavailable sessionStorage
+        }
+    }
+
+    private async Task LoadMetadataAsync()
+    {
+        _list = (await StockTakeService.GetListAsync()).ToList();
+        _locations = (await InventoryService.GetStorageLocationSuggestionsAsync()).ToList();
+        _allActiveProducts = (await StockTakeService.LoadProductsForScopeAsync(StockTakeScopeTypes.All, null)).ToList();
+
+        if (string.IsNullOrWhiteSpace(_scopeLocation) && _locations.Count > 0)
+            _scopeLocation = _locations[0];
+        if (_locations.Count == 0)
+            _scopeType = StockTakeScopeTypes.All;
+    }
+
+    private async Task SelectStockTakeAsync(long id)
+    {
+        _errorMessage = null;
+        _reservedViolations = [];
+        try
+        {
+            var detail = await StockTakeService.GetDetailAsync(id);
+            if (detail is null) return;
+
+            _activeId = detail.Id;
+            _activeCodeDisplay = detail.Code;
+            _activeStatus = detail.Status;
+            _scopeType = detail.ScopeType;
+            _scopeLocation = detail.ScopeLocation ?? (_locations.FirstOrDefault() ?? string.Empty);
+            _flashCode = detail.Code;
+
+            _rows = detail.Items.Select(i => new RowState
+            {
+                ProductId = i.ProductId,
+                Sku = i.Sku,
+                Name = i.Name,
+                StorageLocation = i.StorageLocation,
+                BaseUomName = i.BaseUomName,
+                SystemOnHandQty = i.SystemOnHandQty,
+                ReservedQty = i.ReservedQty,
+                AvgCostPrice = i.AvgCostPrice,
+                CountedUomId = i.CountedUomId,
+                CountedQty = i.CountedQty,
+                LockedActualBaseQty = i.ActualBaseQty,
+                LockedDiffBaseQty = i.DiffBaseQty,
+                LockedDiffValue = i.DiffValue,
+                Uoms = i.Uoms
+            }).ToList();
+        }
+        catch (Exception ex)
+        {
+            ShellNotifier.ShowToast($"Không thể mở phiếu kiểm kho: {ex.Message}", "error");
+        }
+    }
+
+    private async Task StartNewStockTakeAsync()
+    {
+        _errorMessage = null;
+        _reservedViolations = [];
+        _actionTitle = null;
+        _activeId = null;
+        _activeCodeDisplay = "Phiếu kiểm mới";
+        _activeStatus = DocumentStatuses.Draft;
+        _flashCode = null;
+        _scopeType = _locations.Count > 0 ? StockTakeScopeTypes.Location : StockTakeScopeTypes.All;
+        if (string.IsNullOrWhiteSpace(_scopeLocation) && _locations.Count > 0)
+            _scopeLocation = _locations[0];
+
+        await ClearSessionDraftAsync();
+        await LoadScopeRowsAsync();
+        ShellNotifier.ShowToast("Đã khởi tạo phiếu kiểm kho mới.", "success");
+    }
+
+    private async Task OnScopeTypeChangedAsync(ChangeEventArgs e)
+    {
+        _scopeType = e.Value?.ToString() ?? StockTakeScopeTypes.All;
+        _reservedViolations = [];
+        _errorMessage = null;
+        await LoadScopeRowsAsync();
+    }
+
+    private async Task OnScopeLocationChangedAsync(ChangeEventArgs e)
+    {
+        _scopeLocation = e.Value?.ToString() ?? string.Empty;
+        _reservedViolations = [];
+        _errorMessage = null;
+        await LoadScopeRowsAsync();
+    }
+
+    private async Task LoadScopeRowsAsync()
+    {
+        try
+        {
+            var customIds = _scopeType == StockTakeScopeTypes.Custom
+                ? _rows.Select(r => r.ProductId).ToList()
+                : null;
+
+            var prods = await StockTakeService.LoadProductsForScopeAsync(_scopeType, _scopeLocation, customIds);
+            _rows = prods.Select(ToRowState).ToList();
+            await PersistSessionDraftIfUnsavedAsync();
+        }
+        catch (Exception ex)
+        {
+            ShellNotifier.ShowToast($"Lỗi tải danh sách hàng kiểm: {ex.Message}", "error");
+        }
+    }
+
+    private async Task OnCustomProductPickedAsync(ChangeEventArgs e)
+    {
+        if (!long.TryParse(e.Value?.ToString(), out var prodId) || prodId <= 0)
+            return;
+
+        _customAddProductId = 0L;
+        _customSelectKey++;
+        if (_rows.Any(r => r.ProductId == prodId))
+        {
+            ShellNotifier.ShowToast("Sản phẩm này đã có trong phiếu kiểm.", "warning");
+            return;
+        }
+
+        var prod = _allActiveProducts.FirstOrDefault(p => p.ProductId == prodId);
+        if (prod is not null)
+        {
+            _rows.Add(ToRowState(prod));
+            await PersistSessionDraftIfUnsavedAsync();
+        }
+    }
+
+    private async Task RemoveCustomRowAsync(int index)
+    {
+        if (IsReadOnly || index < 0 || index >= _rows.Count)
+            return;
+
+        _rows.RemoveAt(index);
+        _reservedViolations = [];
+        _errorMessage = null;
+        if (_rows.Count == 0)
+            await ClearSessionDraftAsync();
+        else
+            await PersistSessionDraftIfUnsavedAsync();
+    }
+
+    private async Task OnRowUomChangedAsync(int index, ChangeEventArgs e)
+    {
+        if (index < 0 || index >= _rows.Count) return;
+        if (!long.TryParse(e.Value?.ToString(), out var newUomId)) return;
+
+        var row = _rows[index];
+        var oldUom = row.Uoms.FirstOrDefault(u => u.Id == row.CountedUomId);
+        var newUom = row.Uoms.FirstOrDefault(u => u.Id == newUomId);
+        if (oldUom is null || newUom is null || newUom.Factor <= 0m) return;
+
+        var curBase = row.CountedQty * oldUom.Factor;
+        row.CountedUomId = newUom.Id;
+        row.CountedQty = MoneyMath.RoundQty(curBase / newUom.Factor);
+        await PersistSessionDraftIfUnsavedAsync();
+    }
+
+    private async Task OnRowCountInputAsync(int index, ChangeEventArgs e)
+    {
+        if (index < 0 || index >= _rows.Count) return;
+        _reservedViolations = [];
+        _errorMessage = null;
+        var raw = e.Value?.ToString();
+        if (string.IsNullOrWhiteSpace(raw))
+            _rows[index].CountedQty = 0m;
+        else if (decimal.TryParse(raw, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
+            _rows[index].CountedQty = Math.Max(0m, parsed);
+
+        await PersistSessionDraftIfUnsavedAsync();
+    }
+
+    private async Task SaveDraftAsync()
+    {
+        if (_isBusy) return;
+        _errorMessage = null;
+        _reservedViolations = [];
+        _isBusy = true;
+        try
+        {
+            var res = await StockTakeService.SaveDraftAsync(BuildRequest());
+            if (!res.Success)
+            {
+                _errorMessage = res.Error!.Message;
+                ShellNotifier.ShowToast(_errorMessage, "error");
+                return;
+            }
+
+            var data = res.Data!;
+            await ClearSessionDraftAsync();
+            await LoadMetadataAsync();
+            await SelectStockTakeAsync(data.Id);
+            _flashCode = data.Code;
+            _actionTone = "blue";
+            _actionShowNewButton = false;
+            _actionTitle = $"Đã lưu tạm phiếu kiểm {data.Code}!";
+            _actionDetail = "Phiếu kiểm đang nằm ở danh sách bên trái (chưa cộng/trừ tồn kho).";
+            ShellNotifier.ShowToast($"Đã lưu tạm phiếu {data.Code}.", "success");
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+            ShellNotifier.ShowToast($"Lỗi lưu tạm phiếu kiểm: {ex.Message}", "error");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task BalanceAsync()
+    {
+        if (_isBusy) return;
+        _errorMessage = null;
+        _reservedViolations = [];
+        _isBusy = true;
+        try
+        {
+            var res = await StockTakeService.BalanceAsync(BuildRequest());
+            if (!res.Success)
+            {
+                if (res.Error!.Code == DomainErrorCodes.StockBelowReserved
+                    && res.Error.Details is IReadOnlyList<StockReservedViolationDto> violations)
+                {
+                    _reservedViolations = violations.ToList();
+                }
+                else
+                {
+                    _errorMessage = res.Error.Message;
+                }
+                ShellNotifier.ShowToast(res.Error.Message, "error");
+                return;
+            }
+
+            var data = res.Data!;
+            await ClearSessionDraftAsync();
+            await LoadMetadataAsync();
+            await SelectStockTakeAsync(data.Id);
+            _flashCode = data.Code;
+            _actionTone = "green";
+            _actionShowNewButton = true;
+            _actionTitle = $"Đã cân bằng tồn kho theo phiếu {data.Code}!";
+            _actionDetail = "Số lượng thực tế mới đã được cập nhật vào kho hàng.";
+            ShellNotifier.NotifyShellContextChanged();
+            ShellNotifier.ShowToast($"Đã cân bằng tồn kho & lưu phiếu {data.Code}!", "success");
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+            ShellNotifier.ShowToast($"Lỗi cân bằng tồn kho: {ex.Message}", "error");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task ConfirmCancelAsync()
+    {
+        if (_isBusy) return;
+        _showCancelConfirm = false;
+        if (!_activeId.HasValue) return;
+
+        _isBusy = true;
+        try
+        {
+            var res = await StockTakeService.CancelAsync(_activeId.Value);
+            if (!res.Success)
+            {
+                ShellNotifier.ShowToast(res.Error!.Message, "error");
+                return;
+            }
+
+            await LoadMetadataAsync();
+            await SelectStockTakeAsync(_activeId.Value);
+            ShellNotifier.ShowToast($"Đã hủy phiếu kiểm {_activeCodeDisplay}.", "warning");
+        }
+        catch (Exception ex)
+        {
+            ShellNotifier.ShowToast($"Lỗi hủy phiếu kiểm: {ex.Message}", "error");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private SaveStockTakeRequest BuildRequest() => new(
+        Id: _activeId,
+        ScopeType: _scopeType,
+        ScopeLocation: _scopeType == StockTakeScopeTypes.Location ? _scopeLocation : null,
+        Note: null,
+        Items: _rows.Select(r => new StockTakeItemInput(r.ProductId, r.CountedUomId, r.CountedQty)).ToList());
+
+    private decimal ComputeTotalDiffValue()
+    {
+        decimal total = 0m;
+        foreach (var r in _rows)
+        {
+            if (IsReadOnly)
+            {
+                total += r.LockedDiffValue;
+                continue;
+            }
+            var factor = r.Uoms.FirstOrDefault(u => u.Id == r.CountedUomId)?.Factor ?? 1m;
+            var actualBase = MoneyMath.RoundQty(r.CountedQty * factor);
+            var diffBase = actualBase - r.SystemOnHandQty;
+            total += MoneyMath.RoundVnd(diffBase * r.AvgCostPrice);
+        }
+        return total;
+    }
+
+    private async Task PersistSessionDraftIfUnsavedAsync()
+    {
+        if (_activeId.HasValue || _rows.Count == 0)
+            return;
+
+        try
+        {
+            var snap = new SessionDraftSnapshot(
+                _scopeType,
+                _scopeLocation,
+                _rows.Select(r => new StockTakeItemInput(r.ProductId, r.CountedUomId, r.CountedQty)).ToList());
+            var json = JsonSerializer.Serialize(snap);
+            await JS.InvokeVoidAsync("kiotInterop.saveSessionDraft", SessionDraftKey, json);
+        }
+        catch
+        {
+            // Ignore prerender or unavailable JS
+        }
+    }
+
+    private async Task ClearSessionDraftAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("kiotInterop.removeSessionDraft", SessionDraftKey);
+        }
+        catch
+        {
+            // Ignore prerender or unavailable JS
+        }
+    }
+
+    private static RowState ToRowState(StockTakeProductDto p)
+    {
+        var baseUomId = p.Uoms.FirstOrDefault(u => u.IsBase)?.Id ?? (p.Uoms.FirstOrDefault()?.Id ?? 0L);
+        return new RowState
+        {
+            ProductId = p.ProductId,
+            Sku = p.Sku,
+            Name = p.Name,
+            StorageLocation = p.StorageLocation,
+            BaseUomName = p.BaseUomName,
+            SystemOnHandQty = p.OnHandQty,
+            ReservedQty = p.ReservedQty,
+            AvgCostPrice = p.AvgCostPrice,
+            CountedUomId = baseUomId,
+            CountedQty = p.OnHandQty,
+            Uoms = p.Uoms
+        };
+    }
+}

@@ -1,0 +1,12 @@
+@inject NavigationManager Navigation
+
+@code {
+    protected override void OnInitialized()
+    {
+        var rel = "/" + Navigation.ToBaseRelativePath(Navigation.Uri).TrimStart('/');
+        var url = rel is "/" or "/login"
+            ? "/login"
+            : $"/login?ReturnUrl={Uri.EscapeDataString(rel)}";
+        Navigation.NavigateTo(url, forceLoad: true);
+    }
+}

@@ -263,10 +263,11 @@ Khi phiếu nhập có `n` dòng hàng (`i = 1..n`) và tổng chiết khấu ph
 - Mọi tab đều có nút **`Xuất Excel (.xlsx)`** và **`Xuất CSV`**.
 
 ### `MH-13` — Cài đặt Cửa hàng (`/settings`)
-- **Tab 1 — Thông tin Cửa hàng & Mẫu in:** Tên shop, SĐT, Địa chỉ, Logo (upload lên MinIO), Khổ in mặc định (`A4`, `A5`, `K80`), Lời cảm ơn cuối bill, Cấu hình tài khoản nhận **VietQR** (Ngân hàng, Số TK, Tên chủ TK).
-- **Tab 2 — Tài khoản Sổ quỹ (Ví tiền):** Xem/thêm/sửa tên, số tài khoản và **Số dư đầu kỳ** các ví (`CASH`, `BUSINESS_BANK`, `E_WALLET`), hoặc chuyển `INACTIVE` ví không dùng nữa (không xóa cứng nếu đã có giao dịch).
-- **Tab 3 — Danh mục dùng chung:** Quản lý `Nhóm hàng`, `ĐVT gợi ý`, `Danh mục chi phí vận hành` (kèm mặc định `include_in_pnl` & `segment_scope`), `Vị trí kệ gợi ý`.
-- **Tab 4 — Bảo mật & Sao lưu:** Đổi mật khẩu tài khoản Chủ shop; nút **`Sao lưu dữ liệu ngay`** (tạo gói backup đồng bộ PostgreSQL + MinIO để tải về hoặc kiểm tra trạng thái bản sao lưu định kỳ).
+- **Tab 1 — Tài khoản Admin (`VT-01`):** Sửa tên hiển thị, SĐT và đổi mật khẩu tài khoản Chủ shop duy nhất.
+- **Tab 2 — Danh mục dùng chung:** Quản lý `Nhóm hàng`, `Vị trí kệ kho`, `ĐVT mẫu`, `Danh mục chi phí cửa hàng` (kèm mặc định `include_in_pnl` & `segment_scope`), `Loại phí mua hàng`, `Nhóm khách hàng` (hạn mức & kỳ hạn mặc định), `Ngân hàng VietQR`.
+- **Tab 3 — Ví tiền Sổ quỹ:** Xem/thêm/sửa tên, số tài khoản và **Số dư đầu kỳ** các ví (`CASH`, `BUSINESS_BANK`, `E_WALLET`), hoặc chuyển `INACTIVE` ví không dùng nữa (không xóa cứng nếu đã có giao dịch).
+- **Tab 4 — Cửa hàng, Mẫu in & VietQR:** Tên shop, SĐT, Địa chỉ, Logo (upload lên MinIO), Khổ in mặc định (`A4`, `A5`, `K80`), Lời cảm ơn cuối bill, Cấu hình tài khoản nhận **VietQR** (Ngân hàng, Số TK, Tên chủ TK).
+- **Tab 5 — Sao lưu & Dữ liệu:** Nút **`Sao lưu dữ liệu ngay`** (tạo gói backup đồng bộ PostgreSQL + MinIO để tải về hoặc kiểm tra trạng thái bản sao lưu định kỳ) và khôi phục từ bản dự phòng.
 
 ---
 

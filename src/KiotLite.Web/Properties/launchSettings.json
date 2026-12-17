@@ -1,0 +1,21 @@
+{
+  "profiles": {
+    "KiotLite.Web": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:61639;http://localhost:61640"
+    },
+    "KiotLite.Web (Seed Demo)": {
+      "commandName": "Project",
+      "commandLineArgs": "--seed-demo",
+      "launchBrowser": true,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:61639;http://localhost:61640"
+    }
+  }
+}

@@ -1,0 +1,1822 @@
+@page "/pos"
+@page "/pos/{OrderId:long}"
+@attribute [Authorize]
+@implements IDisposable
+@using System.Text.Json
+@inject SalesService SalesService
+@inject PricingService PricingService
+@inject ShellStateNotifier ShellNotifier
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
+
+<PageTitle>Bán hàng POS — kiot</PageTitle>
+
+<div class="page-header compact-mobile" style="margin-bottom:12px;">
+    <div class="page-title-wrap">
+        <h1>
+            Bán hàng tại quầy
+            @if (!string.IsNullOrWhiteSpace(_editingCode))
+            {
+                <span class="badge badge-gray" style="margin-left:8px;">Nháp @_editingCode</span>
+            }
+        </h1>
+    </div>
+    <div class="page-actions">
+        <div class="action-cluster">
+            <button type="button" class="btn btn-outline btn-sm" id="pos-reset-btn" @onclick="ResetOrderAsync">Đơn mới</button>
+            <a class="btn btn-soft btn-sm hide-mobile" href="/orders">Danh sách đơn</a>
+        </div>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(_bannerTitle))
+{
+    <div id="pos-action-banner" class="action-banner @(_bannerTone == "amber" ? "banner-amber" : "") mb-3">
+        <div>
+            <div class="font-bold">@_bannerTitle</div>
+            <div class="text-xs text-muted">@_bannerDetail</div>
+        </div>
+        <div class="flex items-center gap-2">
+            @if (_lastSavedOrderId.HasValue)
+            {
+                <button type="button" class="btn btn-soft btn-sm" @onclick="() => OpenInvoiceAsync(_lastSavedOrderId.Value)">Xem / In Hóa đơn</button>
+                <a class="btn btn-outline btn-sm" href="/orders?highlight=@Uri.EscapeDataString(_lastSavedOrderCode ?? "")">Xem Danh sách đơn</a>
+            }
+            <button type="button" class="btn btn-ghost btn-sm" @onclick="() => _bannerTitle = null">✕</button>
+        </div>
+    </div>
+}
+
+<!-- Mobile 2 Tabs Switcher -->
+<div class="tabs-pills pos-mobile-tabs w-full" id="pos-mobile-tabs">
+    <button type="button"
+            class="tab-btn @(_mobileTab == "cart" ? "active" : "")"
+            style="flex:1;"
+            @onclick='() => _mobileTab = "cart"'>
+        1. Chọn hàng &amp; Giỏ (<span id="mob-cart-count">@_cart.Count</span>)
+    </button>
+    <button type="button"
+            class="tab-btn @(_mobileTab == "pay" ? "active" : "")"
+            style="flex:1;"
+            @onclick='() => _mobileTab = "pay"'>
+        2. Khách &amp; Thanh toán
+    </button>
+</div>
+
+<div class="pos-layout" @onclick="CloseDropdowns">
+    <!-- LEFT COLUMN: Product Search & Cart Lines -->
+    <section class="card @(_mobileTab == "pay" ? "pos-col-hidden-mobile" : "")" id="pos-col-cart">
+        <div class="card-header" style="gap:10px;">
+            <div class="pos-search-wrap" @onclick:stopPropagation="true">
+                <div class="filter-search" style="min-width:0;width:100%;">
+                    <span id="pos-search-icon"><KiotIcon Name="search" Size="16" /></span>
+                    <input class="@_vPos.InputClass("cart")"
+                           id="pos-product-search"
+                           type="search"
+                           autocomplete="off"
+                           placeholder="@(_scannerMode ? "Quét mã vạch hoặc gõ mã hàng rồi nhấn Enter..." : "Tìm tên hàng, mã hàng hoặc vị trí kệ...")"
+                           style="height:42px;"
+                           value="@_productQuery"
+                           @oninput="OnProductSearchInputAsync"
+                           @onfocus="OnProductSearchFocusAsync"
+                           @onkeydown="OnProductSearchKeyDownAsync" />
+                </div>
+                @if (_vPos.Get("cart") is { } cartErr)
+                {
+                    <div class="field-error" style="margin-top:4px;">@cartErr</div>
+                }
+                <div class="pos-dropdown @(_productDropdownOpen ? "open" : "")" id="pos-product-dropdown">
+                    @if (_productHits.Count == 0)
+                    {
+                        <div style="padding:14px;text-align:center;color:#64748b;">Không tìm thấy sản phẩm phù hợp</div>
+                    }
+                    else
+                    {
+                        @foreach (var p in _productHits)
+                        {
+                            var outStock = p.AvailableQty <= 0m;
+                            <div class="pos-pick-row @(outStock ? "out-stock" : "")"
+                                 @onclick="() => AddProductToCartAsync(p)">
+                                <div class="flex items-center gap-2">
+                                    <div class="thumb-box">
+                                        @if (!string.IsNullOrEmpty(p.PrimaryThumbKey))
+                                        {
+                                            <img src="/api/files/@p.PrimaryThumbKey" alt="@p.Name" style="width:44px;height:44px;object-fit:cover;" />
+                                        }
+                                        else
+                                        {
+                                            <ProductThumbSvg Label="@p.Name" Size="44" />
+                                        }
+                                    </div>
+                                    <div>
+                                        <div class="font-semibold text-sm">@p.Name</div>
+                                        <div class="text-xs text-muted">
+                                            @p.Sku • <strong>@p.StorageLocation</strong> •
+                                            @if (outStock)
+                                            {
+                                                <span class="badge badge-red">Hết khả dụng</span>
+                                            }
+                                            else
+                                            {
+                                                <span>Khả dụng: <strong class="text-green">@FormatHelpers.Qty(p.AvailableQty) @p.BaseUomName</strong></span>
+                                            }
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="text-right">
+                                    <div class="font-bold text-green">@FormatHelpers.Vnd(p.ResolvedUnitPrice)</div>
+                                    <div class="text-xs text-muted">/@p.BaseUomName (@p.RuleLabel)</div>
+                                </div>
+                            </div>
+                        }
+                    }
+                </div>
+            </div>
+            <label class="switch-wrap text-xs text-muted hide-mobile" title="Dùng khi có máy quét mã vạch">
+                <input type="checkbox" class="switch-input" id="pos-scanner-mode" @bind="_scannerMode" @bind:after="OnScannerToggleAsync" />
+                <span>Mã vạch</span>
+            </label>
+        </div>
+
+        @if (_quickProducts.Count > 0)
+        {
+            <div id="pos-quick-chips" class="pos-quick-chips-row" style="padding:10px 18px;background:#f0fdf4;border-bottom:1px solid #dcfce7;">
+                <span class="text-xs font-bold text-green hide-mobile">Chọn nhanh:</span>
+                @foreach (var qp in _quickProducts)
+                {
+                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => AddProductToCartAsync(qp)">
+                        + @qp.Sku (@qp.StorageLocation)
+                    </button>
+                }
+            </div>
+        }
+
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Hàng hóa</th>
+                        <th>Đơn vị</th>
+                        <th class="text-center">Số lượng</th>
+                        <th class="text-right">Đơn giá</th>
+                        <th class="text-right hide-mobile">Giảm giá</th>
+                        <th class="text-right">Thành tiền</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody id="pos-cart-tbody">
+                    @if (_cart.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="7" class="text-center" style="padding:36px;color:#64748b;">
+                                Giỏ hàng trống — hãy gõ tìm tên sản phẩm, vị trí kệ hoặc bấm nút chọn nhanh ở trên.
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @for (var idx = 0; idx < _cart.Count; idx++)
+                        {
+                            var rowIndex = idx;
+                            var line = _cart[rowIndex];
+                            var uom = line.SaleUoms.FirstOrDefault(u => u.Id == line.UomId) ?? line.SaleUoms.FirstOrDefault();
+                            var baseQty = MoneyMath.RoundQty(line.Qty * (uom?.Factor ?? 1m));
+                            var overAvail = baseQty > line.AvailableQty;
+                            var lineTotal = ComputeLineTotal(line);
+                            var flash = _flashProductId == line.ProductId;
+
+                            <tr class="@(flash ? "row-flash" : "")">
+                                <td>
+                                    <div class="flex items-center gap-2">
+                                        <div class="thumb-box hide-mobile">
+                                            @if (!string.IsNullOrEmpty(line.PrimaryThumbKey))
+                                            {
+                                                <img src="/api/files/@line.PrimaryThumbKey" alt="@line.ProductName" style="width:44px;height:44px;object-fit:cover;" />
+                                            }
+                                            else
+                                            {
+                                                <ProductThumbSvg Label="@line.ProductName" Size="44" />
+                                            }
+                                        </div>
+                                        <div>
+                                            <div class="font-semibold" style="max-width:210px;">@line.ProductName</div>
+                                            <div class="text-xs text-muted">
+                                                @line.ProductSku • <strong>@line.StorageLocation</strong> •
+                                                Khả dụng: <strong class="@(overAvail ? "text-red" : "text-green")">@FormatHelpers.Qty(line.AvailableQty) @line.BaseUomName</strong>
+                                            </div>
+                                            @if (overAvail)
+                                            {
+                                                <div class="text-xs text-red font-bold">
+                                                    Vượt tồn khả dụng (@FormatHelpers.Qty(baseQty) &gt; @FormatHelpers.Qty(line.AvailableQty))!
+                                                </div>
+                                            }
+                                        </div>
+                                    </div>
+                                </td>
+                                <td>
+                                    <select class="select pos-uom-sel"
+                                            style="min-width:118px;min-height:34px;padding:4px 8px;"
+                                            value="@line.UomId"
+                                            @onchange="e => OnLineUomChangedAsync(rowIndex, e)">
+                                        @foreach (var u in line.SaleUoms)
+                                        {
+                                            <option value="@u.Id">@u.UomName</option>
+                                        }
+                                    </select>
+                                </td>
+                                <td class="text-center">
+                                    <div class="qty-stepper">
+                                        <button type="button" @onclick="() => StepLineQtyAsync(rowIndex, -1m)">-</button>
+                                        <input type="number"
+                                               min="0.01"
+                                               step="any"
+                                               class="pos-qty-input"
+                                               value="@line.Qty"
+                                               @onchange="e => OnLineQtyInputAsync(rowIndex, e)" />
+                                        <button type="button" @onclick="() => StepLineQtyAsync(rowIndex, 1m)">+</button>
+                                    </div>
+                                </td>
+                                <td class="text-right">
+                                    <div class="input-money-wrap" style="width:146px;min-height:34px;margin-left:auto;">
+                                        <input type="number"
+                                               min="0"
+                                               step="500"
+                                               class="pos-price-input"
+                                               value="@line.UnitPrice"
+                                               @onchange="e => OnLineManualPriceChangedAsync(rowIndex, e)" />
+                                        <span class="input-money-unit">VNĐ</span>
+                                    </div>
+                                    <div>
+                                        <span class="price-rule-pill @(line.IsManualPrice ? "manual" : "")">@line.RuleLabel</span>
+                                        @if (line.IsManualPrice)
+                                        {
+                                            <button type="button"
+                                                    class="text-xs text-green"
+                                                    style="border:none;background:none;cursor:pointer;text-decoration:underline;margin-left:4px;"
+                                                    @onclick="() => ResetLineAutoPriceAsync(rowIndex)">
+                                                Auto
+                                            </button>
+                                        }
+                                    </div>
+                                </td>
+                                <td class="text-right hide-mobile">
+                                    <div style="display:inline-flex;align-items:center;gap:4px;">
+                                        <input type="number"
+                                               min="0"
+                                               step="any"
+                                               class="input pos-disc-input"
+                                               style="width:80px;min-height:34px;text-align:right;"
+                                               value="@line.LineDiscountValue"
+                                               @oninput="e => OnLineDiscountInputAsync(rowIndex, e)" />
+                                        <select class="select"
+                                                style="width:62px;min-height:34px;padding:4px;"
+                                                value="@line.LineDiscountType"
+                                                @onchange="e => OnLineDiscountTypeChangedAsync(rowIndex, e)">
+                                            <option value="@DiscountTypes.Amount">đ</option>
+                                            <option value="@DiscountTypes.Percent">%</option>
+                                        </select>
+                                    </div>
+                                </td>
+                                <td class="text-right font-bold text-green">@FormatHelpers.Vnd(lineTotal)</td>
+                                <td class="text-right">
+                                    <button type="button"
+                                            class="btn btn-ghost btn-sm text-red"
+                                            title="Xóa dòng"
+                                            @onclick="() => RemoveLineAsync(rowIndex)">
+                                        <KiotIcon Name="trash" Size="15" />
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="card-body" style="background:#f8fafc;border-top:1px solid #e2e8f0;padding:10px 18px;display:flex;justify-content:space-between;align-items:center;">
+            <input class="input"
+                   maxlength="500"
+                   style="max-width:340px;min-height:34px;"
+                   placeholder="Ghi chú đơn hàng (nếu có)..."
+                   @bind="_note"
+                   @bind:after="PersistSessionDraftAsync" />
+            <div class="font-semibold text-sm text-muted" id="pos-cart-summary-items">@_cart.Count dòng hàng</div>
+        </div>
+    </section>
+
+    <!-- RIGHT COLUMN: Customer, Debt Control & Multi-Wallet Payment -->
+    <section class="card @(_mobileTab == "cart" ? "pos-col-hidden-mobile" : "")" id="pos-col-pay">
+        <div class="card-header">
+            <h3 class="card-title">Khách hàng &amp; Thanh toán</h3>
+            <button type="button" class="btn btn-soft btn-sm" id="pos-add-customer-btn" @onclick="OpenQuickCustomerModal">
+                + Thêm nhanh khách
+            </button>
+        </div>
+
+        <div class="card-body" style="display:flex;flex-direction:column;gap:14px;">
+            <div class="form-group">
+                <label class="form-label" for="pos-customer-search">Khách hàng</label>
+                <div class="pos-search-wrap" id="pos-cust-search-wrap" style="margin-bottom:8px;" @onclick:stopPropagation="true">
+                    <div class="filter-search" style="min-width:0;width:100%;">
+                        <span id="pos-cust-search-icon"><KiotIcon Name="search" Size="16" /></span>
+                        <input class="input"
+                               id="pos-customer-search"
+                               type="search"
+                               autocomplete="off"
+                               placeholder="Tìm khách theo tên, SĐT, mã KH..."
+                               style="height:38px;"
+                               value="@_customerQuery"
+                               @oninput="OnCustomerSearchInputAsync"
+                               @onfocus="OnCustomerSearchFocusAsync"
+                               @onkeydown="OnCustomerSearchKeyDownAsync" />
+                    </div>
+                    <div class="pos-dropdown @(_customerDropdownOpen ? "open" : "")" id="pos-customer-dropdown">
+                        @if (_customerHits.Count == 0)
+                        {
+                            <div style="padding:12px;text-align:center;color:#64748b;font-size:13px;">Không tìm thấy khách hàng phù hợp</div>
+                        }
+                        else
+                        {
+                            @foreach (var c in _customerHits)
+                            {
+                                var selected = c.Id == _selectedCustomerId;
+                                <div class="pos-pick-row"
+                                     style="@(selected ? "background:var(--brand-50);" : "")"
+                                     @onclick="() => SelectCustomerFromDropdownAsync(c)">
+                                    <div>
+                                        <div class="font-semibold text-sm">
+                                            @c.Name
+                                            @if (selected)
+                                            {
+                                                <span class="badge badge-green">Đang chọn</span>
+                                            }
+                                        </div>
+                                        <div class="text-xs text-muted">@c.Code • @(c.Phone ?? "—") • @c.GroupName</div>
+                                    </div>
+                                    <div class="text-right">
+                                        @if (c.CurrentDebt > 0m)
+                                        {
+                                            <span class="text-xs font-semibold @(c.OverdueDebt > 0m ? "text-red" : "text-amber")">
+                                                Nợ: @FormatHelpers.Vnd(c.CurrentDebt)
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-xs text-muted">Không nợ</span>
+                                        }
+                                    </div>
+                                </div>
+                            }
+                        }
+                    </div>
+                </div>
+
+                <select class="select"
+                        id="pos-customer-select"
+                        value="@_selectedCustomerId"
+                        @onchange="OnCustomerSelectChangedAsync">
+                    @foreach (var c in _customers)
+                    {
+                        <option value="@c.Id">
+                            @c.Name — @c.GroupName@(c.CurrentDebt > 0m ? $" (Nợ {FormatHelpers.Vnd(c.CurrentDebt)})" : "")
+                        </option>
+                    }
+                </select>
+            </div>
+
+            @{
+                var cust = SelectedCustomer;
+            }
+            @if (cust is not null && !cust.IsRetail)
+            {
+                var isOverLimit = cust.CreditLimit > 0m && cust.CurrentDebt >= cust.CreditLimit * 0.9m;
+                var hasOverdue = cust.OverdueDebt > 0m;
+                <div id="pos-customer-info-box" class="alert @(hasOverdue || isOverLimit ? "alert-red" : "alert-blue")">
+                    <div style="width:100%;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                            <strong>@cust.Name <span class="badge badge-blue">@cust.GroupName</span></strong>
+                            <span class="text-xs font-semibold">
+                                Nợ: @FormatHelpers.Vnd(cust.CurrentDebt) / Hạn mức: @(cust.CreditLimit > 0m ? FormatHelpers.Vnd(cust.CreditLimit) : "Không giới hạn")
+                            </span>
+                        </div>
+                        @if (hasOverdue)
+                        {
+                            <div class="text-xs mt-2 font-bold">
+                                ⚠ Khách đang có nợ quá hạn @cust.OverdueDays ngày (@FormatHelpers.Vnd(cust.OverdueDebt)). Chốt nợ sẽ cần Chủ shop duyệt ngoại lệ!
+                            </div>
+                        }
+                        else if (isOverLimit)
+                        {
+                            <div class="text-xs mt-2 font-bold">⚠ Đang sát/chạm hạn mức nợ tối đa!</div>
+                        }
+                    </div>
+                </div>
+
+                @if (cust.CreditBalance > 0m)
+                {
+                    <div id="pos-credit-balance-box" class="alert alert-green" style="justify-content:space-between;align-items:center;">
+                        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;">
+                            <input type="checkbox"
+                                   id="pos-use-credit-chk"
+                                   checked="@_useCreditBalance"
+                                   @onchange="OnUseCreditChangedAsync"
+                                   style="accent-color:#16a34a;" />
+                            <span>Dùng tiền trả hàng cấn trừ đơn mới (Có sẵn: @FormatHelpers.Vnd(cust.CreditBalance))</span>
+                        </label>
+                    </div>
+                }
+            }
+
+            @{
+                var totals = ComputeTotals();
+                var isDebtActive = _payMode == "DEBT" || (totals.Payable > 0m && totals.Remaining > 0m);
+                var isFullActive = !isDebtActive && totals.Payable > 0m && totals.Remaining == 0m;
+                var cashPaid = _payments
+                    .Where(p => IsCashWallet(p.FundAccountId))
+                    .Sum(p => p.Amount);
+            }
+
+            <!-- Order Totals -->
+            <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;">
+                <div class="flex justify-between text-sm">
+                    <span>Tổng tiền hàng:</span>
+                    <strong id="pos-subtotal">@FormatHelpers.Vnd(totals.Subtotal)</strong>
+                </div>
+                <div class="flex items-center justify-between gap-2 text-sm">
+                    <span>Chiết khấu toàn đơn:</span>
+                    <div style="display:flex;align-items:center;gap:6px;">
+                        <input type="number"
+                               min="0"
+                               step="any"
+                               class="input"
+                               id="pos-order-discount-val"
+                               style="width:110px;min-height:32px;text-align:right;"
+                               value="@_orderDiscountValue"
+                               @oninput="OnOrderDiscountInputAsync" />
+                        <select class="select"
+                                id="pos-order-discount-type"
+                                style="width:74px;min-height:32px;padding:4px 8px;"
+                                value="@_orderDiscountType"
+                                @onchange="OnOrderDiscountTypeChangedAsync">
+                            <option value="@DiscountTypes.Amount">VNĐ</option>
+                            <option value="@DiscountTypes.Percent">%</option>
+                        </select>
+                    </div>
+                </div>
+                @if (totals.CreditUsed > 0m)
+                {
+                    <div id="pos-credit-used-row" class="flex justify-between text-sm text-green">
+                        <span>Cấn trừ tiền trả hàng:</span>
+                        <strong id="pos-credit-used-val">-@FormatHelpers.Vnd(totals.CreditUsed)</strong>
+                    </div>
+                }
+                <div style="border-top:1px dashed #86efac;padding-top:8px;display:flex;justify-content:space-between;align-items:baseline;">
+                    <span class="font-bold">Khách cần trả:</span>
+                    <span id="pos-grand-total" style="font-size:22px;font-weight:800;color:#15803d;">@FormatHelpers.Vnd(totals.Payable)</span>
+                </div>
+            </div>
+
+            <!-- Multi-Wallet Payment Block -->
+            <div style="border:1px solid var(--border);border-radius:12px;padding:12px 14px;">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="font-bold text-sm">Thanh toán</span>
+                    <div class="flex gap-1">
+                        <button type="button"
+                                class="btn btn-sm @(isFullActive ? "pos-pay-btn-full-active" : "btn-outline")"
+                                id="pos-pay-full-btn"
+                                @onclick="SetFullPaymentAsync">
+                            Trả đủ
+                        </button>
+                        <button type="button"
+                                class="btn btn-sm @(isDebtActive ? "pos-pay-btn-debt-active" : "btn-outline")"
+                                id="pos-pay-zero-btn"
+                                @onclick="SetDebtPaymentAsync">
+                            Ghi nợ
+                        </button>
+                    </div>
+                </div>
+
+                @if (_payMode == "DEBT" || (cust?.IsRetail == true && totals.Remaining > 0m))
+                {
+                    <div id="pos-debt-mode-note" class="alert alert-amber mb-2" style="padding:8px 10px;font-size:12px;">
+                        @if (cust?.IsRetail == true)
+                        {
+                            <span>⚠ <strong>Khách lẻ</strong> phải thanh toán đủ 100% khi hoàn thành đơn (chọn Khách buôn ở trên nếu muốn ghi nợ).</span>
+                        }
+                        else
+                        {
+                            <span>Đang bật <strong>Ghi nợ</strong>: nhập số tiền khách đã nộp ở dưới (để <strong>0</strong> nếu nợ hết), phần còn thiếu sẽ tự ghi nợ.</span>
+                        }
+                    </div>
+                }
+
+                <div class="text-xs font-semibold text-muted" style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                    <span>Ví nhận tiền</span>
+                    <span id="pos-pay-col-label">@(isDebtActive ? "Số tiền khách đã nộp" : "Số tiền thanh toán")</span>
+                </div>
+
+                <div id="pos-wallets-list" style="display:flex;flex-direction:column;gap:8px;">
+                    @for (var pIdx = 0; pIdx < _payments.Count; pIdx++)
+                    {
+                        var payIdx = pIdx;
+                        var pay = _payments[payIdx];
+                        <div style="display:flex;gap:6px;align-items:center;">
+                            <select class="select pos-pay-acc"
+                                    style="flex:1;min-height:36px;"
+                                    value="@pay.FundAccountId"
+                                    @onchange="e => OnPaymentWalletChangedAsync(payIdx, e)">
+                                @foreach (var w in _wallets)
+                                {
+                                    <option value="@w.Id">@w.Name</option>
+                                }
+                            </select>
+                            <input type="number"
+                                   min="0"
+                                   step="1000"
+                                   class="input pos-pay-amt"
+                                   style="width:125px;min-height:36px;text-align:right;font-weight:700;"
+                                   value="@pay.Amount"
+                                   @oninput="e => OnPaymentAmountInputAsync(payIdx, e)" />
+                            @if (_payments.Count > 1)
+                            {
+                                <button type="button"
+                                        class="btn btn-ghost btn-sm text-red"
+                                        @onclick="() => RemovePaymentRowAsync(payIdx)">
+                                    ✕
+                                </button>
+                            }
+                        </div>
+                    }
+                </div>
+
+                <button type="button" class="btn btn-outline btn-sm mt-2 w-full" id="pos-add-wallet-btn" @onclick="AddPaymentRowAsync">
+                    + Thêm ví thanh toán
+                </button>
+
+                @if (cashPaid > 0m)
+                {
+                    var displayedTendered = _cashTenderedDirty ? _cashTendered : cashPaid;
+                    var changeDue = Math.Max(0m, displayedTendered - cashPaid);
+                    <div id="pos-cash-tendered-row" class="mt-3" style="padding-top:10px;border-top:1px dashed var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                        <span class="text-xs font-semibold text-muted">Tiền mặt khách đưa:</span>
+                        <div style="display:flex;align-items:center;gap:8px;">
+                            <input type="number"
+                                   min="0"
+                                   step="1000"
+                                   class="input"
+                                   id="pos-cash-tendered"
+                                   style="width:120px;min-height:32px;text-align:right;"
+                                   value="@displayedTendered"
+                                   @oninput="e => { _cashTenderedDirty = true; _cashTendered = Math.Max(0m, ParseDecimal(e.Value, 0m)); }"
+                                   @onchange="() => { if (_cashTenderedDirty && _cashTendered < cashPaid) { _cashTendered = cashPaid; } }" />
+                            <span class="text-xs">
+                                Thối lại: <strong id="pos-change-amount" class="text-green">@FormatHelpers.Vnd(changeDue)</strong>
+                            </span>
+                        </div>
+                    </div>
+                }
+
+                <div class="mt-2" style="background:#f8fafc;border:1px solid var(--border);border-radius:10px;padding:9px 11px;display:flex;flex-direction:column;gap:5px;">
+                    <div class="flex items-center justify-between text-xs text-muted">
+                        <span>Số tiền khách đã nộp:</span>
+                        <strong id="pos-paid-total" class="text-green">@FormatHelpers.Vnd(totals.Paid)</strong>
+                    </div>
+                    <div class="flex items-center justify-between text-sm">
+                        <span>Còn thiếu (Ghi nợ):</span>
+                        <strong id="pos-debt-remain" class="text-red">@FormatHelpers.Vnd(totals.Remaining)</strong>
+                    </div>
+                </div>
+
+                @if (cust is not null && !cust.IsRetail && totals.Remaining > 0m)
+                {
+                    <div id="pos-due-date-row" class="mt-2">
+                        <label class="form-label">Ngày hẹn trả nợ</label>
+                        <input type="date"
+                               class="input"
+                               id="pos-due-date"
+                               value="@(_dueDate?.ToString("yyyy-MM-dd") ?? "")"
+                               @onchange="OnDueDateChanged" />
+                    </div>
+                }
+            </div>
+
+            <!-- 3 Action Buttons -->
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                <button type="button" class="btn btn-outline" id="pos-btn-draft" disabled="@_isBusy" @onclick="SaveDraftAsync">
+                    Lưu nháp
+                </button>
+                <button type="button" class="btn btn-soft" id="pos-btn-confirm" disabled="@_isBusy" @onclick="() => SubmitConfirmAsync(false)">
+                    Xác nhận giữ hàng (Cọc)
+                </button>
+            </div>
+            <button type="button" class="btn btn-primary btn-lg w-full" id="pos-btn-complete" disabled="@_isBusy" @onclick="() => SubmitCompleteAsync(false)">
+                Hoàn thành &amp; Xuất Hóa đơn
+            </button>
+        </div>
+    </section>
+</div>
+
+<!-- Mobile Sticky Footer -->
+@{
+    var stickyTotal = ComputeTotals().Payable;
+}
+<div class="pos-sticky-mobile-footer">
+    <div>
+        <div class="text-xs text-muted">Khách cần trả</div>
+        <div class="font-bold text-green" style="font-size:18px;" id="mob-sticky-total">@FormatHelpers.Vnd(stickyTotal)</div>
+    </div>
+    @if (_mobileTab == "cart")
+    {
+        <button type="button" class="btn btn-primary" id="mob-sticky-next" @onclick='() => _mobileTab = "pay"'>Thanh toán →</button>
+    }
+    else
+    {
+        <button type="button" class="btn btn-primary" disabled="@_isBusy" @onclick="() => SubmitCompleteAsync(false)">Xuất hóa đơn ✓</button>
+    }
+</div>
+
+<!-- Quick Add Customer Modal -->
+@if (_quickCustModalOpen)
+{
+    <div class="modal-backdrop open" id="modal-quick-cust" @onclick="() => _quickCustModalOpen = false">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-header">
+                <h3 class="modal-title">Thêm nhanh Khách hàng</h3>
+                <button type="button" class="btn btn-ghost btn-sm" @onclick="() => _quickCustModalOpen = false">✕</button>
+            </div>
+            <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
+                <div class="@_vQuickCust.GroupClass("qcName")">
+                    <label class="form-label" for="qc-name">Tên khách hàng / Gara <span class="required">*</span></label>
+                    <input class="@_vQuickCust.InputClass("qcName")"
+                           id="qc-name"
+                           maxlength="255"
+                           placeholder="VD: Gara Thành Công"
+                           @bind="_qcName"
+                           @bind:event="oninput"
+                           @bind:after='() => _vQuickCust.Clear("qcName")' />
+                    @if (_vQuickCust.Get("qcName") is { } qcNameErr)
+                    {
+                        <div class="field-error">@qcNameErr</div>
+                    }
+                </div>
+                <div class="grid-2" style="gap:10px;">
+                    <div class="@_vQuickCust.GroupClass("qcPhone")">
+                        <label class="form-label" for="qc-phone">Số điện thoại <span class="required">*</span></label>
+                        <input class="@_vQuickCust.InputClass("qcPhone")"
+                               id="qc-phone"
+                               maxlength="30"
+                               placeholder="09xx xxx xxx"
+                               @bind="_qcPhone"
+                               @bind:event="oninput"
+                               @bind:after='() => _vQuickCust.Clear("qcPhone")' />
+                        @if (_vQuickCust.Get("qcPhone") is { } qcPhoneErr)
+                        {
+                            <div class="field-error">@qcPhoneErr</div>
+                        }
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Nhóm khách</label>
+                        <select class="select" id="qc-group" @bind="_qcGroupId">
+                            @foreach (var g in _customerGroups)
+                            {
+                                <option value="@g.Id">@g.Name</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline" @onclick="() => _quickCustModalOpen = false">Hủy</button>
+                <button type="button" class="btn btn-primary" id="qc-save-btn" disabled="@_isBusy" @onclick="SaveQuickCustomerAsync">
+                    Lưu &amp; Chọn ngay
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Credit Limit / Overdue Override Modal (BR-08) -->
+@if (_overrideModalOpen && _creditViolation is not null)
+{
+    <div class="modal-backdrop open" id="modal-credit-override" @onclick="() => _overrideModalOpen = false">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-header" style="background:#fef2f2;border-bottom-color:#fecaca;">
+                <h3 class="modal-title text-red">Cảnh báo Công nợ — Chặn mặc định</h3>
+                <button type="button" class="btn btn-ghost btn-sm" @onclick="() => _overrideModalOpen = false">✕</button>
+            </div>
+            <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
+                <div class="alert alert-red" id="override-reason-text">
+                    <div>
+                        <strong>@_creditViolation.ReasonSummary</strong>
+                        <div class="text-xs mt-1">
+                            Nợ hiện tại: @FormatHelpers.Vnd(_creditViolation.CurrentDebt) •
+                            Nợ thêm đơn này: @FormatHelpers.Vnd(_creditViolation.NewDebt) •
+                            Hạn mức: @(_creditViolation.CreditLimit > 0m ? FormatHelpers.Vnd(_creditViolation.CreditLimit) : "Không giới hạn")
+                        </div>
+                    </div>
+                </div>
+                <div style="border:1px solid #fecaca;border-radius:10px;padding:12px;background:#fff;">
+                    <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-weight:600;">
+                        <input type="checkbox"
+                               id="override-confirm-chk"
+                               @bind="_overrideConfirmed"
+                               style="margin-top:3px;accent-color:#dc2626;" />
+                        <span>Chủ shop đồng ý cho lấy tiếp (ghi nhận vết ngoại lệ lên đơn)</span>
+                    </label>
+                    <input class="input mt-2"
+                           id="override-note"
+                           maxlength="500"
+                           placeholder="Lý do ngoại lệ (VD: Khách hẹn chuyển khoản cuối tuần)..."
+                           @bind="_overrideNote" />
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-primary" @onclick="() => _overrideModalOpen = false">Quay lại thu thêm tiền</button>
+                <button type="button"
+                        class="btn btn-danger"
+                        id="override-proceed-btn"
+                        disabled="@(!_overrideConfirmed || _isBusy)"
+                        @onclick="ProceedWithCreditOverrideAsync">
+                    Duyệt ngoại lệ &amp; Xuất đơn
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+<InvoicePreviewModal @ref="_invoiceModal" ShowOrdersLink="true" />
+
+@code {
+    [Parameter] public long? OrderId { get; set; }
+
+    private const string DraftStorageKey = "kiot_pos_draft_v1";
+
+    private InvoicePreviewModal? _invoiceModal;
+    private List<PosCustomerDto> _customers = [];
+    private List<PosCustomerDto> _customerHits = [];
+    private List<PosCustomerGroupDto> _customerGroups = [];
+    private List<PosWalletOptionDto> _wallets = [];
+    private List<PosProductHitDto> _quickProducts = [];
+    private List<PosProductHitDto> _productHits = [];
+
+    private bool _loadedParamsInitialized;
+    private long? _loadedOrderIdParam;
+    private long? _editingOrderId;
+    private string? _editingCode;
+    private long _selectedCustomerId;
+    private bool _useCreditBalance;
+    private decimal _orderDiscountValue;
+    private string _orderDiscountType = DiscountTypes.Amount;
+    private DateOnly? _dueDate;
+    private string? _note;
+
+    private List<CartLineVm> _cart = [];
+    private List<PaymentRowVm> _payments = [];
+    private string _payMode = "FULL";
+    private decimal _cashTendered;
+    private bool _cashTenderedDirty;
+    private bool _disposed;
+    private readonly FormValidationState _vQuickCust = new();
+    private readonly FormValidationState _vPos = new();
+
+    protected override void OnInitialized()
+    {
+        ShellNotifier.EscapePressed += OnEscapePressed;
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        ShellNotifier.EscapePressed -= OnEscapePressed;
+    }
+
+    private void OnEscapePressed()
+    {
+        if (_disposed) return;
+        var changed = false;
+        if (_productDropdownOpen) { _productDropdownOpen = false; changed = true; }
+        if (_customerDropdownOpen) { _customerDropdownOpen = false; changed = true; }
+        if (_quickCustModalOpen) { _quickCustModalOpen = false; changed = true; }
+        if (_overrideModalOpen) { _overrideModalOpen = false; changed = true; }
+        if (changed) _ = InvokeAsync(StateHasChanged);
+    }
+
+    private string _mobileTab = "cart";
+    private string _productQuery = string.Empty;
+    private bool _productDropdownOpen;
+    private bool _scannerMode;
+    private string _customerQuery = string.Empty;
+    private bool _customerDropdownOpen;
+    private long? _flashProductId;
+    private bool _isBusy;
+
+    private bool _quickCustModalOpen;
+    private string _qcName = string.Empty;
+    private string _qcPhone = string.Empty;
+    private long _qcGroupId;
+
+    private bool _overrideModalOpen;
+    private CreditViolationDetailsDto? _creditViolation;
+    private string _pendingOverrideAction = "COMPLETE";
+    private bool _overrideConfirmed;
+    private string _overrideNote = string.Empty;
+
+    private string? _bannerTitle;
+    private string? _bannerDetail;
+    private string _bannerTone = "green";
+    private long? _lastSavedOrderId;
+    private string? _lastSavedOrderCode;
+
+    private PosCustomerDto? SelectedCustomer => _customers.FirstOrDefault(c => c.Id == _selectedCustomerId);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedParamsInitialized && _loadedOrderIdParam == OrderId)
+            return;
+
+        _loadedParamsInitialized = true;
+        _loadedOrderIdParam = OrderId;
+        try
+        {
+            await LoadInitialDataAsync();
+        }
+        catch (Exception ex)
+        {
+            ShellNotifier.ShowToast($"Không thể tải dữ liệu POS: {ex.Message}", "error");
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && !OrderId.HasValue)
+        {
+            await TryRestoreSessionDraftAsync();
+        }
+    }
+
+    private async Task LoadInitialDataAsync()
+    {
+        var init = await SalesService.GetPosInitDataAsync(OrderId);
+        _customers = init.Customers.ToList();
+        _customerHits = _customers.Take(20).ToList();
+        _customerGroups = init.CustomerGroups.ToList();
+        _wallets = init.Wallets.ToList();
+        _quickProducts = init.QuickProducts.ToList();
+        _productHits = init.QuickProducts.ToList();
+        _qcGroupId = _customerGroups.FirstOrDefault(g => g.Code == "MECHANIC_GARAGE")?.Id
+                     ?? _customerGroups.FirstOrDefault()?.Id
+                     ?? 0L;
+
+        if (init.LoadedOrder is not null)
+        {
+            var lo = init.LoadedOrder;
+            _editingOrderId = lo.Id;
+            _editingCode = lo.Code;
+            _selectedCustomerId = lo.CustomerId;
+            _orderDiscountType = lo.OrderDiscountType;
+            _orderDiscountValue = lo.OrderDiscountValue;
+            _useCreditBalance = lo.UseCreditBalance;
+            _dueDate = lo.DueDate;
+            _note = lo.Note;
+            _cart = lo.Lines.Select(ToCartLine).ToList();
+            InitDefaultPayment();
+            ApplyFullPaymentIfNotDebt();
+        }
+        else
+        {
+            _editingOrderId = null;
+            _editingCode = null;
+            _selectedCustomerId = _customers.FirstOrDefault(c => c.Code == "KH-LE")?.Id
+                                  ?? _customers.FirstOrDefault()?.Id
+                                  ?? 0L;
+            _orderDiscountType = DiscountTypes.Amount;
+            _orderDiscountValue = 0m;
+            _useCreditBalance = false;
+            _note = null;
+            _cart = [];
+            SyncDueDateForCustomer();
+            InitDefaultPayment();
+        }
+    }
+
+    private void InitDefaultPayment()
+    {
+        var defaultWalletId = _wallets.FirstOrDefault(w => w.AccountType == FundAccountTypes.Cash)?.Id
+                              ?? _wallets.FirstOrDefault()?.Id
+                              ?? 0L;
+        _payments = defaultWalletId > 0 ? [new PaymentRowVm { FundAccountId = defaultWalletId, Amount = 0m }] : [];
+        _payMode = "FULL";
+        _cashTendered = 0m;
+        _cashTenderedDirty = false;
+    }
+
+    private void SyncDueDateForCustomer()
+    {
+        var cust = SelectedCustomer;
+        _dueDate = cust is null || cust.IsRetail
+            ? null
+            : VietnamClock.TodayDate().AddDays(cust.DefaultPaymentDays);
+    }
+
+    private async Task OnProductSearchFocusAsync()
+    {
+        _customerDropdownOpen = false;
+        try
+        {
+            _productHits = (await SalesService.SearchPosProductsAsync(_productQuery, _selectedCustomerId, 20)).ToList();
+            _productDropdownOpen = true;
+        }
+        catch (Exception ex)
+        {
+            ShellNotifier.ShowToast($"Lỗi tìm sản phẩm: {ex.Message}", "error");
+        }
+    }
+
+    private async Task OnProductSearchInputAsync(ChangeEventArgs e)
+    {
+        _productQuery = e.Value?.ToString() ?? string.Empty;
+        try
+        {
+            _productHits = (await SalesService.SearchPosProductsAsync(_productQuery, _selectedCustomerId, 20)).ToList();
+            _productDropdownOpen = true;
+        }
+        catch (Exception ex)
+        {
+            ShellNotifier.ShowToast($"Lỗi tìm sản phẩm: {ex.Message}", "error");
+        }
+    }
+
+    private async Task OnProductSearchKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (e.Key != "Enter")
+            return;
+
+        var raw = _productQuery.Trim();
+        if (string.IsNullOrEmpty(raw))
+            return;
+
+        var hit = await SalesService.FindPosProductByExactCodeAsync(raw, _selectedCustomerId);
+        if (hit is null)
+        {
+            ShellNotifier.ShowToast($"Không tìm thấy sản phẩm khớp mã \"{raw}\"!", "warning");
+            return;
+        }
+
+        await AddProductToCartAsync(hit);
+        _productQuery = string.Empty;
+        _productDropdownOpen = false;
+    }
+
+    private async Task OnScannerToggleAsync()
+    {
+        ShellNotifier.ShowToast(_scannerMode ? "Đã bật chế độ Quét mã vạch." : "Đã chuyển về Tìm kiếm thường.");
+        await JS.InvokeVoidAsync("kiotInterop.focusById", "pos-product-search");
+    }
+
+    private async Task AddProductToCartAsync(PosProductHitDto hit)
+    {
+        _vPos.Clear("cart");
+        _productDropdownOpen = false;
+        _productQuery = string.Empty;
+
+        if (hit.AvailableQty <= 0m)
+        {
+            ShellNotifier.ShowToast($"Sản phẩm \"{hit.Name}\" hiện đã hết tồn khả dụng!", "warning");
+            return;
+        }
+
+        var existingIdx = _cart.FindIndex(c => c.ProductId == hit.Id && c.UomId == hit.DefaultSaleUomId);
+        if (existingIdx >= 0)
+        {
+            _cart[existingIdx].Qty += 1m;
+            await RefreshLinePriceAsync(existingIdx);
+        }
+        else
+        {
+            _cart.Add(new CartLineVm
+            {
+                ProductId = hit.Id,
+                ProductSku = hit.Sku,
+                ProductName = hit.Name,
+                StorageLocation = hit.StorageLocation,
+                BaseUomName = hit.BaseUomName,
+                PrimaryThumbKey = hit.PrimaryThumbKey,
+                OnHandQty = hit.OnHandQty,
+                ReservedQty = hit.ReservedQty,
+                AvailableQty = hit.AvailableQty,
+                UomId = hit.DefaultSaleUomId,
+                Qty = 1m,
+                UnitPrice = hit.ResolvedUnitPrice,
+                PriceRuleType = hit.PriceRuleType,
+                RuleLabel = hit.RuleLabel,
+                IsManualPrice = false,
+                LineDiscountType = DiscountTypes.Amount,
+                LineDiscountValue = 0m,
+                SaleUoms = hit.SaleUoms.ToList()
+            });
+        }
+
+        _flashProductId = hit.Id;
+        ApplyFullPaymentIfNotDebt();
+        await PersistSessionDraftAsync();
+    }
+
+    private async Task OnLineUomChangedAsync(int index, ChangeEventArgs e)
+    {
+        if (index < 0 || index >= _cart.Count) return;
+        if (!long.TryParse(e.Value?.ToString(), out var uomId)) return;
+
+        _cart[index].UomId = uomId;
+        _cart[index].IsManualPrice = false;
+        await RefreshLinePriceAsync(index);
+        ApplyFullPaymentIfNotDebt();
+        await PersistSessionDraftAsync();
+    }
+
+    private async Task StepLineQtyAsync(int index, decimal delta)
+    {
+        if (index < 0 || index >= _cart.Count) return;
+        _cart[index].Qty = Math.Max(1m, MoneyMath.RoundQty(_cart[index].Qty + delta));
+        await RefreshLinePriceAsync(index);
+        ApplyFullPaymentIfNotDebt();
+        await PersistSessionDraftAsync();
+    }
+
+    private async Task OnLineQtyInputAsync(int index, ChangeEventArgs e)
+    {
+        if (index < 0 || index >= _cart.Count) return;
+        var parsed = ParseDecimal(e.Value, 1m);
+        _cart[index].Qty = Math.Max(0.01m, MoneyMath.RoundQty(parsed));
+        await RefreshLinePriceAsync(index);
+        ApplyFullPaymentIfNotDebt();
+        await PersistSessionDraftAsync();
+    }
+
+    private async Task OnLineManualPriceChangedAsync(int index, ChangeEventArgs e)
+    {
+        if (index < 0 || index >= _cart.Count) return;
+        var price = Math.Max(0m, MoneyMath.RoundVnd(ParseDecimal(e.Value, _cart[index].UnitPrice)));
+        _cart[index].IsManualPrice = true;
+        _cart[index].UnitPrice = price;
+        _cart[index].PriceRuleType = PriceRuleTypes.ManualOverride;
+        _cart[index].RuleLabel = "Giá sửa tay";
+        ApplyFullPaymentIfNotDebt();
+        await PersistSessionDraftAsync();
+    }
+
+    private async Task ResetLineAutoPriceAsync(int index)
+    {
+        if (index < 0 || index >= _cart.Count) return;
+        _cart[index].IsManualPrice = false;
+        await RefreshLinePriceAsync(index);
+        ApplyFullPaymentIfNotDebt();
+        await PersistSessionDraftAsync();
+    }
+
+    private async Task OnLineDiscountInputAsync(int index, ChangeEventArgs e)
+    {
+        if (index < 0 || index >= _cart.Count) return;
+        var val = Math.Max(0m, ParseDecimal(e.Value, 0m));
+        if (_cart[index].LineDiscountType == DiscountTypes.Percent && val > 100m)
+            val = 100m;
+        _cart[index].LineDiscountValue = val;
+        ApplyFullPaymentIfNotDebt();
+        await PersistSessionDraftAsync();
+    }
+
+    private async Task OnLineDiscountTypeChangedAsync(int index, ChangeEventArgs e)
+    {
+        if (index < 0 || index >= _cart.Count) return;
+        _cart[index].LineDiscountType = e.Value?.ToString() == DiscountTypes.Percent
+            ? DiscountTypes.Percent
+            : DiscountTypes.Amount;
+        _cart[index].LineDiscountValue = 0m;
+        ApplyFullPaymentIfNotDebt();
+        await PersistSessionDraftAsync();
+    }
+
+    private async Task RemoveLineAsync(int index)
+    {
+        if (index < 0 || index >= _cart.Count) return;
+        var removedName = _cart[index].ProductName;
+        _cart.RemoveAt(index);
+        ApplyFullPaymentIfNotDebt();
+        await PersistSessionDraftAsync();
+        ShellNotifier.ShowToast($"Đã bỏ \"{removedName}\" khỏi giỏ hàng.", "warning");
+    }
+
+    private async Task RefreshLinePriceAsync(int index)
+    {
+        if (index < 0 || index >= _cart.Count) return;
+        var line = _cart[index];
+        if (line.IsManualPrice) return;
+
+        var resolved = await PricingService.ResolvePriceAsync(_selectedCustomerId, line.ProductId, line.UomId, line.Qty);
+        line.UnitPrice = resolved.UnitPrice;
+        line.PriceRuleType = resolved.PriceRuleType;
+        line.RuleLabel = resolved.RuleLabel;
+    }
+
+    private async Task OnCustomerSearchFocusAsync()
+    {
+        _productDropdownOpen = false;
+        try
+        {
+            _customerHits = (await SalesService.SearchPosCustomersAsync(_customerQuery)).ToList();
+            _customerDropdownOpen = true;
+        }
+        catch (Exception ex)
+        {
+            ShellNotifier.ShowToast($"Lỗi tìm khách hàng: {ex.Message}", "error");
+        }
+    }
+
+    private async Task OnCustomerSearchInputAsync(ChangeEventArgs e)
+    {
+        _customerQuery = e.Value?.ToString() ?? string.Empty;
+        try
+        {
+            _customerHits = (await SalesService.SearchPosCustomersAsync(_customerQuery)).ToList();
+            _customerDropdownOpen = true;
+        }
+        catch (Exception ex)
+        {
+            ShellNotifier.ShowToast($"Lỗi tìm khách hàng: {ex.Message}", "error");
+        }
+    }
+
+    private async Task OnCustomerSearchKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && _customerHits.Count > 0)
+        {
+            await SelectCustomerFromDropdownAsync(_customerHits[0]);
+        }
+    }
+
+    private async Task SelectCustomerFromDropdownAsync(PosCustomerDto customer)
+    {
+        _customerDropdownOpen = false;
+        _customerQuery = string.Empty;
+        if (_customers.All(c => c.Id != customer.Id))
+            _customers.Add(customer);
+
+        await SelectCustomerAsync(customer.Id);
+        ShellNotifier.ShowToast($"Đã chọn khách \"{customer.Name}\".");
+    }
+
+    private async Task OnCustomerSelectChangedAsync(ChangeEventArgs e)
+    {
+        if (long.TryParse(e.Value?.ToString(), out var custId))
+        {
+            await SelectCustomerAsync(custId);
+        }
+    }
+
+    private async Task SelectCustomerAsync(long customerId)
+    {
+        _selectedCustomerId = customerId;
+        _useCreditBalance = false;
+        SyncDueDateForCustomer();
+
+        if (_cart.Count > 0)
+        {
+            var repriced = await SalesService.RepriceLinesForCustomerAsync(
+                customerId,
+                _cart.Select(l => (l.ProductId, l.UomId, l.Qty, l.UnitPrice, l.IsManualPrice, l.LineDiscountType, l.LineDiscountValue)).ToList());
+            _cart = repriced.Select(ToCartLine).ToList();
+        }
+
+        _quickProducts = (await SalesService.SearchPosProductsAsync(null, customerId, 4)).ToList();
+        if (SelectedCustomer?.IsRetail == true)
+        {
+            _payMode = "FULL";
+            _cashTendered = 0m;
+        }
+        ApplyFullPaymentIfNotDebt();
+        await PersistSessionDraftAsync();
+    }
+
+    private async Task OnUseCreditChangedAsync(ChangeEventArgs e)
+    {
+        _useCreditBalance = e.Value is bool b && b;
+        ApplyFullPaymentIfNotDebt();
+        await PersistSessionDraftAsync();
+    }
+
+    private async Task OnOrderDiscountInputAsync(ChangeEventArgs e)
+    {
+        var val = Math.Max(0m, ParseDecimal(e.Value, 0m));
+        if (_orderDiscountType == DiscountTypes.Percent && val > 100m)
+            val = 100m;
+        _orderDiscountValue = val;
+        ApplyFullPaymentIfNotDebt();
+        await PersistSessionDraftAsync();
+    }
+
+    private async Task OnOrderDiscountTypeChangedAsync(ChangeEventArgs e)
+    {
+        _orderDiscountType = e.Value?.ToString() == DiscountTypes.Percent
+            ? DiscountTypes.Percent
+            : DiscountTypes.Amount;
+        _orderDiscountValue = 0m;
+        ApplyFullPaymentIfNotDebt();
+        await PersistSessionDraftAsync();
+    }
+
+    private async Task SetFullPaymentAsync()
+    {
+        _payMode = "FULL";
+        var payable = ComputeTotals().Payable;
+        if (_payments.Count == 0 && _wallets.Count > 0)
+            _payments.Add(new PaymentRowVm { FundAccountId = _wallets[0].Id, Amount = payable });
+        else if (_payments.Count > 0)
+        {
+            var firstId = _payments[0].FundAccountId;
+            _payments = [new PaymentRowVm { FundAccountId = firstId, Amount = payable }];
+        }
+        _cashTendered = payable;
+        _cashTenderedDirty = false;
+        await PersistSessionDraftAsync();
+    }
+
+    private async Task SetDebtPaymentAsync()
+    {
+        if (SelectedCustomer?.IsRetail == true)
+        {
+            ShellNotifier.ShowToast("Khách lẻ bắt buộc thanh toán đủ 100%, không ghi nợ!", "warning");
+            return;
+        }
+        _payMode = "DEBT";
+        if (_payments.Count == 0 && _wallets.Count > 0)
+            _payments.Add(new PaymentRowVm { FundAccountId = _wallets[0].Id, Amount = 0m });
+        else
+        {
+            foreach (var p in _payments) p.Amount = 0m;
+        }
+        _cashTendered = 0m;
+        _cashTenderedDirty = false;
+        await PersistSessionDraftAsync();
+    }
+
+    private async Task AddPaymentRowAsync()
+    {
+        if (_wallets.Count == 0) return;
+        var nextWallet = _wallets.FirstOrDefault(w => _payments.All(p => p.FundAccountId != w.Id)) ?? _wallets[0];
+        var rem = ComputeTotals().Remaining;
+        _payments.Add(new PaymentRowVm { FundAccountId = nextWallet.Id, Amount = rem > 0m ? rem : 0m });
+        var t = ComputeTotals();
+        _payMode = t.Payable > 0m && t.Paid >= t.Payable ? "FULL" : "DEBT";
+        _cashTenderedDirty = false;
+        await PersistSessionDraftAsync();
+    }
+
+    private async Task RemovePaymentRowAsync(int index)
+    {
+        if (_payments.Count <= 1 || index < 0 || index >= _payments.Count) return;
+        _payments.RemoveAt(index);
+        var t = ComputeTotals();
+        _payMode = t.Payable > 0m && t.Paid >= t.Payable ? "FULL" : "DEBT";
+        _cashTenderedDirty = false;
+        await PersistSessionDraftAsync();
+    }
+
+    private async Task OnPaymentWalletChangedAsync(int index, ChangeEventArgs e)
+    {
+        if (index < 0 || index >= _payments.Count) return;
+        if (long.TryParse(e.Value?.ToString(), out var wid))
+            _payments[index].FundAccountId = wid;
+        await PersistSessionDraftAsync();
+    }
+
+    private async Task OnPaymentAmountInputAsync(int index, ChangeEventArgs e)
+    {
+        if (index < 0 || index >= _payments.Count) return;
+        _payments[index].Amount = Math.Max(0m, MoneyMath.RoundVnd(ParseDecimal(e.Value, 0m)));
+        var t = ComputeTotals();
+        _payMode = t.Payable > 0m && t.Paid >= t.Payable ? "FULL" : "DEBT";
+        await PersistSessionDraftAsync();
+    }
+
+    private void OnDueDateChanged(ChangeEventArgs e)
+    {
+        _dueDate = DateOnly.TryParse(e.Value?.ToString(), out var d) ? d : null;
+    }
+
+    private void ApplyFullPaymentIfNotDebt()
+    {
+        if (_payMode != "FULL") return;
+        var payable = ComputeTotals().Payable;
+        if (_payments.Count == 1)
+        {
+            _payments[0].Amount = payable;
+        }
+        _cashTendered = 0m;
+        _cashTenderedDirty = false;
+    }
+
+    private void OpenQuickCustomerModal()
+    {
+        _vQuickCust.Clear();
+        _qcName = string.Empty;
+        _qcPhone = string.Empty;
+        _qcGroupId = _customerGroups.FirstOrDefault(g => g.Code == "MECHANIC_GARAGE")?.Id
+                     ?? _customerGroups.FirstOrDefault()?.Id
+                     ?? 0L;
+        _quickCustModalOpen = true;
+    }
+
+    private async Task SaveQuickCustomerAsync()
+    {
+        if (_isBusy) return;
+        _vQuickCust.Clear();
+        string? firstQcEl = null;
+
+        if (string.IsNullOrWhiteSpace(_qcName))
+        {
+            _vQuickCust.Set("qcName", "Vui lòng nhập tên khách hàng.");
+            firstQcEl ??= "qc-name";
+        }
+        if (string.IsNullOrWhiteSpace(_qcPhone))
+        {
+            _vQuickCust.Set("qcPhone", "Vui lòng nhập số điện thoại.");
+            firstQcEl ??= "qc-phone";
+        }
+
+        if (_vQuickCust.HasErrors)
+        {
+            ShellNotifier.ShowToast(_vQuickCust.FirstErrorMessage!, "error");
+            if (firstQcEl is not null)
+                await JS.InvokeVoidAsync("kiotInterop.focusAndScroll", firstQcEl);
+            return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            var res = await SalesService.QuickCreateCustomerAsync(new QuickCreateCustomerRequest(_qcName, _qcPhone, _qcGroupId));
+            if (!res.Success || res.Data is null)
+            {
+                ShellNotifier.ShowToast(res.Error?.Message ?? "Không thể thêm khách hàng.", "error");
+                return;
+            }
+
+            _customers.Add(res.Data);
+            _customerHits = _customers.Take(20).ToList();
+            _quickCustModalOpen = false;
+            await SelectCustomerAsync(res.Data.Id);
+            ShellNotifier.ShowToast($"Đã thêm & chọn khách \"{res.Data.Name}\"!");
+        }
+        catch (Exception ex)
+        {
+            ShellNotifier.ShowToast($"Lỗi thêm khách hàng: {ex.Message}", "error");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task<bool> EnsureCartNotEmptyAsync()
+    {
+        _vPos.Clear("cart");
+        if (_cart.Count > 0) return true;
+
+        _vPos.Set("cart", "Vui lòng chọn ít nhất 1 sản phẩm vào giỏ hàng.");
+        _mobileTab = "cart";
+        ShellNotifier.ShowToast("Giỏ hàng đang trống!", "error");
+        await InvokeAsync(StateHasChanged);
+        await JS.InvokeVoidAsync("kiotInterop.focusAndScroll", "pos-product-search");
+        return false;
+    }
+
+    private async Task SaveDraftAsync()
+    {
+        if (_isBusy) return;
+        if (!await EnsureCartNotEmptyAsync()) return;
+
+        _isBusy = true;
+        try
+        {
+            var req = BuildRequest(includePayments: false, isOverride: false, overrideNote: null);
+            var res = await SalesService.SaveDraftAsync(req);
+            if (!res.Success || res.Data is null)
+            {
+                ShellNotifier.ShowToast(res.Error?.Message ?? "Không thể lưu nháp.", "error");
+                return;
+            }
+
+            await ClearSessionDraftAsync();
+            _editingOrderId = res.Data.Id;
+            _editingCode = res.Data.Code;
+            _lastSavedOrderId = res.Data.Id;
+            _lastSavedOrderCode = res.Data.Code;
+            _bannerTone = "amber";
+            _bannerTitle = $"Đã lưu nháp đơn hàng {res.Data.Code}!";
+            _bannerDetail = "Đơn nháp chưa giữ tồn kho và chưa ghi Sổ quỹ.";
+            ShellNotifier.ShowToast($"Đã lưu nháp {res.Data.Code}!");
+        }
+        catch (Exception ex)
+        {
+            ShellNotifier.ShowToast($"Lỗi lưu nháp: {ex.Message}", "error");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task SubmitConfirmAsync(bool isOverride)
+    {
+        if (_isBusy) return;
+        if (!await EnsureCartNotEmptyAsync()) return;
+
+        _isBusy = true;
+        try
+        {
+            var req = BuildRequest(includePayments: true, isOverride: isOverride, overrideNote: isOverride ? _overrideNote : null);
+            var res = await SalesService.ConfirmAsync(req);
+            if (!res.Success)
+            {
+                if (res.Error?.Code == DomainErrorCodes.CreditLimitOrOverdue && res.Error.Details is CreditViolationDetailsDto violation)
+                {
+                    OpenCreditOverrideModal("CONFIRM", violation);
+                    return;
+                }
+
+                ShellNotifier.ShowToast(res.Error?.Message ?? "Không thể xác nhận giữ hàng.", "error");
+                return;
+            }
+
+            await HandleOrderSuccessAsync(res.Data!, isCompleted: false);
+        }
+        catch (Exception ex)
+        {
+            ShellNotifier.ShowToast($"Lỗi xác nhận giữ hàng: {ex.Message}", "error");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task SubmitCompleteAsync(bool isOverride)
+    {
+        if (_isBusy) return;
+        if (!await EnsureCartNotEmptyAsync()) return;
+
+        _isBusy = true;
+        try
+        {
+            var req = BuildRequest(includePayments: true, isOverride: isOverride, overrideNote: isOverride ? _overrideNote : null);
+            var res = await SalesService.CompleteAsync(req);
+            if (!res.Success)
+            {
+                if (res.Error?.Code == DomainErrorCodes.CreditLimitOrOverdue && res.Error.Details is CreditViolationDetailsDto violation)
+                {
+                    OpenCreditOverrideModal("COMPLETE", violation);
+                    return;
+                }
+
+                ShellNotifier.ShowToast(res.Error?.Message ?? "Không thể hoàn thành đơn hàng.", "error");
+                return;
+            }
+
+            await HandleOrderSuccessAsync(res.Data!, isCompleted: true);
+        }
+        catch (Exception ex)
+        {
+            ShellNotifier.ShowToast($"Lỗi hoàn thành đơn: {ex.Message}", "error");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private void OpenCreditOverrideModal(string action, CreditViolationDetailsDto violation)
+    {
+        _pendingOverrideAction = action;
+        _creditViolation = violation;
+        _overrideConfirmed = false;
+        _overrideNote = string.Empty;
+        _overrideModalOpen = true;
+    }
+
+    private async Task ProceedWithCreditOverrideAsync()
+    {
+        _overrideModalOpen = false;
+        if (_pendingOverrideAction == "CONFIRM")
+            await SubmitConfirmAsync(isOverride: true);
+        else
+            await SubmitCompleteAsync(isOverride: true);
+    }
+
+    private async Task HandleOrderSuccessAsync(SalesOrderActionResultDto result, bool isCompleted)
+    {
+        await ClearSessionDraftAsync();
+        ShellNotifier.NotifyShellContextChanged();
+        _lastSavedOrderId = result.Id;
+        _lastSavedOrderCode = result.Code;
+
+        if (isCompleted)
+        {
+            _bannerTone = "green";
+            _bannerTitle = $"Đã xuất kho & hoàn thành đơn {result.Code}!";
+            _bannerDetail = result.RemainingDebt > 0m
+                ? $"Đã thu {FormatHelpers.Vnd(result.PaidAmount)} • Ghi nợ {FormatHelpers.Vnd(result.RemainingDebt)}."
+                : $"Đã thanh toán đủ {FormatHelpers.Vnd(result.OrderTotal)}.";
+            ShellNotifier.ShowToast($"Hoàn thành đơn {result.Code}!");
+
+            await ResetOrderKeepBannerAsync();
+            if (_invoiceModal is not null)
+                await _invoiceModal.OpenAsync(result.Id);
+        }
+        else
+        {
+            _bannerTone = "amber";
+            _bannerTitle = $"Đã xác nhận giữ hàng đơn {result.Code}!";
+            _bannerDetail = result.PaidAmount > 0m
+                ? $"Đã khóa tồn giữ chỗ và thu cọc {FormatHelpers.Vnd(result.PaidAmount)}."
+                : "Đã khóa tồn giữ chỗ (không đặt cọc).";
+            ShellNotifier.ShowToast($"Đã giữ hàng đơn {result.Code}!");
+            await ResetOrderKeepBannerAsync();
+        }
+    }
+
+    private async Task OpenInvoiceAsync(long orderId)
+    {
+        if (_invoiceModal is not null)
+            await _invoiceModal.OpenAsync(orderId);
+    }
+
+    private async Task ResetOrderAsync()
+    {
+        _vPos.Clear();
+        _bannerTitle = null;
+        _lastSavedOrderId = null;
+        _lastSavedOrderCode = null;
+        await ClearSessionDraftAsync();
+        if (OrderId.HasValue)
+        {
+            Navigation.NavigateTo("/pos");
+            return;
+        }
+        await ResetOrderKeepBannerAsync();
+    }
+
+    private async Task ResetOrderKeepBannerAsync()
+    {
+        var init = await SalesService.GetPosInitDataAsync(null);
+        _customers = init.Customers.ToList();
+        _customerHits = _customers.Take(20).ToList();
+        _quickProducts = init.QuickProducts.ToList();
+        _editingOrderId = null;
+        _editingCode = null;
+        _selectedCustomerId = _customers.FirstOrDefault(c => c.Code == "KH-LE")?.Id
+                              ?? _customers.FirstOrDefault()?.Id
+                              ?? 0L;
+        _orderDiscountType = DiscountTypes.Amount;
+        _orderDiscountValue = 0m;
+        _useCreditBalance = false;
+        _note = null;
+        _cart = [];
+        _mobileTab = "cart";
+        SyncDueDateForCustomer();
+        InitDefaultPayment();
+    }
+
+    private SaveSalesOrderRequest BuildRequest(bool includePayments, bool isOverride, string? overrideNote)
+    {
+        var paymentInputs = includePayments
+            ? _payments
+                .Where(p => p.FundAccountId > 0 && p.Amount > 0m)
+                .Select(p =>
+                {
+                    var effectiveCash = _cashTenderedDirty ? _cashTendered : p.Amount;
+                    decimal? tendered = IsCashWallet(p.FundAccountId) && effectiveCash >= p.Amount
+                        ? effectiveCash
+                        : null;
+                    return new WalletPaymentInput(p.FundAccountId, p.Amount, tendered);
+                })
+                .ToList()
+            : [];
+
+        return new SaveSalesOrderRequest(
+            Id: _editingOrderId,
+            CustomerId: _selectedCustomerId,
+            DueDate: _dueDate,
+            OrderDiscountType: _orderDiscountType,
+            OrderDiscountValue: _orderDiscountValue,
+            UseCreditBalance: _useCreditBalance,
+            IsCreditOverride: isOverride,
+            CreditOverrideNote: overrideNote,
+            Note: _note,
+            Items: _cart.Select(l => new SalesOrderItemInput(
+                l.ProductId,
+                l.UomId,
+                l.Qty,
+                l.UnitPrice,
+                l.IsManualPrice,
+                l.LineDiscountType,
+                l.LineDiscountValue)).ToList(),
+            Payments: paymentInputs);
+    }
+
+    private void CloseDropdowns()
+    {
+        _productDropdownOpen = false;
+        _customerDropdownOpen = false;
+    }
+
+    private (decimal Subtotal, decimal Discount, decimal CreditUsed, decimal Payable, decimal Paid, decimal Remaining) ComputeTotals()
+    {
+        var subtotal = _cart.Sum(ComputeLineTotal);
+        var discAmt = _orderDiscountType == DiscountTypes.Percent
+            ? MoneyMath.RoundVnd(subtotal * _orderDiscountValue / 100m)
+            : MoneyMath.RoundVnd(_orderDiscountValue);
+        discAmt = Math.Min(subtotal, Math.Max(0m, discAmt));
+        var afterDisc = Math.Max(0m, subtotal - discAmt);
+
+        var cust = SelectedCustomer;
+        var creditUsed = cust is not null && !cust.IsRetail && _useCreditBalance && cust.CreditBalance > 0m
+            ? Math.Min(afterDisc, cust.CreditBalance)
+            : 0m;
+
+        var payable = Math.Max(0m, afterDisc - creditUsed);
+        var paid = _payments.Sum(p => MoneyMath.RoundVnd(p.Amount));
+        var remaining = Math.Max(0m, payable - paid);
+        return (subtotal, discAmt, creditUsed, payable, paid, remaining);
+    }
+
+    private static decimal ComputeLineTotal(CartLineVm line)
+    {
+        var gross = MoneyMath.RoundVnd(line.Qty * line.UnitPrice);
+        var disc = line.LineDiscountType == DiscountTypes.Percent
+            ? MoneyMath.RoundVnd(gross * line.LineDiscountValue / 100m)
+            : MoneyMath.RoundVnd(line.LineDiscountValue);
+        disc = Math.Min(gross, Math.Max(0m, disc));
+        return Math.Max(0m, gross - disc);
+    }
+
+    private bool IsCashWallet(long walletId) =>
+        _wallets.Any(w => w.Id == walletId && w.AccountType == FundAccountTypes.Cash);
+
+    private static CartLineVm ToCartLine(PosDraftLineDto dto) => new()
+    {
+        ProductId = dto.ProductId,
+        ProductSku = dto.ProductSku,
+        ProductName = dto.ProductName,
+        StorageLocation = dto.StorageLocation,
+        BaseUomName = dto.BaseUomName,
+        PrimaryThumbKey = dto.PrimaryThumbKey,
+        OnHandQty = dto.OnHandQty,
+        ReservedQty = dto.ReservedQty,
+        AvailableQty = dto.AvailableQty,
+        UomId = dto.UomId,
+        Qty = dto.Qty,
+        UnitPrice = dto.UnitPrice,
+        PriceRuleType = dto.PriceRuleType,
+        RuleLabel = dto.RuleLabel,
+        IsManualPrice = dto.IsManualPrice,
+        LineDiscountType = dto.LineDiscountType,
+        LineDiscountValue = dto.LineDiscountValue,
+        SaleUoms = dto.SaleUoms.ToList()
+    };
+
+    private async Task PersistSessionDraftAsync()
+    {
+        if (OrderId.HasValue) return;
+        try
+        {
+            var snap = new PosSessionSnapshot(
+                _selectedCustomerId,
+                _useCreditBalance,
+                _orderDiscountType,
+                _orderDiscountValue,
+                _payMode,
+                _note,
+                _dueDate,
+                _cart.Select(l => new PosSessionLine(
+                    l.ProductId, l.UomId, l.Qty, l.UnitPrice, l.IsManualPrice, l.LineDiscountType, l.LineDiscountValue)).ToList(),
+                _payments.Select(p => new PosSessionPay(p.FundAccountId, p.Amount)).ToList());
+            var json = JsonSerializer.Serialize(snap);
+            await JS.InvokeVoidAsync("kiotInterop.saveSessionDraft", DraftStorageKey, json);
+        }
+        catch
+        {
+            // Ignore disconnected circuit / pre-render
+        }
+    }
+
+    private async Task TryRestoreSessionDraftAsync()
+    {
+        try
+        {
+            var json = await JS.InvokeAsync<string?>("kiotInterop.loadSessionDraft", DraftStorageKey);
+            if (string.IsNullOrWhiteSpace(json)) return;
+
+            var snap = JsonSerializer.Deserialize<PosSessionSnapshot>(json);
+            if (snap is null || snap.Lines.Count == 0) return;
+
+            var targetCust = _customers.Any(c => c.Id == snap.CustomerId) ? snap.CustomerId : _selectedCustomerId;
+            if (targetCust <= 0) return;
+
+            _selectedCustomerId = targetCust;
+            _useCreditBalance = snap.UseCreditBalance;
+            _orderDiscountType = snap.OrderDiscountType;
+            _orderDiscountValue = snap.OrderDiscountValue;
+            _payMode = snap.PayMode;
+            _note = snap.Note;
+
+            var restored = await SalesService.RepriceLinesForCustomerAsync(
+                targetCust,
+                snap.Lines.Select(l => (l.ProductId, l.UomId, l.Qty, l.UnitPrice, l.IsManualPrice, l.LineDiscountType, l.LineDiscountValue)).ToList());
+            _cart = restored.Select(ToCartLine).ToList();
+
+            if (snap.Payments.Count > 0)
+            {
+                _payments = snap.Payments
+                    .Where(p => _wallets.Any(w => w.Id == p.FundAccountId))
+                    .Select(p => new PaymentRowVm { FundAccountId = p.FundAccountId, Amount = p.Amount })
+                    .ToList();
+            }
+            if (_payments.Count == 0) InitDefaultPayment();
+
+            SyncDueDateForCustomer();
+            if (snap.DueDate.HasValue && SelectedCustomer is { IsRetail: false })
+                _dueDate = snap.DueDate;
+            StateHasChanged();
+        }
+        catch
+        {
+            // Ignore malformed storage
+        }
+    }
+
+    private async Task ClearSessionDraftAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("kiotInterop.removeSessionDraft", DraftStorageKey);
+        }
+        catch
+        {
+            // Ignore
+        }
+    }
+
+    private static decimal ParseDecimal(object? raw, decimal fallback) =>
+        decimal.TryParse(raw?.ToString(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var val)
+            ? val
+            : fallback;
+
+    private sealed class CartLineVm
+    {
+        public long ProductId { get; set; }
+        public string ProductSku { get; set; } = string.Empty;
+        public string ProductName { get; set; } = string.Empty;
+        public string StorageLocation { get; set; } = string.Empty;
+        public string BaseUomName { get; set; } = string.Empty;
+        public string? PrimaryThumbKey { get; set; }
+        public decimal OnHandQty { get; set; }
+        public decimal ReservedQty { get; set; }
+        public decimal AvailableQty { get; set; }
+        public long UomId { get; set; }
+        public decimal Qty { get; set; }
+        public decimal UnitPrice { get; set; }
+        public string PriceRuleType { get; set; } = PriceRuleTypes.RetailBase;
+        public string RuleLabel { get; set; } = "Niêm yết";
+        public bool IsManualPrice { get; set; }
+        public string LineDiscountType { get; set; } = DiscountTypes.Amount;
+        public decimal LineDiscountValue { get; set; }
+        public List<PosUomOptionDto> SaleUoms { get; set; } = [];
+    }
+
+    private sealed class PaymentRowVm
+    {
+        public long FundAccountId { get; set; }
+        public decimal Amount { get; set; }
+    }
+
+    private sealed record PosSessionSnapshot(
+        long CustomerId,
+        bool UseCreditBalance,
+        string OrderDiscountType,
+        decimal OrderDiscountValue,
+        string PayMode,
+        string? Note,
+        DateOnly? DueDate,
+        List<PosSessionLine> Lines,
+        List<PosSessionPay> Payments);
+
+    private sealed record PosSessionLine(
+        long ProductId,
+        long UomId,
+        decimal Qty,
+        decimal UnitPrice,
+        bool IsManualPrice,
+        string LineDiscountType,
+        decimal LineDiscountValue);
+
+    private sealed record PosSessionPay(long FundAccountId, decimal Amount);
+}

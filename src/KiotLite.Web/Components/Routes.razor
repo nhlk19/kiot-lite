@@ -1,0 +1,35 @@
+@using KiotLite.Web.Components.Pages
+
+<CascadingAuthenticationState>
+    <Router AppAssembly="typeof(Program).Assembly">
+        <Found Context="routeData">
+            <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)">
+                <NotAuthorized>
+                    <RedirectToLogin />
+                </NotAuthorized>
+            </AuthorizeRouteView>
+            <FocusOnNavigate RouteData="routeData" Selector="h1" />
+        </Found>
+        <NotFound>
+            <PageTitle>Không tìm thấy trang — kiot</PageTitle>
+            <AuthorizeView>
+                <Authorized>
+                    <LayoutView Layout="typeof(Layout.MainLayout)">
+                        <div class="card" style="max-width:520px;margin:40px auto;">
+                            <div class="card-body text-center" style="padding:32px;">
+                                <h2 style="margin:0 0 8px;">Không tìm thấy trang</h2>
+                                <p class="text-muted mb-4">Đường dẫn bạn vừa mở không tồn tại trong hệ thống.</p>
+                                <a class="btn btn-primary" href="/dashboard">Về Tổng quan</a>
+                            </div>
+                        </div>
+                    </LayoutView>
+                </Authorized>
+                <NotAuthorized>
+                    <LayoutView Layout="typeof(Layout.EmptyLayout)">
+                        <RedirectToLogin />
+                    </LayoutView>
+                </NotAuthorized>
+            </AuthorizeView>
+        </NotFound>
+    </Router>
+</CascadingAuthenticationState>

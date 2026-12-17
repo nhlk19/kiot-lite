@@ -16,7 +16,7 @@ Phần mềm giúp chủ shop trả lời và kiểm soát trọn vẹn **5 câu
 2. **Trong kho còn bao nhiêu hàng, để ở đâu?** → Nhập theo thùng, bán theo chai vẫn tự quy đổi chuẩn; biết món nào đã có khách đặt giữ chỗ để không bán lố; có ảnh và vị trí kệ để tìm hàng nhanh.
 3. **Món này vốn thực sự hết bao nhiêu?** → Tự cộng cả tiền ship, tiền bốc vác và trừ chiết khấu từ nhà cung cấp để ra đúng giá vốn, không bị "ảo lãi".
 4. **Ai đang nợ mình & mình đang nợ ai?** → Biết chính xác khách sỉ nào nợ quá hạn hoặc vượt hạn mức để chặn kịp; thu nợ tới đâu tự gạch trừ từ đơn cũ tới đơn mới; biết khi nào phải trả nợ nhà cung cấp.
-5. **Tiền nằm ở ví nào & rốt cuộc lãi thật bao nhiêu?** → Tách bạch tiền mặt, ngân hàng cá nhân, ngân hàng hộ kinh doanh; tách riêng đơn xuất VAT với đơn nội bộ; và quan trọng nhất: biết **bán buôn (sỉ) hay bán lẻ đang đem lại tiền lãi thật cao hơn**.
+5. **Tiền nằm ở ví nào & rốt cuộc lãi thật bao nhiêu?** → Tách bạch tiền mặt, tài khoản ngân hàng hộ kinh doanh và các ví mở rộng; và quan trọng nhất: biết **bán buôn (sỉ) hay bán lẻ đang đem lại tiền lãi thật cao hơn**.
 
 > **Lưu ý ranh giới (Những thứ KHÔNG làm để tránh code thừa):**
 > - **Chỉ có 1 người dùng (Chủ shop):** Không làm phân quyền nhiều nhân viên, không chấm công/chia ca, không làm nhiều chi nhánh.
@@ -37,7 +37,7 @@ flowchart LR
     KHO -->|"Xuất hàng ra khỏi kho"| LAILO["5. Báo cáo Lãi/Lỗ thật"]
     GIAVON --> LAILO
 
-    KHACH -->|"Khách lẻ: Trả đủ 100%"| QUY["4. Sổ quỹ 3 ví tiền"]
+    KHACH -->|"Khách lẻ: Trả đủ 100%"| QUY["4. Sổ quỹ Đa ví"]
     KHACH -->|"Khách buôn: Được ghi nợ"| AR["Nợ phải thu Khách (A/R)"]
     AR -->|"Khách trả góp/gối đầu"| QUY
     AP -->|"Mình trả nợ cho NCC"| QUY
@@ -79,7 +79,7 @@ Trong cửa hàng này, khách không mua cùng 1 giá. Có **4 nhóm khách hà
 | **Bảng giá đa cấp (Pricing Tiers)** | Trên 1 sản phẩm cài sẵn nhiều mức giá tương ứng với từng loại khách & từng đơn vị (Chai/Hộp/Thùng). | Cùng 1 chai dầu: Khách lẻ giá `120k`, Thợ/Gara giá `105k`, Đại lý C1 giá `95k`, Sỉ lớn giá `90k`. |
 | **Bảng giá bậc thang (`Tiered Pricing`)** | "Mua càng nhiều giá càng rẻ" theo ngưỡng số lượng. | Mua dưới 10 chai giá `120k`; mua từ `10 chai` trở lên tự giảm còn `105k`; mua từ `50 chai` tự giảm còn `95k`. |
 | **Chính sách giá riêng (`Custom Price Matrix`)** | Giá "người quen / hợp đồng riêng" gán đích danh cho 1 ông khách ruột nào đó. | Anh Hùng Gara là khách VIP, riêng món lọc nhớt mã X lúc nào cũng bán cho anh ấy `88k` (hoặc giảm cố định `5%`), không theo bảng giá chung. |
-| **Thứ tự ưu tiên áp giá (`BR-05`)** | Khi lên đơn bán hàng, phần mềm tự chọn giá theo thứ tự từ ưu tiên cao đến thấp để chủ shop không phải nhớ bằng đầu. | Thứ tự check: **(1) Giá riêng của ông khách đó** → **(2) Giá bậc thang theo số lượng** → **(3) Giá theo nhóm khách (Thợ/Đại lý/Sỉ)** → **(4) Giá bán lẻ niêm yết**. (Nếu cần, chủ shop vẫn sửa tay trực tiếp trên đơn được). |
+| **Nguyên tắc áp giá rẻ nhất (`BR-05`)** | Khi lên đơn bán hàng, phần mềm **không cộng dồn giảm giá 2 lần**, mà tính tất cả mức giá hợp lệ khách được hưởng theo đúng Đơn vị tính đang bán và tự chọn **1 mức giá rẻ nhất có lợi cho khách (`MIN`)**. | Cùng món hàng cho ông Gara A: giá riêng là `92k`, mua số lượng lớn đạt mốc bậc thang `90k`, giá nhóm Gara là `95k` → phần mềm tự chọn **`90k`** (không giảm chồng thêm lên `92k`). *(Nếu cần, chủ shop vẫn sửa tay trực tiếp trên đơn được).* |
 
 ---
 
@@ -96,7 +96,7 @@ Trong cửa hàng này, khách không mua cùng 1 giá. Có **4 nhóm khách hà
 
 ---
 
-### 3.4. Nhóm thuật ngữ về Công nợ & Thuế
+### 3.4. Nhóm thuật ngữ về Công nợ & Trả hàng
 
 | Thuật ngữ trong tài liệu | Nói nôm na là gì? | Ví dụ cho dễ hình dung |
 | :--- | :--- | :--- |
@@ -105,7 +105,7 @@ Trong cửa hàng này, khách không mua cùng 1 giá. Có **4 nhóm khách hà
 | **Hạn mức nợ (`Credit Limit`) & Nợ quá hạn** | **Trần nợ tối đa** cho phép 1 khách buôn được nợ. | Cài cho ông Gara A hạn mức `30 triệu`, hạn trả `15 ngày`. Nếu ông đang nợ `25 triệu` mà đòi mua nợ thêm `10 triệu` (vượt trần `30 triệu`), HOẶC có đơn từ tháng trước quá hạn chưa trả → Phần mềm **báo đỏ chặn xuất hàng** để chủ shop không bị ôm nợ xấu. |
 | **Gạch nợ gối đầu (FIFO)** | Khách nợ nhiều hóa đơn, nay trả 1 cục tiền lẻ thì **tự động trừ hết từ hóa đơn nợ cũ nhất trước, dư bao nhiêu trừ tiếp sang hóa đơn sau**. | Ông A đang nợ 3 đơn: Đơn 1 (`10tr` - ngày 01), Đơn 2 (`15tr` - ngày 10), Đơn 3 (`8tr` - ngày 20). Nay ông A chuyển khoản `18tr` trả nợ. Phần mềm tự gạch sạch Đơn 1 (`10tr` → Đã trả đủ), gạch bớt `8tr` vào Đơn 2 (Đơn 2 còn nợ `7tr`), Đơn 3 giữ nguyên. *(Nếu khách dặn trả đích danh cho Đơn 3 thì vẫn bấm chọn tay được).* |
 | **Trả nợ nhiều đợt (`A/P`)** | Mình trả góp từng phần cho một phiếu nhập hàng của NCC. | Phiếu nhập `30tr`, tuần này trả `10tr`, tuần sau trả `10tr`, tuần sau nữa trả nốt `10tr`. Mỗi lần trả đều đối chiếu đúng vào phiếu nhập đó và tự trừ tiền ở Sổ quỹ. |
-| **Phân loại VAT (`VAT Tagging`)** | Nút đánh dấu đơn này **có xuất hóa đơn đỏ (VAT)** hay chỉ là **đơn bán nội bộ**. | Ở cửa hàng thực tế, nhiều công ty/gara đòi xuất hóa đơn VAT để khai thuế, còn thợ lẻ thì không cần. Bật cờ `Xuất hóa đơn VAT` trên đơn để cuối tháng bấm lọc 1 cái là ra ngay bảng kê khai thuế chuẩn, không lẫn với đơn nội bộ. |
+| **Trả hàng Khách & Trả hàng NCC** | **Khách trả hàng (`Sales Return`)**: nhập lại kho và ưu tiên cấn trừ vào nợ cũ (hoặc giữ trừ đơn mới / hoàn tiền). **Trả hàng NCC (`Purchase Return`)**: xuất trả hàng lỗi/hàng ế để giảm nợ NCC hoặc thu hoàn tiền. | Khách quen trả lại 2 chai hàng `200k` → trừ thẳng `200k` vào sổ nợ đang thiếu của khách (nếu không nợ thì giữ cấn trừ đơn sau hoặc hoàn tiền mặt). |
 
 ---
 
@@ -113,7 +113,7 @@ Trong cửa hàng này, khách không mua cùng 1 giá. Có **4 nhóm khách hà
 
 | Thuật ngữ trong tài liệu | Nói nôm na là gì? | Ví dụ cho dễ hình dung |
 | :--- | :--- | :--- |
-| **Sổ quỹ đa tài khoản** | Theo dõi **tiền nằm ở từng chỗ riêng biệt**, không gộp chung một cục. | Chủ shop thường nhận tiền qua 3 nơi: **(1) Két tiền mặt tại quầy**, **(2) Tài khoản ngân hàng cá nhân**, **(3) Tài khoản ngân hàng Hộ kinh doanh / Công ty**. Khách chuyển khoản vào đâu thì chọn đúng ví đó để cuối ngày đối chiếu số dư trên app ngân hàng khớp 100% với phần mềm. |
+| **Sổ quỹ đa tài khoản** | Theo dõi **tiền nằm ở từng chỗ riêng biệt**, không gộp chung một cục. | Mặc định có **(1) Tiền mặt tại quầy** và **(2) Ngân hàng Hộ kinh doanh**, đồng thời chủ shop có thể tự mở thêm ví mới (như ví điện tử hay ngân hàng khác). Khách chuyển khoản vào đâu thì chọn đúng ví đó để cuối ngày đối chiếu số dư trên app ngân hàng khớp 100% với phần mềm. |
 | **Chuyển quỹ nội bộ** | Chuyển tiền từ ví này sang ví khác của chính mình. | Cuối ngày cầm `20 triệu` tiền mặt ở quầy ra cây ATM nộp vào tài khoản ngân hàng cá nhân. Tiền mặt giảm `20tr`, Ngân hàng tăng `20tr` — **đây KHÔNG phải doanh thu cũng KHÔNG phải chi phí**, nên không được tính vào báo cáo Lãi/Lỗ. |
 | **Chi phí vận hành (tính vào `P&L`)** vs **Rút tiền cá nhân** | Phân biệt tiền **chi cho việc làm ăn** và tiền **chủ shop rút ra tiêu riêng**. | Trả `500k` tiền ship cho khách, `300k` mua băng keo thùng carton, `10 triệu` tiền thuê mặt bằng → **Chi phí vận hành** (bị trừ vào lãi).<br>Lấy `5 triệu` trong két đi siêu thị cho gia đình → **Rút tiền cá nhân** (trừ số dư ví tiền mặt, nhưng **KHÔNG** trừ vào lãi kinh doanh). |
 | **Lãi gộp (Gross Profit)** vs **Lãi ròng thực tế (Net Profit / P&L)** | **Lãi gộp** = chỉ mới lấy Giá bán trừ Giá vốn hàng.<br>**Lãi ròng thực tế** = lấy Lãi gộp **trừ hết tiền ship, đóng gói, mặt bằng, điện nước, hao hụt kiểm kho**. | Tháng này bán hàng thu `200 triệu`, giá vốn hàng là `150 triệu` → **Lãi gộp = `50 triệu`**. Nhưng trừ đi tiền mặt bằng `15tr`, tiền ship hỗ trợ khách `5tr`, tiền thùng đóng gói & hao hụt `2tr` → **Lãi ròng thật bỏ túi = `28 triệu`**. |
@@ -131,19 +131,19 @@ Trong cửa hàng này, khách không mua cùng 1 giá. Có **4 nhóm khách hà
    - Nhập 4 cột giá (Lẻ, Thợ/Gara, Đại lý C1, Sỉ lớn) và bậc thang (VD: mua `>= 10` giảm thêm). Đặt `Min-Stock = 12` để sắp hết còn biết đường nhập.
 
 2. **Sáng sớm: Xe tải giao lô hàng mới từ Nhà cung cấp (`MH-07`):**
-   - Mở **Nhập hàng NCC**, chọn nhà cung cấp, điền nhập `10 Thùng` giá `2.000.000đ/Thùng`, trừ chiết khấu NCC cho `500.000đ`, cộng thêm `300.000đ` cước xe tải + bốc dỡ.
+   - Mở **Nhập hàng NCC**, chọn nhà cung cấp, điền nhập `10 Thùng` giá `2.000.000đ/Thùng`, trừ chiết khấu dòng / chiết khấu tổng phiếu `500.000đ`, cộng thêm `300.000đ` cước xe tải trả riêng nhà xe (trừ ngay từ ví tiền mặt, không tính trùng vào P&L).
    - Phần mềm tự quy đổi ra `240 Chai`, chia tiền ship vào từng chai và **tự tính lại Giá vốn bình quân liên hoàn** mới.
-   - Chủ shop chuyển khoản trả trước `10 triệu` từ *Ngân hàng cá nhân*, phần còn lại tự động ghi vào sổ **Nợ phải trả NCC (`A/P`)** với ngày hẹn trả sau 15 ngày.
+   - Chủ shop chuyển khoản trả trước `10 triệu` từ *Ngân hàng Hộ kinh doanh*, phần còn lại tự động ghi vào sổ **Nợ phải trả NCC (`A/P`)** với ngày hẹn trả sau 15 ngày.
 
 3. **Trong ngày: Có 2 kiểu khách mua hàng tại màn hình POS (`MH-05`):**
    - **Tình huống A — Khách vãng lai vào mua lẻ 2 chai:**
      - Để mặc định là `Khách lẻ (B2C)`, chọn sản phẩm, chọn ĐVT `Chai`, gõ SL `2` → tự lấy giá niêm yết.
-     - Phần mềm **bắt buộc trả đủ 100%** (tiền mặt hoặc quét VietQR vào Bank). Chọn ví nhận tiền → Bấm `Hoàn thành & In hóa đơn`. Kho tự trừ 2 chai, Sổ quỹ tự cộng tiền, lãi gộp tự tính ngầm.
+     - Phần mềm **bắt buộc trả đủ 100%** (có thể trả kết hợp nhiều ví như tiền mặt + chuyển khoản VietQR). Chọn ví nhận tiền → Bấm `Hoàn thành & Xuất hóa đơn` (tải PDF gửi Zalo hoặc in A4/A5). Kho tự trừ 2 chai, Sổ quỹ tự cộng tiền, lãi gộp tự tính ngầm.
    - **Tình huống B — Anh Tuấn (Gara dịch vụ) gọi Zalo đặt 3 Thùng, chiều cho người qua lấy:**
-     - Chọn khách `Gara Tuấn` → Màn hình tự hiện: *Nhóm: Thợ/Gara, Nợ cũ: 12 triệu / Hạn mức: 30 triệu*. Tất cả đơn giá tự nhảy sang **giá Thợ**.
-     - Gõ `3 Thùng` → Kiểm tra đủ `Tồn khả dụng` (`Available`), bật nút `Xuất hóa đơn VAT` vì gara lấy hóa đơn đỏ.
+     - Chọn khách `Gara Tuấn` → Màn hình tự hiện: *Nhóm: Thợ/Gara, Nợ cũ: 12 triệu / Hạn mức: 30 triệu*. Tất cả đơn giá tự nhảy sang mức rẻ nhất phù hợp cho ông Tuấn.
+     - Gõ `3 Thùng` → Kiểm tra đủ `Tồn khả dụng` (`Available`), có thể để cọc `0đ` hoặc thu trước một phần tiền cọc.
      - Bấm **`Xác nhận giữ hàng`** → Đơn ở trạng thái `CONFIRMED`, khóa `72 Chai` vào mục giữ chỗ (`Reserved`) để chiều không bán nhầm cho người khác.
-     - Chiều nhân viên gara qua chở hàng và bảo "ghi nợ cho anh" → Mở lại đơn bấm **`Hoàn thành xuất kho`** (nếu không vượt hạn mức 30tr và không có đơn quá hạn). Tồn kho trừ thật, công nợ `A/R` cộng thêm tiền đơn này.
+     - Chiều nhân viên gara qua chở hàng và bảo "ghi nợ cho anh" → Mở lại đơn bấm **`Hoàn thành xuất kho`** (nếu vượt hạn mức 30tr hoặc có nợ quá hạn, máy báo đỏ chặn mặc định nhưng có nút *"Chủ shop đồng ý cho lấy tiếp"* để duyệt ngoại lệ). Tồn kho trừ thật, công nợ `A/R` cộng thêm tiền đơn này.
 
 4. **Cuối buổi chiều: Khách trả nợ & Chi phí lặt vặt (`MH-08`, `MH-10`, `MH-04`):**
    - Gara Tuấn chuyển khoản `15 triệu` vào *Ngân hàng Hộ kinh doanh* để trả nợ cũ → Vào hồ sơ Gara Tuấn bấm **Thu nợ (Gạch nợ gối đầu FIFO)**, tiền tự gạch hết đơn cũ nhất rồi trừ sang đơn sau, đồng thời cộng `15 triệu` vào ví Ngân hàng Hộ kinh doanh.
@@ -151,8 +151,8 @@ Trong cửa hàng này, khách không mua cùng 1 giá. Có **4 nhóm khách hà
    - Nghi kệ `Kệ A1` bị thiếu hàng → Tạo **Phiếu kiểm kho theo vị trí `Kệ A1`**, đếm lại và bấm Cân bằng kho.
 
 5. **Cuối tháng: Xem sức khỏe cửa hàng (`MH-01`, `MH-11`, `MH-12`):**
-   - Mở **Báo cáo Lãi/Lỗ thực tế**: Thấy ngay doanh thu, giá vốn, chi phí vận hành, lãi ròng thật và biểu đồ so sánh **Khách buôn vs Khách lẻ** ai lời hơn.
-   - Mở **Báo cáo Thuế VAT**: Xuất file Excel riêng danh sách các đơn có gắn cờ `Xuất VAT` gửi đi kê khai thuế.
+   - Mở **Báo cáo Lãi/Lỗ thực tế**: Thấy ngay doanh thu, giá vốn, chi phí vận hành (chi phí cố định tự chia theo tỷ lệ doanh thu), hao hụt kiểm kho, lãi ròng thật và biểu đồ so sánh **Khách buôn vs Khách lẻ** ai lời hơn.
+   - Mở **Báo cáo Kho & Tuổi nợ**: Xem Xuất–Nhập–Tồn, giá trị tồn kho và tuổi nợ `A/R`, `A/P`, xuất file `.xlsx` hoặc `.csv`.
 
 ---
 
@@ -161,19 +161,19 @@ Trong cửa hàng này, khách không mua cùng 1 giá. Có **4 nhóm khách hà
 | Nhóm Menu | Mã MH | Tên màn hình | Làm việc gì là chính? |
 | :--- | :---: | :--- | :--- |
 | **Hệ thống** | `MH-00` | Đăng nhập | Đăng nhập 1 tài khoản chủ shop duy nhất (khóa 15p nếu sai 5 lần). |
-| **Tổng quan** | `MH-01` | Dashboard | Nhìn nhanh trong 5 giây: Doanh thu/lãi hôm nay, số dư 3 ví, biểu đồ Buôn vs Lẻ, 3 tab cảnh báo đỏ (Hết hàng, Khách nợ quá hạn, Sắp đến hạn trả NCC). |
+| **Tổng quan** | `MH-01` | Dashboard | Nhìn nhanh trong 5 giây: Doanh thu/lãi hôm nay, số dư các ví, biểu đồ Buôn vs Lẻ, 3 tab cảnh báo đỏ (Hết hàng, Khách nợ quá hạn, Sắp đến hạn trả NCC). |
 | **Hàng hóa** | `MH-02` | Danh sách Sản phẩm | Tìm nhanh hàng theo tên/mã/vị trí kệ, xem ảnh nhỏ, xem tồn 3 cấp (`On-hand / Reserved / Available`), xem giá các cấp. |
-| | `MH-03` | Thêm / Sửa Sản phẩm | Upload ảnh, gắn vị trí kệ, cài ĐVT cơ sở + quy đổi Thùng/Hộp/Chai, cài Min/Max Stock, cài 4 bảng giá + giá bậc thang. |
+| | `MH-03` | Thêm / Sửa Sản phẩm | Upload ảnh, gắn vị trí kệ, cài ĐVT cơ sở + quy đổi Thùng/Hộp/Chai, cài Min/Max Stock, cài 4 bảng giá + giá bậc thang theo từng ĐVT (tồn mặc định `= 0`). |
 | | `MH-04` | Kiểm kho | Chọn kiểm toàn kho hoặc lọc đúng 1 kệ hàng, nhập số đếm thực tế, tự tính chênh lệch tiền và cân bằng tồn. |
-| **Giao dịch** | `MH-05` | **Bán hàng (POS)** | Màn hình dùng nhiều nhất: 2 cột kiểu KiotViet (trái chọn hàng đa ĐVT, phải chọn khách & thanh toán), tự nhảy giá, check hạn mức nợ, gạt cờ VAT, in bill A4/A5/K80 hoặc tải PDF. |
-| | `MH-06` | Đơn hàng & Trả hàng | Tra cứu đơn cũ, lọc đơn VAT vs Nội bộ, bấm xuất kho đơn giữ hàng, in lại hóa đơn, lập phiếu khách trả lại hàng. |
-| | `MH-07` | Nhập hàng NCC | Nhập hàng, trừ CK NCC, thêm tiền ship/bốc dỡ và chia đều vào từng món, xem trước giá vốn mới, trả tiền một phần & ghi nợ NCC. |
+| **Giao dịch** | `MH-05` | **Bán hàng (POS)** | Màn hình dùng nhiều nhất: 2 cột trên PC / 2 tab trên điện thoại (trái chọn hàng đa ĐVT, phải chọn khách & thanh toán), tự chọn giá `MIN`, tách nhiều ví, đặt cọc/duyệt ngoại lệ nợ, xuất PDF Zalo hoặc in A4/A5. |
+| | `MH-06` | Đơn hàng & Trả hàng | Tra cứu đơn cũ, lọc trạng thái đơn & thanh toán, thu thêm cọc, xuất kho đơn giữ hàng, in/tải PDF lại, lập phiếu khách trả lại hàng. |
+| | `MH-07` | Nhập & Trả hàng NCC | Nhập hàng, trừ CK dòng & tổng phiếu, thêm tiền ship/bốc dỡ (trả riêng nhà xe hoặc trả cùng NCC), xem trước giá vốn mới, trả tiền nhiều ví, ghi nợ NCC & lập phiếu trả hàng NCC. |
 | **Đối tác** | `MH-08` | Khách hàng & Thu nợ A/R | Chia 4 nhóm khách, cài giá riêng + hạn mức nợ cho từng người, bấm **Gạch nợ gối đầu (FIFO)**. |
-| | `MH-09` | Nhà cung cấp & Trả nợ A/P | Xem lịch sử nhập, cảnh báo phiếu nhập sắp đến hạn trả, bấm trả nợ nhiều đợt cho từng phiếu nhập. |
-| **Sổ quỹ** | `MH-10` | Sổ quỹ Đa tài khoản | Theo dõi 3 ví (Tiền mặt, Bank cá nhân, Bank hộ KD), tự động ghi thu/chi từ bán/nhập/trả nợ, lập phiếu chi vận hành hoặc chuyển tiền giữa các ví. |
-| **Báo cáo** | `MH-11` | Lãi/Lỗ (P&L) & Buôn vs Lẻ | Tính lãi gộp, lãi ròng thật sau chi phí, so sánh hiệu quả tệp Khách buôn vs Khách lẻ, xuất Excel/CSV. |
-| | `MH-12` | Thuế VAT, Kho & Tuổi nợ | Lọc riêng bảng kê đơn VAT vs Nội bộ, báo cáo Xuất-Nhập-Tồn, phân tích tuổi nợ quá hạn (1-15 ngày, 16-30 ngày, >30 ngày). |
-| **Cài đặt** | `MH-13` | Cài đặt cửa hàng | Tên/logo shop, mẫu in, mã VietQR, quản lý ví tiền, nhóm hàng, danh mục chi phí, đổi mật khẩu, nút Backup dữ liệu. |
+| | `MH-09` | Nhà cung cấp & Trả nợ A/P | Xem lịch sử nhập, cảnh báo phiếu nhập sắp đến hạn trả, bấm trả nợ nhiều đợt cho từng phiếu nhập, trả hàng NCC. |
+| **Sổ quỹ** | `MH-10` | Sổ quỹ Đa tài khoản | Theo dõi nhiều ví (Tiền mặt, Ngân hàng Hộ KD + ví mở rộng), tự động ghi thu/chi từ bán/nhập/trả nợ, lập phiếu chi vận hành hoặc chuyển tiền giữa các ví. |
+| **Báo cáo** | `MH-11` | Lãi/Lỗ (P&L) & Buôn vs Lẻ | Tính lãi gộp, lãi ròng thật sau chi phí (gồm kiểm kho, chia chi phí cố định theo doanh thu), so sánh hiệu quả tệp Khách buôn vs Khách lẻ, xuất Excel/CSV. |
+| | `MH-12` | Kho & Tuổi nợ | Báo cáo Xuất-Nhập-Tồn & giá trị kho, phân tích tuổi nợ quá hạn `A/R` & `A/P` (1-15 ngày, 16-30 ngày, >30 ngày), xuất Excel/CSV. |
+| **Cài đặt** | `MH-13` | Cài đặt cửa hàng | Tài khoản Admin, 7 danh mục dùng chung, ví tiền & số dư đầu kỳ, thông tin/logo/mẫu in/VietQR, sao lưu dữ liệu. |
 
 ---
 
@@ -194,12 +194,16 @@ Nếu bạn là người viết code hoặc thiết kế DB cho dự án này, �
 
 ---
 
-## 7. 5 câu hỏi bạn cần hỏi lại bạn của bạn trước khi bắt tay code
+## 7. 10 điểm nghiệp vụ đã chốt với Chủ cửa hàng (`DECISION-01..10`)
 
-Trong [BRD.md (Mục 16.3)](../01_BRD/BRD.md#L661-L669) có 5 điểm nghiệp vụ còn mở mà chỉ có **chủ cửa hàng (bạn của bạn)** mới chốt được cách làm ngoài đời thực của tiệm họ. Khi rảnh bạn nhắn hỏi thẳng 5 câu này (bản đã viết sẵn cực dễ hỏi):
-
-1. **Câu 1 (Trùng ưu đãi giá):** *"Nếu một ông thợ ruột vừa được giảm riêng 5%, vừa mua số lượng lớn đạt mốc giá sỉ bậc thang, thì cho ông ấy hưởng **1 mức rẻ nhất** thôi hay cho **giảm chồng cả 2 lần**?"*
-2. **Câu 2 (Chặn nợ quá hạn/vượt hạn mức):** *"Khi khách quen nợ vượt hạn mức hoặc đang có đơn quá hạn mà lại gọi lấy thêm hàng, phần mềm nên **chặn cứng không cho xuất**, hay chỉ **báo đỏ cảnh báo rồi cho ông bấm nút 'Chủ shop duyệt ngoại lệ'**?"*
-3. **Câu 3 (Cách tính tiền VAT):** *"Giá bạn báo cho khách hàng ngày là **chưa có VAT** (khi khách đòi hóa đơn đỏ thì cộng thêm 8% hoặc 10%), hay là **giá đã bao gồm VAT sẵn rồi** (nút VAT chỉ để đánh dấu lọc báo cáo thôi)?"*
-4. **Câu 4 (Chia tiền mặt bằng/điện nước khi so sánh Buôn vs Lẻ):** *"Mấy chi phí chung như tiền thuê mặt bằng, điện nước có cần chia tỷ lệ vào cho Khách buôn và Khách lẻ để so lãi ròng không, hay chỉ cần tính tiền ship/đóng gói riêng và so sánh ở mức Lãi gộp?"*
-5. **Câu 5 (Thiết bị tại quầy):** *"Ở tiệm bạn hiện có dùng **máy quét mã vạch** và **máy in hóa đơn nhiệt (khổ K80)** không, hay chủ yếu bấm trên máy tính/điện thoại rồi xuất file PDF gửi Zalo cho khách?"*
+Toàn bộ các điểm mở ban đầu đã được Chủ cửa hàng chốt thống nhất tại [BRD.md (Mục 7.1)](../01_BRD/BRD.md) và [AGENTS.md](../AGENTS.md):
+1. **Áp giá:** Không cộng dồn giảm giá chồng 2 lần — tự động lấy **1 mức giá rẻ nhất (`MIN`)** có lợi cho khách (trừ khi chủ shop sửa tay).
+2. **Bảng giá theo ĐVT:** Mỗi ĐVT (`Chai`, `Hộp`, `Thùng`) có giá nhóm và mốc bậc thang riêng.
+3. **Kiểm soát nợ:** Vượt hạn mức hoặc quá hạn sẽ **cảnh báo đỏ & chặn mặc định**, kèm nút **"Chủ shop đồng ý cho lấy tiếp"** để duyệt ngoại lệ có lưu vết.
+4. **Bỏ hóa đơn VAT:** Lược bỏ toàn bộ luồng xuất hóa đơn VAT & báo cáo tách VAT/Nội bộ; dùng giá bán trọn gói và hóa đơn bán hàng thường.
+5. **Đa ví & Đặt cọc:** Thanh toán kết hợp nhiều ví trên 1 đơn; đơn giữ hàng (`CONFIRMED`) mặc định `0đ` cọc nhưng hỗ trợ thu cọc trước.
+6. **Nhập hàng & Phí xe ngoài:** Hỗ trợ cả CK dòng lẫn CK tổng phiếu; phí vận chuyển thuê ngoài trả ngay từ ví Sổ quỹ (`include_in_pnl = FALSE`).
+7. **Trả hàng hai chiều:** Khách trả hàng ưu tiên cấn trừ vào nợ cũ / đơn mới; có thêm nghiệp vụ Trả hàng cho NCC.
+8. **Lãi ròng Buôn vs Lẻ:** Chi phí cố định dùng chung chia theo tỷ lệ doanh thu; chênh lệch kiểm kho mặc định tính vào P&L.
+9. **Số dư đầu kỳ Go-live:** Chỉ nhập số dư đầu kỳ các ví tiền; không nhập công nợ cũ trước Go-live và không nhập tồn ban đầu khi tạo sản phẩm (mặc định `= 0`).
+10. **Thiết bị thực tế:** Chưa dùng máy quét mã vạch hay máy in K80 — ưu tiên Mobile Responsive mượt, tìm kiếm không dấu, xuất PDF Zalo và in giấy A4/A5.

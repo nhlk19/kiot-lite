@@ -1,0 +1,54 @@
+@implements IDisposable
+@inject ShellStateNotifier ShellNotifier
+
+@if (_toasts.Count > 0)
+{
+    <div id="kiot-toast-container" class="toast-container">
+        @foreach (var toast in _toasts)
+        {
+            var toneCls = toast.Tone switch
+            {
+                "error" => "toast-error",
+                "warning" => "toast-warning",
+                _ => "toast-success"
+            };
+            <div class="toast @toneCls" @key="toast.Id">
+                <span>@toast.Message</span>
+                <button type="button" class="toast-close" @onclick="() => Dismiss(toast.Id)">×</button>
+                <div class="toast-progress"></div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private readonly List<ToastMessage> _toasts = [];
+    private bool _disposed;
+
+    protected override void OnInitialized()
+    {
+        ShellNotifier.ToastRequested += OnToastRequested;
+    }
+
+    private void OnToastRequested(ToastMessage msg)
+    {
+        _ = InvokeAsync(async () =>
+        {
+            if (_disposed) return;
+            _toasts.Add(msg);
+            StateHasChanged();
+            await Task.Delay(3300);
+            if (_disposed) return;
+            _toasts.RemoveAll(t => t.Id == msg.Id);
+            StateHasChanged();
+        });
+    }
+
+    private void Dismiss(Guid id) => _toasts.RemoveAll(t => t.Id == id);
+
+    public void Dispose()
+    {
+        _disposed = true;
+        ShellNotifier.ToastRequested -= OnToastRequested;
+    }
+}

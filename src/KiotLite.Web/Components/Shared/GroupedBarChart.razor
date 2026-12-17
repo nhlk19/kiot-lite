@@ -1,0 +1,117 @@
+@using System.Globalization
+
+@if (Buckets.Count == 0)
+{
+    <div class="text-center text-muted text-sm" style="padding:36px 12px;">Chưa có dữ liệu phát sinh trong kỳ này.</div>
+}
+else
+{
+    var maxVal = 1m;
+    foreach (var b in Buckets)
+    {
+        if (b.Revenue > maxVal) maxVal = b.Revenue;
+        if (b.GrossProfit > maxVal) maxVal = b.GrossProfit;
+        if (b.Expense > maxVal) maxVal = b.Expense;
+    }
+
+    var millionsCeil = Math.Ceiling(maxVal / 1_000_000m);
+    maxVal = Math.Max(1_000_000m, millionsCeil * 1_000_000m);
+
+    const decimal w = 640m;
+    const decimal h = 230m;
+    const decimal padL = 54m;
+    const decimal padR = 16m;
+    const decimal padT = 18m;
+    const decimal padB = 34m;
+    var plotW = w - padL - padR;
+    var plotH = h - padT - padB;
+    var groupW = plotW / Buckets.Count;
+    var barW = Math.Min(22m, Math.Max(6m, (groupW - 14m) / 3m));
+    var totalBarsW = (3m * barW) + 8m;
+
+    <div style="display:flex;flex-wrap:wrap;gap:14px;margin-bottom:8px;font-size:12.5px;">
+        <span style="display:inline-flex;align-items:center;gap:6px;"><span style="width:10px;height:10px;border-radius:3px;background:#16a34a;display:inline-block;"></span>Doanh thu</span>
+        <span style="display:inline-flex;align-items:center;gap:6px;"><span style="width:10px;height:10px;border-radius:3px;background:#0284c7;display:inline-block;"></span>Lãi gộp</span>
+        <span style="display:inline-flex;align-items:center;gap:6px;"><span style="width:10px;height:10px;border-radius:3px;background:#f59e0b;display:inline-block;"></span>Chi phí</span>
+    </div>
+
+    <svg viewBox="0 0 640 230" style="width:100%;height:auto;display:block;">
+        @for (var g = 0; g <= 4; g++)
+        {
+            var gy = padT + plotH - ((plotH * g) / 4m);
+            var tickRaw = (maxVal * g) / 4m;
+            var tickLabel = maxVal >= 4_000_000m
+                ? $"{MoneyMath.RoundVnd(tickRaw / 1_000_000m):0}tr"
+                : tickRaw == 0m
+                    ? "0"
+                    : tickRaw >= 1_000_000m
+                        ? $"{(tickRaw / 1_000_000m):0.##}tr"
+                        : $"{MoneyMath.RoundVnd(tickRaw / 1_000m):0}k";
+            <line x1="@Svg(padL)" y1="@Svg(gy)" x2="@Svg(w - padR)" y2="@Svg(gy)" stroke="#e2e8f0" stroke-dasharray="3 3" />
+            @RenderSvgText(Svg(padL - 8m), Svg(gy + 4m), "end", "#64748b", "11", null, tickLabel)
+        }
+
+        @for (var idx = 0; idx < Buckets.Count; idx++)
+        {
+            var b = Buckets[idx];
+            var cx = padL + (idx * groupW) + (groupW / 2m);
+            var startX = cx - (totalBarsW / 2m);
+
+            var values = new (string Name, string Color, decimal Val)[]
+            {
+                ("Doanh thu", "#16a34a", Math.Max(0m, b.Revenue)),
+                ("Lãi gộp", "#0284c7", Math.Max(0m, b.GrossProfit)),
+                ("Chi phí", "#f59e0b", Math.Max(0m, b.Expense))
+            };
+
+            for (var sIdx = 0; sIdx < values.Length; sIdx++)
+            {
+                var (sName, sColor, val) = values[sIdx];
+                var bh = Math.Max(2m, (val / maxVal) * plotH);
+                var bx = startX + (sIdx * (barW + 4m));
+                var by = padT + plotH - bh;
+                var delayMs = (idx * 35) + (sIdx * 18);
+
+                <rect class="kiot-chart-bar"
+                      style="animation-delay:@($"{delayMs}ms");"
+                      x="@Svg(bx)"
+                      y="@Svg(by)"
+                      width="@Svg(barW)"
+                      height="@Svg(bh)"
+                      rx="4"
+                      fill="@sColor">
+                    <title>@($"{b.Label} — {sName}: {FormatHelpers.Vnd(val)}")</title>
+                </rect>
+            }
+
+            @RenderSvgText(Svg(cx), Svg(h - 10m), "middle", "#475569", "11.5", "600", b.Label)
+        }
+    </svg>
+}
+
+@code {
+    [Parameter] public IReadOnlyList<ChartBucketDto> Buckets { get; set; } = [];
+
+    private static string Svg(decimal v) => v.ToString("0.0", CultureInfo.InvariantCulture);
+
+    private static RenderFragment RenderSvgText(
+        string x,
+        string y,
+        string anchor,
+        string fill,
+        string fontSize,
+        string? fontWeight,
+        string text) => builder =>
+    {
+        builder.OpenElement(0, "text");
+        builder.AddAttribute(1, "x", x);
+        builder.AddAttribute(2, "y", y);
+        builder.AddAttribute(3, "text-anchor", anchor);
+        builder.AddAttribute(4, "fill", fill);
+        builder.AddAttribute(5, "font-size", fontSize);
+        if (!string.IsNullOrEmpty(fontWeight))
+            builder.AddAttribute(6, "font-weight", fontWeight);
+        builder.AddContent(7, text);
+        builder.CloseElement();
+    };
+}

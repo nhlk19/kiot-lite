@@ -1,0 +1,27 @@
+@code {
+    [Parameter] public string Label { get; set; } = "SP";
+    [Parameter] public int Size { get; set; } = 44;
+    [Parameter] public string BgHex { get; set; } = "#f0fdf4";
+    [Parameter] public string AccentHex { get; set; } = "#16a34a";
+
+    private string ShortLabel
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(Label)) return "SP";
+            var words = Label.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var letters = words.Length >= 2
+                ? string.Concat(words.Take(2).Select(w => char.ToUpperInvariant(w[0])))
+                : Label.Trim().ToUpperInvariant();
+            return letters.Length > 3 ? letters[..3] : letters;
+        }
+    }
+}
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="@Size" height="@Size">
+    <rect width="64" height="64" rx="12" fill="@BgHex" />
+    <rect x="14" y="14" width="36" height="36" rx="9" fill="@AccentHex" opacity="0.14" />
+    <path d="M24 20h16l3 6v20a3 3 0 0 1-3 3H24a3 3 0 0 1-3-3V26z" fill="@AccentHex" opacity="0.88" />
+    <rect x="27" y="15" width="10" height="5" rx="2" fill="@AccentHex" />
+    <text x="32" y="39" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, Arial" font-size="10" font-weight="800">@ShortLabel</text>
+</svg>
