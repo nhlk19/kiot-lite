@@ -8,14 +8,17 @@
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 
-<PageTitle>Khách hàng &amp; Thu nợ — kiot</PageTitle>
+<PageTitle>Khách hàng &amp; Thu nợ — Kiot</PageTitle>
 
-<div class="page-header">
+<div class="page-header compact-mobile">
     <div class="page-title-wrap">
-        <h1>Khách hàng &amp; Công nợ</h1>
+        <h1>Khách hàng &amp; Sổ nợ</h1>
     </div>
     <div class="page-actions">
-        <button type="button" class="btn btn-primary" id="cust-new-btn" @onclick="OpenAddModal">+ Thêm khách hàng</button>
+        <button type="button" class="btn btn-primary" id="cust-new-btn" @onclick="OpenAddModal">
+            <span class="hide-mobile">+ Thêm khách hàng</span>
+            <span class="show-mobile-only">+ Thêm khách</span>
+        </button>
     </div>
 </div>
 
@@ -56,11 +59,12 @@
         <option value="ALL" selected="@(_debtFilter == "ALL")">Mọi tình trạng nợ</option>
         <option value="DEBT" selected="@(_debtFilter == "DEBT")">Đang có nợ</option>
         <option value="OVERDUE" selected="@(_debtFilter == "OVERDUE")">Đang quá hạn</option>
-        <option value="NEAR_LIMIT" selected="@(_debtFilter == "NEAR_LIMIT")">Sát / Vượt hạn mức</option>
+        <option value="NEAR_LIMIT" selected="@(_debtFilter == "NEAR_LIMIT")">Sát / Vượt giới hạn nợ</option>
     </select>
 </div>
 
 <div class="card">
+    <div class="desktop-table-view">
     <div class="table-wrap">
         <table class="data-table">
             <thead>
@@ -68,8 +72,8 @@
                     <th>Khách hàng</th>
                     <th class="hide-mobile">Nhóm</th>
                     <th class="hide-mobile">Chính sách riêng</th>
-                    <th class="text-right">Nợ hiện tại / Hạn mức</th>
-                    <th class="text-right hide-mobile">Tiền trả hàng giữ cấn trừ</th>
+                    <th class="text-right">Đang nợ / Giới hạn nợ</th>
+                    <th class="text-right hide-mobile">Tiền hàng trả giữ lại</th>
                     <th>Trạng thái</th>
                     <th class="text-right">Thao tác</th>
                 </tr>
@@ -98,7 +102,7 @@
 
                         var policyParts = new List<string>();
                         if (c.FixedDiscountPct > 0m) policyParts.Add($"-{FormatHelpers.Qty(c.FixedDiscountPct)}% cố định");
-                        if (c.CustomPriceCount > 0) policyParts.Add($"{c.CustomPriceCount} giá SKU riêng");
+                        if (c.CustomPriceCount > 0) policyParts.Add($"{c.CustomPriceCount} giá riêng");
 
                         <tr class="@(isHi ? "row-flash row-highlight-saved" : "")">
                             <td>
@@ -120,7 +124,7 @@
                             </td>
                             <td class="text-right">
                                 <div class="font-bold @(c.CurrentDebt > 0m ? "text-red" : "")">@FormatHelpers.Vnd(c.CurrentDebt)</div>
-                                <div class="text-xs text-muted">Hạn mức: @FormatHelpers.Vnd(c.CreditLimit)</div>
+                                <div class="text-xs text-muted">Giới hạn: @FormatHelpers.Vnd(c.CreditLimit)</div>
                             </td>
                             <td class="text-right font-semibold text-green hide-mobile">
                                 @(c.CreditBalance > 0m ? FormatHelpers.Vnd(c.CreditBalance) : "—")
@@ -132,7 +136,7 @@
                                 }
                                 else if (c.CreditLimit > 0m && c.CurrentDebt >= c.CreditLimit * 0.9m)
                                 {
-                                    <span class="badge badge-amber">Sát hạn mức</span>
+                                    <span class="badge badge-amber">Sát giới hạn nợ</span>
                                 }
                                 else
                                 {
@@ -154,6 +158,83 @@
             </tbody>
         </table>
     </div>
+    </div>
+    <div class="mobile-card-list">
+        @if (_customers.Count == 0)
+        {
+            <div class="m-empty-state">
+                Không có khách hàng nào phù hợp bộ lọc.
+            </div>
+        }
+        else
+        {
+            @foreach (var c in _customers)
+            {
+                var isHi = _highlightCustId == c.Id;
+                var groupBadgeCls = c.GroupCode switch
+                {
+                    "MECHANIC_GARAGE" => "badge-blue",
+                    "DEALER_L1" => "badge-green",
+                    "WHOLESALE_BULK" => "badge-amber",
+                    _ => "badge-gray"
+                };
+
+                var policyParts = new List<string>();
+                if (c.FixedDiscountPct > 0m) policyParts.Add($"-{FormatHelpers.Qty(c.FixedDiscountPct)}%");
+                if (c.CustomPriceCount > 0) policyParts.Add($"{c.CustomPriceCount} giá riêng");
+
+                <article class="m-item-card m-card-clickable @(isHi ? "row-highlight-saved" : "")"
+                         @onclick="() => OpenDrawerAsync(c.Id)">
+                    <div class="m-card-title-row">
+                        <div class="m-card-title">@c.Name</div>
+                        @if (c.OverdueDebt > 0m)
+                        {
+                            <span class="badge badge-red m-pill-xs">Quá hạn @c.OverdueDays ngày</span>
+                        }
+                        else if (c.CreditLimit > 0m && c.CurrentDebt >= c.CreditLimit * 0.9m)
+                        {
+                            <span class="badge badge-amber m-pill-xs">Sát giới hạn</span>
+                        }
+                        else
+                        {
+                            <span class="badge badge-green m-pill-xs">Tốt</span>
+                        }
+                    </div>
+                    <div class="m-card-sub">
+                        <span class="badge @groupBadgeCls m-pill-xs">@c.GroupName</span>
+                        <span>•</span>
+                        <span>@(string.IsNullOrWhiteSpace(c.Phone) ? c.Code : c.Phone)</span>
+                        @if (policyParts.Count > 0)
+                        {
+                            <span>•</span>
+                            <span class="text-green font-semibold">@string.Join(", ", policyParts)</span>
+                        }
+                    </div>
+                    <div class="m-card-metrics">
+                        <span class="text-xs">
+                            Đang nợ:
+                            <strong class="@(c.CurrentDebt > 0m ? "text-red" : "text-green")">@FormatHelpers.Vnd(c.CurrentDebt)</strong>
+                            <span class="text-muted"> / @FormatHelpers.VndCompact(c.CreditLimit)</span>
+                        </span>
+                        @if (c.CreditBalance > 0m)
+                        {
+                            <span class="badge badge-green m-pill-xs">Giữ @FormatHelpers.VndCompact(c.CreditBalance)</span>
+                        }
+                    </div>
+                    <div class="m-card-actions" @onclick:stopPropagation="true">
+                        <div class="m-card-hint">@c.Code</div>
+                        <div class="m-card-btn-group">
+                            <button type="button" class="btn btn-outline btn-sm" @onclick="() => OpenDrawerAsync(c.Id)">Chi tiết</button>
+                            @if (c.CurrentDebt > 0m)
+                            {
+                                <button type="button" class="btn btn-soft btn-sm" @onclick="() => OpenCollectModalAsync(c.Id)">Thu nợ</button>
+                            }
+                        </div>
+                    </div>
+                </article>
+            }
+        }
+    </div>
 </div>
 
 @* Customer 4-Tab Detail Drawer *@
@@ -166,7 +247,7 @@
                 <button type="button" class="btn btn-ghost btn-sm" @onclick="CloseDrawer">✕</button>
             </div>
             <div class="tabs" id="cd-tabs">
-                <button type="button" class="tab-btn @(_drawerTab == "profile" ? "active" : "") @(_vEdit.HasErrors ? "has-error" : "")" @onclick='() => _drawerTab = "profile"'>1. Hồ sơ &amp; Hạn mức</button>
+                <button type="button" class="tab-btn @(_drawerTab == "profile" ? "active" : "") @(_vEdit.HasErrors ? "has-error" : "")" @onclick='() => _drawerTab = "profile"'>1. Hồ sơ &amp; Giới hạn nợ</button>
                 <button type="button" class="tab-btn @(_drawerTab == "pricing" ? "active" : "") @(_vCp.HasErrors ? "has-error" : "")" @onclick='() => _drawerTab = "pricing"'>2. Chính sách giá riêng</button>
                 <button type="button" class="tab-btn @(_drawerTab == "ar" ? "active" : "")" @onclick='() => _drawerTab = "ar"'>3. Sổ nợ &amp; Đơn hàng</button>
                 <button type="button" class="tab-btn @(_drawerTab == "history" ? "active" : "")" @onclick='() => _drawerTab = "history"'>4. Lịch sử Thu nợ</button>
@@ -194,17 +275,17 @@
                             </select>
                         </div>
                         <div class="@_vEdit.GroupClass("cd-days")">
-                            <label class="form-label">Kỳ hạn nợ mặc định (ngày)</label>
+                            <label class="form-label">Số ngày cho nợ mặc định</label>
                             <input type="number" min="0" max="@ValidationLimits.MaxPaymentDays" class="@_vEdit.InputClass("cd-days")" id="cd-days" @bind="_editDefaultPaymentDays" @bind:after='() => _vEdit.Clear("cd-days")' disabled="@_detail.IsRetailSystem" />
                             @if (_vEdit.Has("cd-days")) { <div class="field-error">@_vEdit.Get("cd-days")</div> }
                         </div>
                         <div class="@_vEdit.GroupClass("cd-limit")">
-                            <label class="form-label">Hạn mức nợ tối đa (VNĐ)</label>
+                            <label class="form-label">Giới hạn nợ tối đa (VNĐ)</label>
                             <input type="number" min="0" class="@_vEdit.InputClass("cd-limit")" id="cd-limit" @bind="_editCreditLimit" @bind:after='() => _vEdit.Clear("cd-limit")' disabled="@_detail.IsRetailSystem" />
                             @if (_vEdit.Has("cd-limit")) { <div class="field-error">@_vEdit.Get("cd-limit")</div> }
                         </div>
                         <div class="@_vEdit.GroupClass("cd-pct")">
-                            <label class="form-label">% Chiết khấu cố định</label>
+                            <label class="form-label">% Giảm giá cố định</label>
                             <input type="number" min="0" max="100" step="0.5" class="@_vEdit.InputClass("cd-pct")" id="cd-pct" @bind="_editFixedDiscountPct" @bind:after='() => _vEdit.Clear("cd-pct")' disabled="@_detail.IsRetailSystem" />
                             @if (_vEdit.Has("cd-pct")) { <div class="field-error">@_vEdit.Get("cd-pct")</div> }
                         </div>
@@ -217,28 +298,32 @@
                 else if (_drawerTab == "pricing")
                 {
                     <div class="form-group mb-3" style="max-width:260px;">
-                        <label class="form-label">% Chiết khấu cố định</label>
+                        <label class="form-label">% Giảm giá cố định</label>
                         <input type="number" min="0" max="100" step="0.5" class="input" @bind="_editFixedDiscountPct" disabled="@_detail.IsRetailSystem" />
                     </div>
 
                     @if (_detail.IsRetailSystem)
                     {
-                        <div class="alert alert-amber mb-3">Khách lẻ mặc định (KH-LE) luôn dùng giá niêm yết &amp; bậc thang chung, không cấu hình giá riêng.</div>
+                        <div class="alert alert-amber mb-3">Khách lẻ mặc định luôn dùng giá chung, không cài giá riêng.</div>
                     }
                     else
                     {
                         <div class="grid-4 mb-3" style="gap:8px;align-items:end;background:#f8fafc;padding:10px;border-radius:10px;border:1px solid #e2e8f0;">
                             <div class="form-group">
                                 <label class="form-label text-xs">Sản phẩm</label>
-                                <select class="select" style="min-height:34px;" value="@_cpProductId" @onchange="OnCustomProductChanged">
-                                    @foreach (var p in _productOptions)
-                                    {
-                                        <option value="@p.ProductId">@p.Sku — @p.Name</option>
-                                    }
-                                </select>
+                                <SearchablePicker TItem="CustomPriceProductOptionDto"
+                                                  InputId="cd-cp-product-picker"
+                                                  ClearOnSelect="false"
+                                                  SelectedText="@(_selectedCustomProduct is null ? "" : $"{_selectedCustomProduct.Sku} — {_selectedCustomProduct.Name}")"
+                                                  Placeholder="Gõ tên hoặc mã hàng..."
+                                                  InputStyle="min-height:34px;"
+                                                  SearchAsync="(q, ct) => DebtService.SearchProductsForCustomPriceAsync(q, 25, ct)"
+                                                  TitleSelector="p => p.Name"
+                                                  SubtitleSelector="p => p.Sku"
+                                                  OnSelect="OnCustomProductPicked" />
                             </div>
                             <div class="form-group">
-                                <label class="form-label text-xs">ĐVT</label>
+                                <label class="form-label text-xs">Đơn vị</label>
                                 <select class="select" style="min-height:34px;" value="@_cpUomId" @onchange="OnCustomUomChanged">
                                     @foreach (var u in SelectedCustomUoms)
                                     {
@@ -258,7 +343,7 @@
                     <table class="data-table">
                         <thead>
                             <tr>
-                                <th>Sản phẩm &amp; ĐVT</th>
+                                <th>Sản phẩm &amp; Đơn vị</th>
                                 <th class="text-right">Đơn giá riêng</th>
                                 <th class="text-right">Thao tác</th>
                             </tr>
@@ -266,7 +351,7 @@
                         <tbody>
                             @if (_detail.CustomPrices.Count == 0)
                             {
-                                <tr><td colspan="3" class="text-center text-muted">Chưa cài đơn giá riêng cho từng SKU.</td></tr>
+                                <tr><td colspan="3" class="text-center text-muted">Chưa cài đơn giá riêng cho sản phẩm nào.</td></tr>
                             }
                             else
                             {
@@ -279,7 +364,7 @@
                                         </td>
                                         <td class="text-right font-bold text-green">@FormatHelpers.Vnd(cp.CustomPrice)</td>
                                         <td class="text-right">
-                                            <button type="button" class="btn btn-ghost btn-sm text-red" disabled="@_busy" @onclick="() => DeleteCustomPriceAsync(cp.Id)">Xóa</button>
+                                            <button type="button" class="btn btn-ghost btn-sm text-red" disabled="@_busy" @onclick="() => RequestDeleteCustomPrice(cp)">Xóa</button>
                                         </td>
                                     </tr>
                                 }
@@ -299,7 +384,7 @@
                             <div class="kpi-value text-amber" style="font-size:18px;">@FormatHelpers.Vnd(_detail.OverdueDebt)</div>
                         </div>
                         <div class="kpi-card">
-                            <div class="kpi-label">Cấn trừ trả hàng</div>
+                            <div class="kpi-label">Tiền hàng trả giữ lại</div>
                             <div class="kpi-value text-green" style="font-size:18px;">@FormatHelpers.Vnd(_detail.CreditBalance)</div>
                         </div>
                     </div>
@@ -347,7 +432,7 @@
                                 <th>Mã phiếu thu</th>
                                 <th>Ngày</th>
                                 <th>Ví nhận</th>
-                                <th>Phân bổ đơn</th>
+                                <th>Chia vào đơn</th>
                                 <th class="text-right">Số tiền</th>
                             </tr>
                         </thead>
@@ -365,7 +450,7 @@
                                         <td>@VietnamClock.FormatDateTime(h.PaymentDate)</td>
                                         <td class="text-xs">@h.WalletsSummary</td>
                                         <td>
-                                            <span class="badge badge-green">@h.Mode</span>
+                                            <span class="badge badge-green">@UiTextHelpers.DebtModeLabel(h.Mode)</span>
                                             <div class="text-xs text-muted mt-1">
                                                 @string.Join(", ", h.Allocations.Select(a => $"{a.TargetCode}: {FormatHelpers.Vnd(a.AllocatedAmount)}"))
                                             </div>
@@ -397,7 +482,7 @@
                                         <td class="font-bold">@r.Code</td>
                                         <td>@r.OrderCode</td>
                                         <td>@VietnamClock.FormatDateTime(r.ReturnDate)</td>
-                                        <td><span class="badge badge-blue">@r.RefundMode</span></td>
+                                        <td><span class="badge badge-blue">@UiTextHelpers.ReturnRefundModeLabel(r.RefundMode)</span></td>
                                         <td class="text-right font-bold">@FormatHelpers.Vnd(r.TotalReturnAmount)</td>
                                     </tr>
                                 }
@@ -431,7 +516,7 @@
                 <div class="grid-2" style="gap:10px;">
                     <div class="@_vAdd.GroupClass("nc-name")">
                         <label class="form-label">Tên khách hàng <span class="required">*</span></label>
-                        <input class="@_vAdd.InputClass("nc-name")" id="nc-name" maxlength="255" placeholder="VD: Gara Thành Đạt" @bind="_newName" @bind:after='() => _vAdd.Clear("nc-name")' />
+                        <input class="@_vAdd.InputClass("nc-name")" id="nc-name" maxlength="255" placeholder="Ví dụ: Gara Thành Đạt" @bind="_newName" @bind:after='() => _vAdd.Clear("nc-name")' />
                         @if (_vAdd.Has("nc-name")) { <div class="field-error">@_vAdd.Get("nc-name")</div> }
                     </div>
                     <div class="form-group">
@@ -450,19 +535,19 @@
                         </select>
                     </div>
                     <div class="@_vAdd.GroupClass("nc-limit")">
-                        <label class="form-label">Hạn mức nợ (VNĐ)</label>
+                        <label class="form-label">Giới hạn nợ (VNĐ)</label>
                         <input type="number" min="0" class="@_vAdd.InputClass("nc-limit")" id="nc-limit" @bind="_newCreditLimit" @bind:after='() => _vAdd.Clear("nc-limit")' />
                         @if (_vAdd.Has("nc-limit")) { <div class="field-error">@_vAdd.Get("nc-limit")</div> }
                     </div>
                     <div class="@_vAdd.GroupClass("nc-pct")">
-                        <label class="form-label">% CK cố định</label>
+                        <label class="form-label">% Giảm cố định</label>
                         <input type="number" min="0" max="100" step="0.5" class="@_vAdd.InputClass("nc-pct")" id="nc-pct" @bind="_newFixedDiscountPct" @bind:after='() => _vAdd.Clear("nc-pct")' />
                         @if (_vAdd.Has("nc-pct")) { <div class="field-error">@_vAdd.Get("nc-pct")</div> }
                     </div>
                 </div>
                 <div class="grid-2" style="gap:10px;">
                     <div class="@_vAdd.GroupClass("nc-days")">
-                        <label class="form-label">Kỳ hạn nợ mặc định (ngày)</label>
+                        <label class="form-label">Số ngày cho nợ mặc định</label>
                         <input type="number" min="0" max="@ValidationLimits.MaxPaymentDays" class="@_vAdd.InputClass("nc-days")" id="nc-days" @bind="_newPaymentDays" @bind:after='() => _vAdd.Clear("nc-days")' />
                         @if (_vAdd.Has("nc-days")) { <div class="field-error">@_vAdd.Get("nc-days")</div> }
                     </div>
@@ -500,15 +585,15 @@
 
                 <div class="grid-2 mb-3" style="gap:10px;">
                     <div class="form-group">
-                        <label class="form-label">Chế độ gạch nợ</label>
+                        <label class="form-label">Cách trừ nợ</label>
                         <select class="select" id="fifo-mode" value="@_collectMode" @onchange="OnCollectModeChanged">
-                            <option value="FIFO">Gạch nợ tự động từ đơn cũ (FIFO)</option>
+                            <option value="FIFO">Trừ tự động từ đơn cũ nhất</option>
                             <option value="MANUAL">Chọn đơn thủ công</option>
                         </select>
                     </div>
                     <div class="form-group">
                         <label class="form-label">Ghi chú phiếu thu</label>
-                        <input class="input" maxlength="500" @bind="_collectNote" placeholder="VD: Khách chuyển khoản thanh toán công nợ..." />
+                        <input class="input" maxlength="500" @bind="_collectNote" placeholder="Ví dụ: Khách chuyển khoản trả nợ..." />
                     </div>
                 </div>
 
@@ -556,11 +641,11 @@
                 @if (manualMismatch)
                 {
                     <div class="alert alert-red mb-3">
-                        Tổng tiền phân bổ theo đơn (@FormatHelpers.Vnd(manualAllocTotal)) chưa khớp với tổng thực thu qua ví (@FormatHelpers.Vnd(totalCollect)).
+                        Tổng tiền chia vào các đơn (@FormatHelpers.Vnd(manualAllocTotal)) chưa khớp với tổng tiền thu qua ví (@FormatHelpers.Vnd(totalCollect)).
                     </div>
                 }
 
-                <h4 style="margin:0 0 8px;">Xem trước phân bổ vào các đơn nợ (từ cũ nhất):</h4>
+                <h4 style="margin:0 0 8px;">Xem trước tiền trừ vào các đơn nợ (từ cũ nhất):</h4>
                 <div class="table-wrap">
                     <table class="data-table">
                         <thead>
@@ -568,7 +653,7 @@
                                 <th>Mã đơn</th>
                                 <th>Ngày lập</th>
                                 <th class="text-right">Nợ trước thu</th>
-                                <th class="text-right">Gạch đợt này</th>
+                                <th class="text-right">Trừ lần này</th>
                                 <th class="text-right">Còn nợ sau thu</th>
                             </tr>
                         </thead>
@@ -614,11 +699,20 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline" @onclick="() => _collectModalOpen = false">Hủy</button>
-                <button type="button" class="btn btn-primary" id="fifo-confirm-btn" @onclick="ConfirmCollectDebtAsync" disabled="@_busy">Xác nhận thu nợ &amp; Cộng Sổ quỹ</button>
+                <button type="button" class="btn btn-primary" id="fifo-confirm-btn" @onclick="RequestCollectDebtAsync" disabled="@_busy">Xác nhận thu nợ &amp; Cộng Sổ quỹ</button>
             </div>
         </div>
     </div>
 }
+
+<ConfirmModal Visible="@_confirmVisible"
+              Title="@_confirmTitle"
+              Message="@_confirmMessage"
+              ConfirmText="@_confirmText"
+              Tone="@_confirmTone"
+              IsBusy="@_busy"
+              OnConfirm="ExecutePendingConfirmAsync"
+              OnCancel="() => { if (!_busy) _confirmVisible = false; }" />
 
 @code {
     [SupplyParameterFromQuery(Name = "open")] public long? QueryOpenId { get; set; }
@@ -633,7 +727,8 @@
     private IReadOnlyList<CustomerGroupOptionDto> _groups = [];
     private IReadOnlyList<CustomerListItemDto> _customers = [];
     private IReadOnlyList<PosWalletOptionDto> _wallets = [];
-    private IReadOnlyList<CustomPriceProductOptionDto> _productOptions = [];
+    private CustomPriceProductOptionDto? _selectedCustomProduct;
+    private readonly SearchDebouncer _searchDebouncer = new(250);
 
     private string _search = string.Empty;
     private long? _groupFilterId;
@@ -684,41 +779,43 @@
     private long? _handledQueryOpenId;
     private long? _handledQueryCollectId;
     private bool _disposed;
+    private bool _confirmVisible;
+    private string _confirmTitle = string.Empty;
+    private string _confirmMessage = string.Empty;
+    private string _confirmText = "Xác nhận";
+    private string _confirmTone = "primary";
+    private Func<Task>? _pendingConfirmAction;
     private readonly FormValidationState _vEdit = new();
     private readonly FormValidationState _vCp = new();
     private readonly FormValidationState _vAdd = new();
     private readonly FormValidationState _vCollect = new();
 
     private IReadOnlyList<CustomPriceUomOptionDto> SelectedCustomUoms =>
-        _productOptions.FirstOrDefault(p => p.ProductId == _cpProductId)?.Uoms ?? [];
+        _selectedCustomProduct?.Uoms ?? [];
 
     private decimal CurrentCollectTotal =>
         MoneyMath.RoundVnd(_collectWallets.Sum(w => Math.Max(0m, w.Amount)));
 
     protected override async Task OnInitializedAsync()
     {
+        using var _ = ShellNotifier.TrackPageLoad();
         ShellNotifier.EscapePressed += OnEscapePressed;
         try
         {
             _groups = await DebtService.GetCustomerGroupsAsync();
             _wallets = await CashbookService.GetActiveWalletsAsync();
-            _productOptions = await DebtService.GetActiveProductsForCustomPriceAsync();
-            if (_productOptions.Count > 0)
-            {
-                _cpProductId = _productOptions[0].ProductId;
-                SyncCustomPriceDefault();
-            }
             await LoadCustomersAsync();
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Không thể tải danh sách khách hàng: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể tải danh sách khách hàng."), "error");
         }
     }
 
     public void Dispose()
     {
         _disposed = true;
+        _searchDebouncer.Dispose();
         ShellNotifier.EscapePressed -= OnEscapePressed;
     }
 
@@ -726,7 +823,8 @@
     {
         if (_disposed || _busy) return;
         var changed = false;
-        if (_collectModalOpen) { _collectModalOpen = false; changed = true; }
+        if (_confirmVisible) { _confirmVisible = false; changed = true; }
+        else if (_collectModalOpen) { _collectModalOpen = false; changed = true; }
         else if (_addModalOpen) { _addModalOpen = false; changed = true; }
         else if (_drawerOpen) { _drawerOpen = false; changed = true; }
         if (changed) _ = InvokeAsync(StateHasChanged);
@@ -738,37 +836,48 @@
         {
             if (QueryOpenId.HasValue && _handledQueryOpenId != QueryOpenId.Value)
             {
+                using var _ = ShellNotifier.TrackPageLoad();
                 _handledQueryOpenId = QueryOpenId.Value;
                 await OpenDrawerAsync(QueryOpenId.Value);
             }
             else if (QueryCollectId.HasValue && _handledQueryCollectId != QueryCollectId.Value)
             {
+                using var _ = ShellNotifier.TrackPageLoad();
                 _handledQueryCollectId = QueryCollectId.Value;
                 await OpenCollectModalAsync(QueryCollectId.Value);
             }
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Lỗi mở hồ sơ khách hàng: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể mở hồ sơ khách hàng."), "error");
         }
     }
 
     private async Task LoadCustomersAsync()
     {
+        var ct = _searchDebouncer.BeginImmediate(out var seq);
+        await LoadCustomersCoreAsync(seq, ct);
+    }
+
+    private async Task LoadCustomersCoreAsync(long seq, CancellationToken ct)
+    {
         try
         {
-            _customers = await DebtService.ListCustomersAsync(_search, _groupFilterId, _debtFilter);
+            var rows = await DebtService.ListCustomersAsync(_search, _groupFilterId, _debtFilter, ct);
+            if (_searchDebouncer.IsCurrent(seq) && !_disposed)
+                _customers = rows;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            ShellNotifier.ShowToast($"Lỗi tải danh sách khách hàng: {ex.Message}", "error");
+            if (_searchDebouncer.IsCurrent(seq) && !_disposed)
+                ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể tải danh sách khách hàng."), "error");
         }
     }
 
     private async Task OnSearchInputAsync(ChangeEventArgs e)
     {
         _search = e.Value?.ToString() ?? string.Empty;
-        await LoadCustomersAsync();
+        await _searchDebouncer.DebounceAsync(async (seq, ct) => await LoadCustomersCoreAsync(seq, ct));
     }
 
     private async Task OnGroupFilterChangedAsync(ChangeEventArgs e)
@@ -809,19 +918,17 @@
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Không thể mở chi tiết khách hàng: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể mở chi tiết khách hàng."), "error");
         }
     }
 
     private void CloseDrawer() => _drawerOpen = false;
 
-    private void OnCustomProductChanged(ChangeEventArgs e)
+    private void OnCustomProductPicked(CustomPriceProductOptionDto product)
     {
-        if (long.TryParse(e.Value?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var id))
-        {
-            _cpProductId = id;
-            SyncCustomPriceDefault();
-        }
+        _selectedCustomProduct = product;
+        _cpProductId = product.ProductId;
+        SyncCustomPriceDefault();
     }
 
     private void OnCustomUomChanged(ChangeEventArgs e)
@@ -875,16 +982,35 @@
             _highlightCustId = _detail.Id;
             _detail = await DebtService.GetCustomerDetailAsync(_detail.Id);
             await LoadCustomersAsync();
-            ShellNotifier.ShowToast($"Đã thêm đơn giá riêng {FormatHelpers.Vnd(_cpPrice)} — tự động áp dụng tại POS!", "success");
+            ShellNotifier.ShowToast($"Đã thêm đơn giá riêng {FormatHelpers.Vnd(_cpPrice)} — tự động áp dụng khi bán hàng!", "success");
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Lỗi lưu giá riêng: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể lưu giá riêng."), "error");
         }
         finally
         {
             _busy = false;
         }
+    }
+
+    private void RequestDeleteCustomPrice(CustomerCustomPriceDto cp)
+    {
+        if (_busy || _detail is null) return;
+        _confirmTitle = "Xóa giá riêng sản phẩm?";
+        _confirmMessage = $"Xóa giá riêng {FormatHelpers.Vnd(cp.CustomPrice)} của \"{cp.ProductName} ({cp.UomName})\"?\nKhách hàng sẽ áp dụng lại bảng giá chung.";
+        _confirmText = "Xác nhận xóa";
+        _confirmTone = "danger";
+        _pendingConfirmAction = () => DeleteCustomPriceAsync(cp.Id);
+        _confirmVisible = true;
+    }
+
+    private async Task ExecutePendingConfirmAsync()
+    {
+        if (_busy) return;
+        _confirmVisible = false;
+        if (_pendingConfirmAction is not null)
+            await _pendingConfirmAction();
     }
 
     private async Task DeleteCustomPriceAsync(long customPriceId)
@@ -907,7 +1033,7 @@
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Lỗi xóa giá riêng: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể xóa giá riêng."), "error");
         }
         finally
         {
@@ -922,11 +1048,11 @@
         if (string.IsNullOrWhiteSpace(_editName))
             _vEdit.Set("cd-name", "Vui lòng nhập tên khách hàng.");
         if (_editDefaultPaymentDays < 0 || _editDefaultPaymentDays > ValidationLimits.MaxPaymentDays)
-            _vEdit.Set("cd-days", $"Kỳ hạn nợ phải từ 0 đến {ValidationLimits.MaxPaymentDays} ngày.");
+            _vEdit.Set("cd-days", $"Số ngày cho nợ phải từ 0 đến {ValidationLimits.MaxPaymentDays} ngày.");
         if (_editCreditLimit < 0m)
-            _vEdit.Set("cd-limit", "Hạn mức nợ không được âm.");
+            _vEdit.Set("cd-limit", "Giới hạn nợ không được âm.");
         if (_editFixedDiscountPct < 0m || _editFixedDiscountPct > 100m)
-            _vEdit.Set("cd-pct", "% Chiết khấu phải từ 0 đến 100.");
+            _vEdit.Set("cd-pct", "% Giảm giá phải từ 0 đến 100.");
 
         if (_vEdit.HasErrors)
         {
@@ -959,14 +1085,14 @@
             _drawerOpen = false;
             await LoadCustomersAsync();
             _bannerTitle = $"Đã lưu hồ sơ khách hàng \"{_editName.Trim()}\"!";
-            _bannerDetail = "Hạn mức, SĐT và chính sách chiết khấu đã đồng bộ sang màn Bán hàng POS.";
+            _bannerDetail = "Giới hạn nợ, SĐT và giảm giá đã được cập nhật cho màn Bán hàng.";
             _bannerLinkHref = "/pos";
-            _bannerLinkLabel = "Tạo đơn tại POS →";
+            _bannerLinkLabel = "Tạo đơn bán hàng →";
             ShellNotifier.ShowToast($"Đã cập nhật hồ sơ \"{_editName.Trim()}\"!", "success");
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Lỗi cập nhật hồ sơ: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể cập nhật hồ sơ khách hàng."), "error");
         }
         finally
         {
@@ -1014,11 +1140,11 @@
         if (string.IsNullOrWhiteSpace(_newName))
             _vAdd.Set("nc-name", "Vui lòng nhập tên khách hàng.");
         if (_newCreditLimit < 0m)
-            _vAdd.Set("nc-limit", "Hạn mức nợ không được âm.");
+            _vAdd.Set("nc-limit", "Giới hạn nợ không được âm.");
         if (_newFixedDiscountPct < 0m || _newFixedDiscountPct > 100m)
-            _vAdd.Set("nc-pct", "% Chiết khấu phải từ 0 đến 100.");
+            _vAdd.Set("nc-pct", "% Giảm giá phải từ 0 đến 100.");
         if (_newPaymentDays < 0 || _newPaymentDays > ValidationLimits.MaxPaymentDays)
-            _vAdd.Set("nc-days", $"Kỳ hạn nợ phải từ 0 đến {ValidationLimits.MaxPaymentDays} ngày.");
+            _vAdd.Set("nc-days", $"Số ngày cho nợ phải từ 0 đến {ValidationLimits.MaxPaymentDays} ngày.");
 
         if (_vAdd.HasErrors)
         {
@@ -1050,14 +1176,14 @@
             _highlightCustId = res.Data!.Id;
             await LoadCustomersAsync();
             _bannerTitle = $"Đã thêm khách hàng mới \"{res.Data.Name}\" ({res.Data.Code})!";
-            _bannerDetail = "Khách hàng đã có thể chọn ngay tại POS để áp dụng bảng giá theo nhóm.";
+            _bannerDetail = "Khách hàng đã có thể chọn ngay khi bán hàng để áp dụng bảng giá theo nhóm.";
             _bannerLinkHref = "/pos";
-            _bannerLinkLabel = "Tạo đơn cho khách này tại POS →";
+            _bannerLinkLabel = "Tạo đơn cho khách này →";
             ShellNotifier.ShowToast($"Đã thêm khách hàng \"{res.Data.Name}\"!", "success");
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Lỗi tạo khách hàng: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể tạo khách hàng mới."), "error");
         }
         finally
         {
@@ -1103,7 +1229,7 @@
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Không thể mở thu nợ: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể mở màn hình thu nợ."), "error");
         }
     }
 
@@ -1203,6 +1329,35 @@
         return map;
     }
 
+    private async Task RequestCollectDebtAsync()
+    {
+        if (_collectTarget is null || _busy) return;
+        _vCollect.Clear();
+        if (CurrentCollectTotal <= 0m)
+        {
+            _vCollect.Set("fifo-wallet-amt", "Vui lòng nhập số tiền thu lớn hơn 0đ.");
+            await FocusFirstErrorAsync(_vCollect);
+            ShellNotifier.ShowToast("Vui lòng nhập số tiền thu lớn hơn 0đ!", "error");
+            return;
+        }
+        var manualAllocTotal = _collectOrderRows.Sum(o => _manualAllocations.TryGetValue(o.OrderId, out var mv) ? mv : 0m);
+        if (_collectMode == "MANUAL" && manualAllocTotal != CurrentCollectTotal)
+        {
+            _vCollect.Set("fifo-wallet-amt", "Tổng tiền chia vào đơn chưa khớp với tổng tiền thu qua ví.");
+            await FocusFirstErrorAsync(_vCollect);
+            ShellNotifier.ShowToast("Tổng tiền chia vào đơn chưa khớp tiền thu!", "error");
+            return;
+        }
+
+        var modeText = _collectMode == "FIFO" ? "tự động trừ từ đơn cũ nhất" : "theo số tiền đã chọn từng đơn";
+        _confirmTitle = "Xác nhận thu nợ Khách hàng?";
+        _confirmMessage = $"Khách hàng: {_collectTarget.Name} • Số tiền thu: {FormatHelpers.Vnd(CurrentCollectTotal)} ({modeText}).\nBạn có chắc chắn muốn ghi nhận thu nợ và cộng tiền vào Sổ quỹ?";
+        _confirmText = "Xác nhận thu nợ";
+        _confirmTone = "primary";
+        _pendingConfirmAction = ConfirmCollectDebtAsync;
+        _confirmVisible = true;
+    }
+
     private async Task ConfirmCollectDebtAsync()
     {
         if (_collectTarget is null || _busy) return;
@@ -1217,9 +1372,9 @@
         var manualAllocTotal = _collectOrderRows.Sum(o => _manualAllocations.TryGetValue(o.OrderId, out var mv) ? mv : 0m);
         if (_collectMode == "MANUAL" && manualAllocTotal != CurrentCollectTotal)
         {
-            _vCollect.Set("fifo-wallet-amt", "Tổng tiền phân bổ theo đơn chưa khớp với tổng thực thu qua ví.");
+            _vCollect.Set("fifo-wallet-amt", "Tổng tiền chia vào đơn chưa khớp với tổng tiền thu qua ví.");
             await FocusFirstErrorAsync(_vCollect);
-            ShellNotifier.ShowToast("Tổng tiền phân bổ theo đơn chưa khớp tổng thực thu!", "error");
+            ShellNotifier.ShowToast("Tổng tiền chia vào đơn chưa khớp tiền thu!", "error");
             return;
         }
 
@@ -1258,14 +1413,14 @@
             ShellNotifier.NotifyShellContextChanged();
 
             _bannerTitle = $"Đã thu nợ {FormatHelpers.Vnd(res.Data!.CollectedAmount)} từ \"{_collectTarget.Name}\" ({res.Data.Code})!";
-            _bannerDetail = $"Công nợ khách còn lại: {FormatHelpers.Vnd(res.Data.RemainingCustomerDebt)}. Phiếu thu đã tự động cộng vào Sổ quỹ.";
+            _bannerDetail = $"Khách còn nợ: {FormatHelpers.Vnd(res.Data.RemainingCustomerDebt)}. Phiếu thu đã tự động cộng vào Sổ quỹ.";
             _bannerLinkHref = "/cashbook";
             _bannerLinkLabel = "Xem phiếu thu tại Sổ quỹ →";
-            ShellNotifier.ShowToast("Đã thu nợ & gạch nợ thành công!", "success");
+            ShellNotifier.ShowToast("Đã thu nợ & trừ nợ thành công!", "success");
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Lỗi thu nợ: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể thu nợ, vui lòng thử lại."), "error");
         }
         finally
         {

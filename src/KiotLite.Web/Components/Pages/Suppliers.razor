@@ -8,18 +8,21 @@
 @inject ShellStateNotifier ShellNotifier
 @inject IJSRuntime JS
 
-<PageTitle>Nhà cung cấp &amp; Công nợ — kiot</PageTitle>
+<PageTitle>Nhà cung cấp &amp; Sổ nợ — Kiot</PageTitle>
 
-<div class="page-header">
+<div class="page-header compact-mobile">
     <div class="page-title-wrap">
-        <h1>Nhà cung cấp &amp; Công nợ</h1>
+        <h1>Nhà cung cấp &amp; Sổ nợ</h1>
     </div>
     <div class="page-actions">
-        <a class="btn btn-outline hide-mobile" href="/purchases?tab=return">+ Trả hàng NCC</a>
+        <a class="btn btn-outline hide-mobile" href="/purchases?tab=return">+ Trả hàng Nhà cung cấp</a>
         <a class="btn btn-soft hide-mobile" href="/purchases">+ Tạo phiếu nhập mới</a>
         <span class="action-divider hide-mobile"></span>
         <div class="action-cluster">
-            <button type="button" class="btn btn-primary" id="sup-new-btn" @onclick="OpenAddModal">+ Thêm Nhà cung cấp</button>
+            <button type="button" class="btn btn-primary" id="sup-new-btn" @onclick="OpenAddModal">
+                <span class="hide-mobile">+ Thêm Nhà cung cấp</span>
+                <span class="show-mobile-only">+ Thêm NCC</span>
+            </button>
         </div>
     </div>
 </div>
@@ -46,26 +49,27 @@
         <span><KiotIcon Name="search" Size="16" /></span>
         <input class="input"
                id="sup-search"
-               placeholder="Tìm tên NCC, mã NCC, số điện thoại..."
+               placeholder="Tìm tên, mã nhà cung cấp, SĐT..."
                value="@_search"
                @oninput="OnSearchInputAsync" />
     </div>
     <select class="select" id="sup-filter" style="width:220px;" @onchange="OnFilterChangedAsync">
         <option value="ALL" selected="@(_filter == "ALL")">Tất cả Nhà cung cấp</option>
         <option value="DEBT" selected="@(_filter == "DEBT")">Đang có nợ</option>
-        <option value="DUE_SOON" selected="@(_filter == "DUE_SOON")">Sắp đến hạn (&lt;= @_apDueSoonDays ngày)</option>
+        <option value="DUE_SOON" selected="@(_filter == "DUE_SOON")">Sắp đến hạn (trong @_apDueSoonDays ngày)</option>
         <option value="OVERDUE" selected="@(_filter == "OVERDUE")">Đang quá hạn</option>
     </select>
 </div>
 
 <div class="card">
+    <div class="desktop-table-view">
     <div class="table-wrap">
         <table class="data-table">
             <thead>
                 <tr>
                     <th>Nhà cung cấp</th>
                     <th class="hide-mobile">Thông tin chuyển khoản</th>
-                    <th class="text-right hide-mobile">Tổng nhập lũy kế</th>
+                    <th class="text-right hide-mobile">Tổng tiền đã nhập</th>
                     <th class="text-right">Nợ phải trả</th>
                     <th>Cảnh báo hạn trả</th>
                     <th class="text-right">Thao tác</th>
@@ -90,7 +94,7 @@
                                 <div class="font-bold">@s.Name</div>
                                 <div class="text-xs text-muted">@s.Code • @(string.IsNullOrWhiteSpace(s.Phone) ? "—" : s.Phone)</div>
                             </td>
-                            <td class="text-xs text-muted hide-mobile">@(string.IsNullOrWhiteSpace(s.BankInfo) ? "Chưa cập nhật STK" : s.BankInfo)</td>
+                            <td class="text-xs text-muted hide-mobile">@(string.IsNullOrWhiteSpace(s.BankInfo) ? "Chưa có số tài khoản" : s.BankInfo)</td>
                             <td class="text-right font-semibold hide-mobile">@FormatHelpers.Vnd(s.TotalPurchased)</td>
                             <td class="text-right font-bold @(s.CurrentDebt > 0m ? "text-red" : "text-green")">@FormatHelpers.Vnd(s.CurrentDebt)</td>
                             <td>
@@ -119,6 +123,59 @@
             </tbody>
         </table>
     </div>
+    </div>
+    <div class="mobile-card-list">
+        @if (_suppliers.Count == 0)
+        {
+            <div class="m-empty-state">
+                Không có Nhà cung cấp nào phù hợp bộ lọc.
+            </div>
+        }
+        else
+        {
+            @foreach (var s in _suppliers)
+            {
+                var isHi = _highlightSupId == s.Id;
+                <article class="m-item-card @(isHi ? "row-highlight-saved" : "")">
+                    <div class="m-card-title-row">
+                        <div class="m-card-title">@s.Name</div>
+                        @if (s.OverdueCount > 0)
+                        {
+                            <span class="badge badge-red m-pill-xs">@s.OverdueCount quá hạn</span>
+                        }
+                        else if (s.DueSoonCount > 0)
+                        {
+                            <span class="badge badge-amber m-pill-xs">@s.DueSoonCount sắp đến hạn</span>
+                        }
+                        else
+                        {
+                            <span class="badge badge-green m-pill-xs">Ổn định</span>
+                        }
+                    </div>
+                    <div class="m-card-sub">
+                        <span>@s.Code</span>
+                        <span>•</span>
+                        <span>@(string.IsNullOrWhiteSpace(s.Phone) ? "Chưa có SĐT" : s.Phone)</span>
+                        <span>•</span>
+                        <span>Đã nhập @FormatHelpers.VndCompact(s.TotalPurchased)</span>
+                    </div>
+                    <div class="m-card-metrics">
+                        <span class="text-xs">
+                            Nợ phải trả:
+                            <strong class="@(s.CurrentDebt > 0m ? "text-red" : "text-green")">@FormatHelpers.Vnd(s.CurrentDebt)</strong>
+                        </span>
+                    </div>
+                    <div class="m-card-actions">
+                        <div class="m-card-hint">@(string.IsNullOrWhiteSpace(s.BankInfo) ? "Chưa có STK" : s.BankInfo)</div>
+                        <div class="m-card-btn-group">
+                            <button type="button" class="btn btn-soft btn-sm" @onclick="() => OpenPayModalAsync(s.Id)">Sổ nợ &amp; Trả nợ</button>
+                            <a class="btn btn-outline btn-sm" href="/purchases?tab=return&supplierId=@s.Id">Trả hàng</a>
+                        </div>
+                    </div>
+                </article>
+            }
+        }
+    </div>
 </div>
 
 @* Add Supplier Modal *@
@@ -133,7 +190,7 @@
             <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
                 <div class="@_vAdd.GroupClass("ns-name")">
                     <label class="form-label">Tên Nhà cung cấp <span class="required">*</span></label>
-                    <input class="@_vAdd.InputClass("ns-name")" id="ns-name" maxlength="255" placeholder="VD: NPP Phụ tùng Toàn Cầu" @bind="_newName" @bind:after='() => _vAdd.Clear("ns-name")' />
+                    <input class="@_vAdd.InputClass("ns-name")" id="ns-name" maxlength="255" placeholder="Ví dụ: Công ty Phụ tùng Toàn Cầu" @bind="_newName" @bind:after='() => _vAdd.Clear("ns-name")' />
                     @if (_vAdd.Has("ns-name")) { <div class="field-error">@_vAdd.Get("ns-name")</div> }
                 </div>
                 <div class="grid-2" style="gap:10px;">
@@ -142,18 +199,18 @@
                         <input class="input" id="ns-phone" maxlength="30" placeholder="09xx xxx xxx" @bind="_newPhone" />
                     </div>
                     <div class="@_vAdd.GroupClass("ns-days")">
-                        <label class="form-label">Kỳ hạn nợ mặc định (ngày)</label>
+                        <label class="form-label">Số ngày cho nợ mặc định</label>
                         <input type="number" min="0" max="@ValidationLimits.MaxPaymentDays" class="@_vAdd.InputClass("ns-days")" id="ns-days" @bind="_newPaymentDays" @bind:after='() => _vAdd.Clear("ns-days")' />
                         @if (_vAdd.Has("ns-days")) { <div class="field-error">@_vAdd.Get("ns-days")</div> }
                     </div>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">Thông tin TK nhận tiền</label>
-                    <input class="input" id="ns-bank" maxlength="255" placeholder="VD: Techcombank • 1903..." @bind="_newBankInfo" />
+                    <label class="form-label">Tài khoản nhận tiền</label>
+                    <input class="input" id="ns-bank" maxlength="255" placeholder="Ví dụ: Techcombank • 1903..." @bind="_newBankInfo" />
                 </div>
                 <div class="form-group">
                     <label class="form-label">Địa chỉ</label>
-                    <input class="input" maxlength="500" placeholder="Kho / văn phòng NCC..." @bind="_newAddress" />
+                    <input class="input" maxlength="500" placeholder="Kho / văn phòng Nhà cung cấp..." @bind="_newAddress" />
                 </div>
             </div>
             <div class="modal-footer">
@@ -172,14 +229,14 @@
     <div class="modal-backdrop open" id="modal-pay-ap" @onclick="() => _payModalOpen = false">
         <div class="modal modal-lg" @onclick:stopPropagation="true">
             <div class="modal-header">
-                <h3 class="modal-title" id="ap-modal-title">Công nợ &amp; Trả nợ: @_supDetail.Name (@_supDetail.Code)</h3>
+                <h3 class="modal-title" id="ap-modal-title">Sổ nợ &amp; Trả nợ: @_supDetail.Name (@_supDetail.Code)</h3>
                 <button type="button" class="btn btn-ghost btn-sm" @onclick="() => _payModalOpen = false">✕</button>
             </div>
             <div class="modal-body" id="ap-modal-body">
                 <div class="alert alert-green mb-3" style="justify-content:space-between;flex-wrap:wrap;">
                     <div>
-                        <strong>Tài khoản nhận tiền NCC:</strong>
-                        @(string.IsNullOrWhiteSpace(_supDetail.BankInfo) ? "Chưa cập nhật STK" : _supDetail.BankInfo)
+                        <strong>Tài khoản nhận tiền:</strong>
+                        @(string.IsNullOrWhiteSpace(_supDetail.BankInfo) ? "Chưa có số tài khoản" : _supDetail.BankInfo)
                     </div>
                     <div>Nợ hiện tại: <strong class="text-red">@FormatHelpers.Vnd(_supDetail.CurrentDebt)</strong></div>
                 </div>
@@ -290,12 +347,12 @@
 
                 @if (_supDetail.PaymentHistory.Count > 0)
                 {
-                    <h4 style="margin:14px 0 8px;font-size:14px;">Lịch sử các đợt trả nợ NCC</h4>
+                    <h4 style="margin:14px 0 8px;font-size:14px;">Lịch sử các lần trả nợ</h4>
                     <div class="table-wrap">
                         <table class="data-table">
                             <thead>
                                 <tr>
-                                    <th>Mã chứng từ</th>
+                                    <th>Mã phiếu</th>
                                     <th>Ngày trả</th>
                                     <th>Ví chi</th>
                                     <th>Phiếu nhập đã trả</th>
@@ -322,12 +379,20 @@
                 <button type="button" class="btn btn-outline" @onclick="() => _payModalOpen = false">Đóng</button>
                 @if (_supDetail.OpenDebtOrders.Count > 0)
                 {
-                    <button type="button" class="btn btn-primary" id="ap-confirm-btn" @onclick="ConfirmPaySupplierAsync" disabled="@_busy">Xác nhận chi tiền trả nợ NCC</button>
+                    <button type="button" class="btn btn-primary" id="ap-confirm-btn" @onclick="RequestPaySupplierAsync" disabled="@_busy">Xác nhận chi tiền trả nợ</button>
                 }
             </div>
         </div>
     </div>
 }
+
+<ConfirmModal Visible="@_confirmVisible"
+              Title="@_confirmTitle"
+              Message="@_confirmMessage"
+              ConfirmText="Xác nhận trả nợ"
+              IsBusy="@_busy"
+              OnConfirm="ExecuteConfirmPayAsync"
+              OnCancel="() => { if (!_busy) _confirmVisible = false; }" />
 
 @code {
     [SupplyParameterFromQuery(Name = "pay")] public long? QueryPaySupplierId { get; set; }
@@ -364,11 +429,15 @@
     private SupplierDetailDto? _supDetail;
     private Dictionary<long, decimal> _poAllocations = [];
     private List<WalletRowVm> _payWallets = [];
-    private string _payNote = "Thanh toán công nợ NCC đợt mới";
+    private string _payNote = "Trả nợ Nhà cung cấp";
     private long? _handledQueryPayId;
     private bool _disposed;
+    private bool _confirmVisible;
+    private string _confirmTitle = string.Empty;
+    private string _confirmMessage = string.Empty;
     private readonly FormValidationState _vAdd = new();
     private readonly FormValidationState _vPay = new();
+    private readonly SearchDebouncer _searchDebouncer = new(250);
 
     private decimal CurrentAllocatedTotal =>
         MoneyMath.RoundVnd(_poAllocations.Values.Sum(v => Math.Max(0m, v)));
@@ -378,6 +447,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        using var _ = ShellNotifier.TrackPageLoad();
         ShellNotifier.EscapePressed += OnEscapePressed;
         try
         {
@@ -388,13 +458,14 @@
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Không thể tải danh sách nhà cung cấp: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể tải danh sách nhà cung cấp."), "error");
         }
     }
 
     public void Dispose()
     {
         _disposed = true;
+        _searchDebouncer.Dispose();
         ShellNotifier.EscapePressed -= OnEscapePressed;
     }
 
@@ -402,7 +473,8 @@
     {
         if (_disposed || _busy) return;
         var changed = false;
-        if (_payModalOpen) { _payModalOpen = false; changed = true; }
+        if (_confirmVisible) { _confirmVisible = false; changed = true; }
+        else if (_payModalOpen) { _payModalOpen = false; changed = true; }
         else if (_addModalOpen) { _addModalOpen = false; changed = true; }
         if (changed) _ = InvokeAsync(StateHasChanged);
     }
@@ -413,32 +485,42 @@
         {
             if (QueryPaySupplierId.HasValue && _handledQueryPayId != QueryPaySupplierId.Value)
             {
+                using var _ = ShellNotifier.TrackPageLoad();
                 _handledQueryPayId = QueryPaySupplierId.Value;
                 await OpenPayModalAsync(QueryPaySupplierId.Value);
             }
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Không thể mở sổ nợ NCC: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể mở sổ nợ nhà cung cấp."), "error");
         }
     }
 
     private async Task LoadSuppliersAsync()
     {
+        var ct = _searchDebouncer.BeginImmediate(out var seq);
+        await LoadSuppliersCoreAsync(seq, ct);
+    }
+
+    private async Task LoadSuppliersCoreAsync(long seq, CancellationToken ct)
+    {
         try
         {
-            _suppliers = await DebtService.ListSuppliersAsync(_search, _filter);
+            var rows = await DebtService.ListSuppliersAsync(_search, _filter, ct);
+            if (_searchDebouncer.IsCurrent(seq) && !_disposed)
+                _suppliers = rows;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            ShellNotifier.ShowToast($"Lỗi tải danh sách NCC: {ex.Message}", "error");
+            if (_searchDebouncer.IsCurrent(seq) && !_disposed)
+                ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Lỗi tải danh sách nhà cung cấp."), "error");
         }
     }
 
     private async Task OnSearchInputAsync(ChangeEventArgs e)
     {
         _search = e.Value?.ToString() ?? string.Empty;
-        await LoadSuppliersAsync();
+        await _searchDebouncer.DebounceAsync(async (seq, ct) => await LoadSuppliersCoreAsync(seq, ct));
     }
 
     private async Task OnFilterChangedAsync(ChangeEventArgs e)
@@ -465,7 +547,7 @@
         if (string.IsNullOrWhiteSpace(_newName))
             _vAdd.Set("ns-name", "Vui lòng nhập tên Nhà cung cấp.");
         if (_newPaymentDays < 0 || _newPaymentDays > ValidationLimits.MaxPaymentDays)
-            _vAdd.Set("ns-days", $"Kỳ hạn nợ mặc định phải từ 0 đến {ValidationLimits.MaxPaymentDays} ngày.");
+            _vAdd.Set("ns-days", $"Số ngày cho nợ mặc định phải từ 0 đến {ValidationLimits.MaxPaymentDays} ngày.");
 
         if (_vAdd.HasErrors)
         {
@@ -490,14 +572,14 @@
             _highlightSupId = res.Data!.Id;
             await LoadSuppliersAsync();
             _bannerTitle = $"Đã thêm Nhà cung cấp \"{res.Data.Name}\" ({res.Data.Code})!";
-            _bannerDetail = "NCC mới đã sẵn sàng chọn trong màn Nhập hàng kho.";
+            _bannerDetail = "Nhà cung cấp mới đã sẵn sàng để lập phiếu nhập hàng.";
             _bannerLinkHref = "/purchases";
-            _bannerLinkLabel = "Tạo phiếu nhập từ NCC này →";
+            _bannerLinkLabel = "Tạo phiếu nhập hàng →";
             ShellNotifier.ShowToast($"Đã thêm Nhà cung cấp \"{res.Data.Name}\"!", "success");
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Lỗi tạo NCC: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể tạo nhà cung cấp mới."), "error");
         }
         finally
         {
@@ -520,7 +602,7 @@
                 _wallets = await CashbookService.GetActiveWalletsAsync();
 
             _supDetail = detail;
-            _payNote = "Thanh toán công nợ NCC đợt mới";
+            _payNote = "Trả nợ Nhà cung cấp";
             _poAllocations = new Dictionary<long, decimal>();
             decimal suggestedSum = 0m;
 
@@ -538,7 +620,7 @@
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Không thể mở sổ nợ NCC: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể mở sổ nợ nhà cung cấp."), "error");
         }
     }
 
@@ -591,6 +673,37 @@
         _vPay.Clear("ap-wallet-amt");
     }
 
+    private async Task RequestPaySupplierAsync()
+    {
+        if (_supDetail is null || _busy) return;
+        _vPay.Clear();
+        if (CurrentWalletPayTotal <= 0m)
+        {
+            _vPay.Set("ap-wallet-amt", "Số tiền chi trả nợ phải lớn hơn 0đ.");
+            await FocusFirstErrorAsync(_vPay);
+            ShellNotifier.ShowToast("Vui lòng nhập số tiền trả nợ lớn hơn 0đ!", "error");
+            return;
+        }
+        if (CurrentAllocatedTotal != CurrentWalletPayTotal)
+        {
+            _vPay.Set("ap-wallet-amt", "Tổng tiền chia vào từng phiếu phải khớp với tổng tiền chi qua ví.");
+            await FocusFirstErrorAsync(_vPay);
+            ShellNotifier.ShowToast("Tổng tiền chia vào từng phiếu chưa khớp tổng tiền chi qua ví!", "error");
+            return;
+        }
+
+        _confirmTitle = "Xác nhận trả nợ Nhà cung cấp?";
+        _confirmMessage = $"Nhà cung cấp: {_supDetail.Name} • Số tiền chi: {FormatHelpers.Vnd(CurrentWalletPayTotal)}.\nBạn có chắc chắn muốn trả nợ và trừ tiền từ Sổ quỹ?";
+        _confirmVisible = true;
+    }
+
+    private async Task ExecuteConfirmPayAsync()
+    {
+        if (_busy) return;
+        _confirmVisible = false;
+        await ConfirmPaySupplierAsync();
+    }
+
     private async Task ConfirmPaySupplierAsync()
     {
         if (_supDetail is null || _busy) return;
@@ -604,9 +717,9 @@
         }
         if (CurrentAllocatedTotal != CurrentWalletPayTotal)
         {
-            _vPay.Set("ap-wallet-amt", "Tổng tiền phân bổ phiếu nhập phải khớp với tổng tiền chi qua ví.");
+            _vPay.Set("ap-wallet-amt", "Tổng tiền chia vào từng phiếu phải khớp với tổng tiền chi qua ví.");
             await FocusFirstErrorAsync(_vPay);
-            ShellNotifier.ShowToast("Tổng tiền phân bổ phiếu nhập phải khớp với tổng tiền chi qua ví!", "error");
+            ShellNotifier.ShowToast("Tổng tiền chia vào từng phiếu chưa khớp tổng tiền chi qua ví!", "error");
             return;
         }
 
@@ -641,11 +754,11 @@
             _bannerDetail = $"Nợ còn lại: {FormatHelpers.Vnd(res.Data.RemainingSupplierDebt)}. Đã ghi phiếu chi vào Sổ quỹ.";
             _bannerLinkHref = "/cashbook";
             _bannerLinkLabel = "Xem phiếu chi ở Sổ quỹ →";
-            ShellNotifier.ShowToast("Đã ghi nhận trả nợ cho NCC!", "success");
+            ShellNotifier.ShowToast("Đã ghi nhận trả nợ Nhà cung cấp!", "success");
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Lỗi trả nợ NCC: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể trả nợ, vui lòng thử lại."), "error");
         }
         finally
         {

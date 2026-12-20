@@ -7,19 +7,28 @@
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 
-<PageTitle>Sổ quỹ Thu – Chi — kiot</PageTitle>
+<PageTitle>Sổ quỹ Thu – Chi — Kiot</PageTitle>
 
 <div class="page-header">
     <div class="page-title-wrap">
         <h1>Sổ quỹ Thu – Chi</h1>
     </div>
     <div class="page-actions">
-        <a class="btn btn-outline hide-mobile" href="@GetExportUrl()" download>Xuất Excel (.xlsx)</a>
+        <a class="btn btn-outline hide-mobile" href="@GetExportUrl()" download>Xuất Excel</a>
         <span class="action-divider hide-mobile"></span>
         <div class="action-cluster">
-            <button type="button" class="btn btn-outline" id="cb-transfer-btn" @onclick="OpenTransferModal">⇄ Chuyển quỹ nội bộ</button>
-            <button type="button" class="btn btn-soft" id="cb-income-btn" @onclick="OpenIncomeModal">+ Lập Phiếu thu</button>
-            <button type="button" class="btn btn-primary" id="cb-expense-btn" @onclick="OpenExpenseModal">+ Lập Phiếu chi</button>
+            <button type="button" class="btn btn-outline" id="cb-transfer-btn" @onclick="OpenTransferModal">
+                <span class="hide-mobile">⇄ Chuyển tiền giữa các ví</span>
+                <span class="show-mobile-only">⇄ Chuyển ví</span>
+            </button>
+            <button type="button" class="btn btn-soft" id="cb-income-btn" @onclick="OpenIncomeModal">
+                <span class="hide-mobile">+ Lập Phiếu thu</span>
+                <span class="show-mobile-only">+ Thu</span>
+            </button>
+            <button type="button" class="btn btn-primary" id="cb-expense-btn" @onclick="OpenExpenseModal">
+                <span class="hide-mobile">+ Lập Phiếu chi</span>
+                <span class="show-mobile-only">+ Chi</span>
+            </button>
         </div>
     </div>
 </div>
@@ -54,9 +63,9 @@
                 <span>@w.Name</span>
                 <span class="badge badge-green hide-mobile">@w.Code</span>
             </div>
-            <div class="kpi-value" style="font-size:21px;">@FormatHelpers.Vnd(w.CurrentBalance)</div>
+            <div class="kpi-value">@FormatHelpers.Vnd(w.CurrentBalance)</div>
             <div class="kpi-meta text-xs hide-mobile">
-                Đầu kỳ: @FormatHelpers.Vnd(w.OpeningBalance) •
+                Số dư ban đầu: @FormatHelpers.Vnd(w.OpeningBalance) •
                 Thu: <span class="text-green">+@FormatHelpers.Vnd(w.TotalIn)</span> •
                 Chi: <span class="text-red">-@FormatHelpers.Vnd(w.TotalOut)</span>
             </div>
@@ -64,50 +73,103 @@
     }
 </section>
 
-<div class="filter-bar">
-    <div class="filter-search">
-        <span><KiotIcon Name="search" Size="16" /></span>
-        <input class="input"
-               id="cb-search"
-               placeholder="Tìm mã phiếu (PT-/PC-/CQ-), ghi chú, chứng từ gốc..."
-               value="@_search"
-               @oninput="OnSearchInputAsync" />
+<div class="filter-bar filter-bar-stack">
+    <div class="filter-bar-row">
+        <div class="filter-search" style="min-width:220px;">
+            <span><KiotIcon Name="search" Size="16" /></span>
+            <input class="input"
+                   id="cb-search"
+                   placeholder="Tìm mã phiếu, ghi chú, số đơn liên quan..."
+                   value="@_search"
+                   @oninput="OnSearchInputAsync" />
+        </div>
+        <select class="select" id="cb-wallet-filter" style="width:175px;" @onchange="OnWalletFilterChangedAsync">
+            <option value="">Tất cả ví tiền</option>
+            @foreach (var w in _summary.Wallets)
+            {
+                <option value="@w.Id" selected="@(_walletFilterId == w.Id)">@w.Name</option>
+            }
+        </select>
+        <select class="select" id="cb-type-filter" style="width:150px;" @onchange="OnTypeFilterChangedAsync">
+            <option value="ALL" selected="@(_typeFilter == "ALL")">Tất cả loại phiếu</option>
+            <option value="INCOME" selected="@(_typeFilter == "INCOME")">Phiếu thu</option>
+            <option value="EXPENSE" selected="@(_typeFilter == "EXPENSE")">Phiếu chi</option>
+            <option value="TRANSFER" selected="@(_typeFilter == "TRANSFER")">Chuyển tiền giữa ví</option>
+        </select>
+        <select class="select" id="cb-date-preset" style="width:138px;" value="@_datePreset" @onchange="OnDatePresetChangedAsync">
+            <option value="ALL">Mọi ngày</option>
+            <option value="TODAY">Hôm nay</option>
+            <option value="7D">7 ngày qua</option>
+            <option value="MONTH">Tháng này</option>
+            <option value="CUSTOM">Tùy chọn ngày</option>
+        </select>
+        <button type="button"
+                class="btn @(_showAdvancedFilters || AdvancedFilterCount > 0 ? "btn-soft" : "btn-outline") filter-toggle-btn"
+                id="cb-adv-filter-btn"
+                @onclick="() => _showAdvancedFilters = !_showAdvancedFilters">
+            <KiotIcon Name="sliders" Size="15" />
+            <span>Lọc thêm</span>
+            @if (AdvancedFilterCount > 0)
+            {
+                <span class="filter-count-pill">@AdvancedFilterCount</span>
+            }
+        </button>
+        @if (HasAnyFilter)
+        {
+            <button type="button"
+                    class="btn btn-ghost btn-sm"
+                    id="cb-clear-filters-btn"
+                    style="white-space:nowrap;"
+                    @onclick="ClearAllFiltersAsync">
+                Xóa lọc
+            </button>
+        }
     </div>
-    <select class="select" id="cb-wallet-filter" style="width:190px;" @onchange="OnWalletFilterChangedAsync">
-        <option value="">Tất cả ví tiền</option>
-        @foreach (var w in _summary.Wallets)
-        {
-            <option value="@w.Id" selected="@(_walletFilterId == w.Id)">@w.Name</option>
-        }
-    </select>
-    <select class="select" id="cb-type-filter" style="width:155px;" @onchange="OnTypeFilterChangedAsync">
-        <option value="ALL" selected="@(_typeFilter == "ALL")">Tất cả loại phiếu</option>
-        <option value="INCOME" selected="@(_typeFilter == "INCOME")">Phiếu thu</option>
-        <option value="EXPENSE" selected="@(_typeFilter == "EXPENSE")">Phiếu chi</option>
-        <option value="TRANSFER" selected="@(_typeFilter == "TRANSFER")">Chuyển quỹ nội bộ</option>
-    </select>
-    <select class="select hide-mobile" id="cb-source-filter" style="width:155px;" @onchange="OnSourceFilterChangedAsync">
-        <option value="ALL" selected="@(_sourceFilter == "ALL")">Mọi nguồn tạo</option>
-        <option value="AUTO" selected="@(_sourceFilter == "AUTO")">Tự động chứng từ</option>
-        <option value="MANUAL" selected="@(_sourceFilter == "MANUAL")">Lập thủ công</option>
-    </select>
-    <select class="select hide-mobile" id="cb-category-filter" style="width:185px;" @onchange="OnCategoryFilterChangedAsync">
-        <option value="">Tất cả danh mục chi</option>
-        @foreach (var c in _summary.ExpenseCategories)
-        {
-            <option value="@c.Id" selected="@(_expenseCategoryFilterId == c.Id)">@c.Name</option>
-        }
-    </select>
-    <select class="select hide-mobile" id="cb-pnl-filter" style="width:165px;" @onchange="OnPnlFilterChangedAsync">
-        <option value="ALL" selected="@(_pnlFilter == "ALL")">Tất cả Lãi/Lỗ</option>
-        <option value="TRUE" selected="@(_pnlFilter == "TRUE")">Có tính vào Lãi/Lỗ</option>
-        <option value="FALSE" selected="@(_pnlFilter == "FALSE")">Không tính Lãi/Lỗ</option>
-    </select>
-    <input type="date" class="input hide-mobile" style="width:142px;" value="@_fromDate?.ToString("yyyy-MM-dd")" @onchange="OnFromDateChangedAsync" title="Từ ngày" />
-    <input type="date" class="input hide-mobile" style="width:142px;" value="@_toDate?.ToString("yyyy-MM-dd")" @onchange="OnToDateChangedAsync" title="Đến ngày" />
+    @if (_showAdvancedFilters)
+    {
+        <div class="filter-bar-advanced" id="cb-adv-filters">
+            <select class="select" id="cb-source-filter" style="width:165px;" @onchange="OnSourceFilterChangedAsync">
+                <option value="ALL" selected="@(_sourceFilter == "ALL")">Mọi nguồn tạo</option>
+                <option value="AUTO" selected="@(_sourceFilter == "AUTO")">Tự động từ đơn/phiếu</option>
+                <option value="MANUAL" selected="@(_sourceFilter == "MANUAL")">Ghi tay</option>
+            </select>
+            <select class="select" id="cb-category-filter" style="width:190px;" @onchange="OnCategoryFilterChangedAsync">
+                <option value="">Tất cả danh mục chi</option>
+                @foreach (var c in _summary.ExpenseCategories)
+                {
+                    <option value="@c.Id" selected="@(_expenseCategoryFilterId == c.Id)">@c.Name</option>
+                }
+            </select>
+            <select class="select" id="cb-pnl-filter" style="width:165px;" @onchange="OnPnlFilterChangedAsync">
+                <option value="ALL" selected="@(_pnlFilter == "ALL")">Tất cả Lãi/Lỗ</option>
+                <option value="TRUE" selected="@(_pnlFilter == "TRUE")">Có tính vào Lãi/Lỗ</option>
+                <option value="FALSE" selected="@(_pnlFilter == "FALSE")">Không tính Lãi/Lỗ</option>
+            </select>
+            <div class="filter-date-range">
+                <input type="date"
+                       class="input"
+                       id="cb-from-date"
+                       style="width:138px;"
+                       value="@_fromDate?.ToString("yyyy-MM-dd")"
+                       @onchange="OnFromDateChangedAsync"
+                       title="Từ ngày"
+                       aria-label="Từ ngày" />
+                <span class="text-xs text-muted">→</span>
+                <input type="date"
+                       class="input"
+                       id="cb-to-date"
+                       style="width:138px;"
+                       value="@_toDate?.ToString("yyyy-MM-dd")"
+                       @onchange="OnToDateChangedAsync"
+                       title="Đến ngày"
+                       aria-label="Đến ngày" />
+            </div>
+        </div>
+    }
 </div>
 
 <div class="card">
+    <div class="desktop-table-view">
     <div class="table-wrap">
         <table class="data-table">
             <thead>
@@ -115,10 +177,10 @@
                     <th>Mã phiếu &amp; Thời gian</th>
                     <th>Ví tiền</th>
                     <th class="hide-mobile">Loại</th>
-                    <th>Nội dung &amp; Chứng từ</th>
+                    <th>Nội dung &amp; Phiếu liên quan</th>
                     <th class="text-center hide-mobile">Tính Lãi/Lỗ</th>
                     <th class="text-right">Số tiền</th>
-                    <th class="text-right hide-mobile">Số dư sau GD</th>
+                    <th class="text-right hide-mobile">Còn lại trong ví</th>
                     <th class="text-right">Thao tác</th>
                 </tr>
             </thead>
@@ -162,17 +224,7 @@
                             SegmentScopes.Wholesale => "Khách buôn",
                             _ => "Dùng chung"
                         };
-                        var sourceLabel = tx.SourceType switch
-                        {
-                            CashSourceTypes.Manual => "Thủ công",
-                            CashSourceTypes.Reversal => "Đảo ngược",
-                            CashSourceTypes.AutoTransfer => "Chuyển quỹ",
-                            CashSourceTypes.AutoSales => "Tự động bán hàng",
-                            CashSourceTypes.AutoPurchase => "Tự động nhập hàng",
-                            CashSourceTypes.AutoDebt => "Tự động công nợ",
-                            CashSourceTypes.AutoReturn => "Tự động trả hàng",
-                            _ => tx.SourceType
-                        };
+                        var sourceLabel = UiTextHelpers.CashSourceTypeLabel(tx.SourceType);
 
                         <tr class="@(isHi ? "row-flash row-highlight-saved" : "")">
                             <td>
@@ -186,11 +238,11 @@
                                 <span class="badge @typeBadgeCls">@typeLabel</span>
                                 @if (isReversal)
                                 {
-                                    <span class="badge badge-amber">Phiếu đảo ngược</span>
+                                    <span class="badge badge-amber">Phiếu bù hủy</span>
                                 }
                                 else if (tx.IsReversed)
                                 {
-                                    <span class="badge badge-gray">Đã đảo ngược</span>
+                                    <span class="badge badge-gray">Đã hủy</span>
                                 }
                                 <div class="text-xs text-muted mt-1">@sourceLabel</div>
                             </td>
@@ -202,7 +254,7 @@
                                 }
                                 @if (!string.IsNullOrWhiteSpace(tx.RefCode))
                                 {
-                                    <div class="text-xs text-green font-semibold">Chứng từ: @tx.RefCode</div>
+                                    <div class="text-xs text-green font-semibold">Phiếu liên quan: @tx.RefCode</div>
                                 }
                             </td>
                             <td class="text-center hide-mobile">
@@ -222,12 +274,12 @@
                                      && !tx.IsReversed
                                      && tx.TxType is CashTxTypes.Income or CashTxTypes.Expense)
                                 {
-                                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => AskReverse(tx)">Đảo ngược</button>
+                                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => AskReverse(tx)">Hủy phiếu</button>
                                 }
                                 else
                                 {
                                     <span class="text-xs text-muted">
-                                        @(isReversal ? "Đối ứng hoàn tác" : tx.IsReversed ? "Đã hoàn tác" : "Khóa tự động")
+                                        @(isReversal ? "Phiếu bù để hủy" : tx.IsReversed ? "Đã hủy bằng phiếu bù" : "Tự động tạo")
                                     </span>
                                 }
                             </td>
@@ -236,6 +288,84 @@
                 }
             </tbody>
         </table>
+    </div>
+    </div>
+    <div class="mobile-card-list">
+        @if (_summary.Transactions.Count == 0)
+        {
+            <div class="m-empty-state">
+                Chưa có giao dịch sổ quỹ nào phù hợp bộ lọc.
+            </div>
+        }
+        else
+        {
+            @foreach (var tx in _summary.Transactions)
+            {
+                var isIn = tx.TxType is CashTxTypes.Income or CashTxTypes.TransferIn;
+                var isTr = tx.TxType is CashTxTypes.TransferIn or CashTxTypes.TransferOut;
+                var isReversal = tx.SourceType == CashSourceTypes.Reversal;
+                var isHi = _flashTxId == tx.Id;
+
+                var (typeBadgeCls, typeLabel) = tx.TxType switch
+                {
+                    CashTxTypes.Income => ("badge-green", "Thu"),
+                    CashTxTypes.Expense => ("badge-red", "Chi"),
+                    CashTxTypes.TransferIn => ("badge-blue", "Chuyển vào"),
+                    _ => ("badge-blue", "Chuyển ra")
+                };
+
+                var sign = tx.TxType switch
+                {
+                    CashTxTypes.Income => "+",
+                    CashTxTypes.Expense => "-",
+                    CashTxTypes.TransferIn => "⇄ +",
+                    _ => "⇄ -"
+                };
+                var amtCls = isTr ? "text-blue" : isIn ? "text-green" : "text-red";
+                var canReverse = tx.SourceType == CashSourceTypes.Manual
+                                 && !tx.IsReversed
+                                 && tx.TxType is CashTxTypes.Income or CashTxTypes.Expense;
+
+                <article class="m-item-card @(isHi ? "row-highlight-saved" : "")">
+                    <div class="m-card-title-row">
+                        <div class="m-card-inline">
+                            <span class="badge @typeBadgeCls m-pill-xs">@typeLabel</span>
+                            <span class="font-semibold text-sm">@tx.FundAccountName</span>
+                            @if (isReversal)
+                            {
+                                <span class="badge badge-amber m-pill-xs">Bù hủy</span>
+                            }
+                            else if (tx.IsReversed)
+                            {
+                                <span class="badge badge-gray m-pill-xs">Đã hủy</span>
+                            }
+                        </div>
+                        <span class="m-card-amount @amtCls">@sign@FormatHelpers.Vnd(tx.Amount)</span>
+                    </div>
+                    <div class="m-card-note">
+                        @(string.IsNullOrWhiteSpace(tx.Note) ? "Không có ghi chú" : tx.Note)
+                        @if (!string.IsNullOrWhiteSpace(tx.ExpenseCategoryName))
+                        {
+                            <span class="text-muted"> • @tx.ExpenseCategoryName</span>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(tx.RefCode))
+                        {
+                            <span class="text-green font-semibold"> • @tx.RefCode</span>
+                        }
+                    </div>
+                    <div class="m-card-actions">
+                        <div class="m-card-hint m-card-hint-stack">
+                            <span>@tx.Code • @VietnamClock.FormatDateTime(tx.TxDate)</span>
+                            <span>Còn trong ví: <strong style="color:var(--text-primary);">@FormatHelpers.Vnd(tx.BalanceAfter)</strong></span>
+                        </div>
+                        @if (canReverse)
+                        {
+                            <button type="button" class="btn btn-outline btn-sm" style="flex-shrink:0;" @onclick="() => AskReverse(tx)">Hủy phiếu</button>
+                        }
+                    </div>
+                </article>
+            }
+        }
     </div>
 </div>
 
@@ -287,7 +417,7 @@
                         <div class="form-group">
                             <label class="form-label">Áp dụng cho nhóm khách</label>
                             <select class="select" id="cbv-segment" @bind="_voucherSegmentScope">
-                                <option value="@SegmentScopes.Shared">Dùng chung (Chia theo doanh thu)</option>
+                                <option value="@SegmentScopes.Shared">Dùng chung (chia theo tiền bán)</option>
                                 <option value="@SegmentScopes.Retail">Khách lẻ</option>
                                 <option value="@SegmentScopes.Wholesale">Khách buôn</option>
                             </select>
@@ -297,7 +427,7 @@
 
                 <label style="display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;background:#f0fdf4;border:1px solid #bbf7d0;cursor:pointer;">
                     <input type="checkbox" id="cbv-include-pnl" style="accent-color:#16a34a;" @bind="_voucherIncludeInPnl" />
-                    <span class="text-sm font-semibold">@(_voucherMode == CashTxTypes.Income ? "Tính vào Thu nhập khác (Lãi/Lỗ)" : "Tính vào chi phí Lãi/Lỗ")</span>
+                    <span class="text-sm font-semibold">@(_voucherMode == CashTxTypes.Income ? "Tính vào tiền lời quán (Lãi/Lỗ)" : "Tính vào chi phí quán (Lãi/Lỗ)")</span>
                 </label>
 
                 <div class="form-group">
@@ -307,7 +437,7 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline" @onclick="() => _voucherModalOpen = false">Hủy</button>
-                <button type="button" class="btn btn-primary" id="cbv-save-btn" @onclick="SaveVoucherAsync" disabled="@_busy">Ghi sổ quỹ</button>
+                <button type="button" class="btn btn-primary" id="cbv-save-btn" @onclick="RequestSaveVoucherAsync" disabled="@_busy">Ghi sổ quỹ</button>
             </div>
         </div>
     </div>
@@ -319,13 +449,13 @@
     <div class="modal-backdrop open" id="modal-cb-transfer" @onclick="() => _transferModalOpen = false">
         <div class="modal" @onclick:stopPropagation="true">
             <div class="modal-header">
-                <h3 class="modal-title">Chuyển quỹ nội bộ</h3>
+                <h3 class="modal-title">Chuyển tiền giữa các ví</h3>
                 <button type="button" class="btn btn-ghost btn-sm" @onclick="() => _transferModalOpen = false">✕</button>
             </div>
             <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
                 <div class="grid-2" style="gap:10px;">
                     <div class="@_vTransfer.GroupClass("tr-from")">
-                        <label class="form-label">Ví nguồn <span class="required">*</span></label>
+                        <label class="form-label">Chuyển từ ví <span class="required">*</span></label>
                         <select class="@_vTransfer.InputClass("tr-from", "select")" id="tr-from" @bind="_transferFromId" @bind:after='() => { _vTransfer.Clear("tr-from"); _vTransfer.Clear("tr-to"); }'>
                             @foreach (var w in activeWallets)
                             {
@@ -335,7 +465,7 @@
                         @if (_vTransfer.Has("tr-from")) { <div class="field-error">@_vTransfer.Get("tr-from")</div> }
                     </div>
                     <div class="@_vTransfer.GroupClass("tr-to")">
-                        <label class="form-label">Ví đích <span class="required">*</span></label>
+                        <label class="form-label">Sang ví <span class="required">*</span></label>
                         <select class="@_vTransfer.InputClass("tr-to", "select")" id="tr-to" @bind="_transferToId" @bind:after='() => { _vTransfer.Clear("tr-from"); _vTransfer.Clear("tr-to"); }'>
                             @foreach (var w in activeWallets)
                             {
@@ -363,20 +493,28 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline" @onclick="() => _transferModalOpen = false">Hủy</button>
-                <button type="button" class="btn btn-primary" id="tr-save-btn" @onclick="SaveTransferAsync" disabled="@_busy">Thực hiện chuyển quỹ</button>
+                <button type="button" class="btn btn-primary" id="tr-save-btn" @onclick="RequestSaveTransferAsync" disabled="@_busy">Chuyển tiền</button>
             </div>
         </div>
     </div>
 }
 
 <ConfirmModal Visible="@(_reverseTarget is not null)"
-              Title="@($"Đảo ngược phiếu {_reverseTarget?.Code}?")"
-              Message="@($"Để bảo toàn lịch sử sổ quỹ bất biến, hệ thống sẽ tạo thêm 1 phiếu đối ứng {(_reverseTarget is not null ? FormatHelpers.Vnd(_reverseTarget.Amount) : "0đ")} để hoàn lại số dư ví {_reverseTarget?.FundAccountName}.")"
-              ConfirmText="Tạo phiếu đảo ngược"
+              Title="@($"Hủy phiếu {_reverseTarget?.Code}?")"
+              Message="@($"Để giữ nguyên lịch sử thu chi không bị mất dấu, phần mềm sẽ tạo thêm 1 phiếu bù ngược lại {(_reverseTarget is not null ? FormatHelpers.Vnd(_reverseTarget.Amount) : "0đ")} để hoàn tiền về ví {_reverseTarget?.FundAccountName}.")"
+              ConfirmText="Tạo phiếu bù hủy"
               Tone="danger"
               IsBusy="@_busy"
               OnConfirm="ConfirmReverseAsync"
               OnCancel="() => { if (!_busy) _reverseTarget = null; }" />
+
+<ConfirmModal Visible="@_actionConfirmVisible"
+              Title="@_actionConfirmTitle"
+              Message="@_actionConfirmMessage"
+              ConfirmText="@_actionConfirmText"
+              IsBusy="@_busy"
+              OnConfirm="ExecutePendingActionAsync"
+              OnCancel="() => { if (!_busy) _actionConfirmVisible = false; }" />
 
 @code {
     [SupplyParameterFromQuery(Name = "accountId")] public long? QueryAccountId { get; set; }
@@ -390,7 +528,24 @@
     private string _pnlFilter = "ALL";
     private DateOnly? _fromDate;
     private DateOnly? _toDate;
+    private string _datePreset = "ALL";
+    private bool _showAdvancedFilters;
     private long? _flashTxId;
+
+    private int AdvancedFilterCount =>
+        (_sourceFilter != "ALL" ? 1 : 0)
+        + (_expenseCategoryFilterId.HasValue ? 1 : 0)
+        + (_pnlFilter != "ALL" ? 1 : 0)
+        + (_datePreset == "CUSTOM" && (_fromDate.HasValue || _toDate.HasValue) ? 1 : 0);
+
+    private bool HasAnyFilter =>
+        !string.IsNullOrWhiteSpace(_search)
+        || _walletFilterId.HasValue
+        || _typeFilter != "ALL"
+        || _datePreset != "ALL"
+        || _fromDate.HasValue
+        || _toDate.HasValue
+        || AdvancedFilterCount > 0;
     private bool _busy;
     private long? _handledAccountParam;
 
@@ -420,12 +575,19 @@
 
     // Reversal Modal
     private CashTransactionRowDto? _reverseTarget;
+    private bool _actionConfirmVisible;
+    private string _actionConfirmTitle = string.Empty;
+    private string _actionConfirmMessage = string.Empty;
+    private string _actionConfirmText = "Xác nhận";
+    private Func<Task>? _pendingAction;
     private bool _disposed;
+    private readonly SearchDebouncer _searchDebouncer = new(250);
     private readonly FormValidationState _vVoucher = new();
     private readonly FormValidationState _vTransfer = new();
 
     protected override async Task OnInitializedAsync()
     {
+        using var _ = ShellNotifier.TrackPageLoad();
         ShellNotifier.EscapePressed += OnEscapePressed;
         if (QueryAccountId.HasValue)
         {
@@ -438,6 +600,7 @@
     public void Dispose()
     {
         _disposed = true;
+        _searchDebouncer.Dispose();
         ShellNotifier.EscapePressed -= OnEscapePressed;
     }
 
@@ -445,7 +608,8 @@
     {
         if (_disposed || _busy) return;
         var changed = false;
-        if (_reverseTarget is not null) { _reverseTarget = null; changed = true; }
+        if (_actionConfirmVisible) { _actionConfirmVisible = false; changed = true; }
+        else if (_reverseTarget is not null) { _reverseTarget = null; changed = true; }
         else if (_voucherModalOpen) { _voucherModalOpen = false; changed = true; }
         else if (_transferModalOpen) { _transferModalOpen = false; changed = true; }
         if (changed) _ = InvokeAsync(StateHasChanged);
@@ -455,6 +619,7 @@
     {
         if (_handledAccountParam != QueryAccountId)
         {
+            using var _ = ShellNotifier.TrackPageLoad();
             _handledAccountParam = QueryAccountId;
             _walletFilterId = QueryAccountId;
             await LoadDataAsync();
@@ -463,9 +628,15 @@
 
     private async Task LoadDataAsync()
     {
+        var ct = _searchDebouncer.BeginImmediate(out var seq);
+        await LoadDataCoreAsync(seq, ct);
+    }
+
+    private async Task LoadDataCoreAsync(long seq, CancellationToken ct)
+    {
         try
         {
-            _summary = await CashbookService.GetSummaryAndTransactionsAsync(new CashbookFilterRequest(
+            var res = await CashbookService.GetSummaryAndTransactionsAsync(new CashbookFilterRequest(
                 Search: _search,
                 FundAccountId: _walletFilterId,
                 TxType: _typeFilter,
@@ -473,11 +644,14 @@
                 ExpenseCategoryId: _expenseCategoryFilterId,
                 PnlFilter: _pnlFilter,
                 FromDate: _fromDate,
-                ToDate: _toDate));
+                ToDate: _toDate), ct);
+            if (_searchDebouncer.IsCurrent(seq) && !_disposed)
+                _summary = res;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            ShellNotifier.ShowToast($"Không thể tải dữ liệu Sổ quỹ: {ex.Message}", "error");
+            if (_searchDebouncer.IsCurrent(seq) && !_disposed)
+                ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể tải Sổ quỹ."), "error");
         }
     }
 
@@ -490,7 +664,7 @@
     private async Task OnSearchInputAsync(ChangeEventArgs e)
     {
         _search = e.Value?.ToString() ?? string.Empty;
-        await LoadDataAsync();
+        await _searchDebouncer.DebounceAsync(async (seq, ct) => await LoadDataCoreAsync(seq, ct));
     }
 
     private async Task OnWalletFilterChangedAsync(ChangeEventArgs e)
@@ -530,6 +704,7 @@
             : null;
         if (_fromDate.HasValue && _toDate.HasValue && _fromDate.Value > _toDate.Value)
             (_fromDate, _toDate) = (_toDate, _fromDate);
+        _datePreset = _fromDate.HasValue || _toDate.HasValue ? "CUSTOM" : "ALL";
         await LoadDataAsync();
     }
 
@@ -540,6 +715,50 @@
             : null;
         if (_fromDate.HasValue && _toDate.HasValue && _fromDate.Value > _toDate.Value)
             (_fromDate, _toDate) = (_toDate, _fromDate);
+        _datePreset = _fromDate.HasValue || _toDate.HasValue ? "CUSTOM" : "ALL";
+        await LoadDataAsync();
+    }
+
+    private async Task OnDatePresetChangedAsync(ChangeEventArgs e)
+    {
+        _datePreset = e.Value?.ToString() ?? "ALL";
+        var today = VietnamClock.TodayDate();
+        switch (_datePreset)
+        {
+            case "TODAY":
+                _fromDate = today;
+                _toDate = today;
+                break;
+            case "7D":
+                _fromDate = today.AddDays(-6);
+                _toDate = today;
+                break;
+            case "MONTH":
+                _fromDate = new DateOnly(today.Year, today.Month, 1);
+                _toDate = today;
+                break;
+            case "CUSTOM":
+                _showAdvancedFilters = true;
+                break;
+            default:
+                _fromDate = null;
+                _toDate = null;
+                break;
+        }
+        await LoadDataAsync();
+    }
+
+    private async Task ClearAllFiltersAsync()
+    {
+        _search = string.Empty;
+        _walletFilterId = null;
+        _typeFilter = "ALL";
+        _sourceFilter = "ALL";
+        _expenseCategoryFilterId = null;
+        _pnlFilter = "ALL";
+        _datePreset = "ALL";
+        _fromDate = null;
+        _toDate = null;
         await LoadDataAsync();
     }
 
@@ -598,6 +817,70 @@
         }
     }
 
+    private async Task RequestSaveVoucherAsync()
+    {
+        if (_busy) return;
+        _vVoucher.Clear();
+        if (_voucherWalletId <= 0)
+            _vVoucher.Set("cbv-wallet", "Vui lòng chọn ví tiền hợp lệ.");
+        if (_voucherAmount <= 0m)
+            _vVoucher.Set("cbv-amount", "Số tiền phiếu thu/chi phải lớn hơn 0đ.");
+        if (_voucherMode == CashTxTypes.Expense && _summary.ExpenseCategories.Count > 0 && (!_voucherCategoryId.HasValue || _voucherCategoryId.Value <= 0))
+            _vVoucher.Set("cbv-category", "Vui lòng chọn danh mục chi phí.");
+
+        if (_vVoucher.HasErrors)
+        {
+            await FocusFirstErrorAsync(_vVoucher);
+            ShellNotifier.ShowToast(_vVoucher.FirstErrorMessage!, "error");
+            return;
+        }
+
+        var walletName = _summary.Wallets.FirstOrDefault(w => w.Id == _voucherWalletId)?.Name ?? "Ví";
+        var isIncome = _voucherMode == CashTxTypes.Income;
+        _actionConfirmTitle = isIncome ? "Xác nhận lập Phiếu thu?" : "Xác nhận lập Phiếu chi?";
+        _actionConfirmMessage = $"{(isIncome ? "Thu vào" : "Chi từ")} ví \"{walletName}\" số tiền {FormatHelpers.Vnd(_voucherAmount)}.\nBạn có chắc chắn muốn ghi Sổ quỹ?";
+        _actionConfirmText = isIncome ? "Xác nhận thu tiền" : "Xác nhận chi tiền";
+        _pendingAction = SaveVoucherAsync;
+        _actionConfirmVisible = true;
+    }
+
+    private async Task RequestSaveTransferAsync()
+    {
+        if (_busy) return;
+        _vTransfer.Clear();
+        if (_transferFromId <= 0)
+            _vTransfer.Set("tr-from", "Vui lòng chọn ví chuyển đi.");
+        if (_transferToId <= 0)
+            _vTransfer.Set("tr-to", "Vui lòng chọn ví nhận.");
+        else if (_transferFromId > 0 && _transferFromId == _transferToId)
+            _vTransfer.Set("tr-to", "Ví nhận phải khác ví chuyển đi.");
+        if (_transferAmount <= 0m)
+            _vTransfer.Set("tr-amount", "Số tiền chuyển quỹ phải lớn hơn 0đ.");
+
+        if (_vTransfer.HasErrors)
+        {
+            await FocusFirstErrorAsync(_vTransfer);
+            ShellNotifier.ShowToast(_vTransfer.FirstErrorMessage!, "error");
+            return;
+        }
+
+        var fromName = _summary.Wallets.FirstOrDefault(w => w.Id == _transferFromId)?.Name ?? "Ví chuyển";
+        var toName = _summary.Wallets.FirstOrDefault(w => w.Id == _transferToId)?.Name ?? "Ví nhận";
+        _actionConfirmTitle = "Xác nhận chuyển tiền giữa các ví?";
+        _actionConfirmMessage = $"Chuyển {FormatHelpers.Vnd(_transferAmount)} từ \"{fromName}\" sang \"{toName}\".\nBạn có chắc chắn muốn thực hiện?";
+        _actionConfirmText = "Xác nhận chuyển tiền";
+        _pendingAction = SaveTransferAsync;
+        _actionConfirmVisible = true;
+    }
+
+    private async Task ExecutePendingActionAsync()
+    {
+        if (_busy) return;
+        _actionConfirmVisible = false;
+        if (_pendingAction is not null)
+            await _pendingAction();
+    }
+
     private async Task SaveVoucherAsync()
     {
         if (_busy) return;
@@ -652,7 +935,7 @@
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Lỗi lưu phiếu quỹ: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể lưu phiếu thu/chi."), "error");
         }
         finally
         {
@@ -665,7 +948,7 @@
         var active = _summary.Wallets.Where(w => w.IsActive).ToList();
         if (active.Count < 2)
         {
-            ShellNotifier.ShowToast("Cần ít nhất 2 ví đang hoạt động để chuyển quỹ nội bộ.", "warning");
+            ShellNotifier.ShowToast("Cần ít nhất 2 ví đang hoạt động để chuyển tiền qua lại.", "warning");
             return;
         }
         _transferFromId = active[0].Id;
@@ -682,11 +965,11 @@
         if (_busy) return;
         _vTransfer.Clear();
         if (_transferFromId <= 0)
-            _vTransfer.Set("tr-from", "Vui lòng chọn ví nguồn.");
+            _vTransfer.Set("tr-from", "Vui lòng chọn ví chuyển đi.");
         if (_transferToId <= 0)
-            _vTransfer.Set("tr-to", "Vui lòng chọn ví đích.");
+            _vTransfer.Set("tr-to", "Vui lòng chọn ví nhận.");
         else if (_transferFromId > 0 && _transferFromId == _transferToId)
-            _vTransfer.Set("tr-to", "Ví đích phải khác ví nguồn.");
+            _vTransfer.Set("tr-to", "Ví nhận phải khác ví chuyển đi.");
         if (_transferAmount <= 0m)
             _vTransfer.Set("tr-amount", "Số tiền chuyển quỹ phải lớn hơn 0đ.");
 
@@ -714,14 +997,14 @@
             await LoadDataAsync();
             ShellNotifier.NotifyShellContextChanged();
 
-            _bannerTitle = $"Đã chuyển quỹ nội bộ ({res.Data.OutCode} → {res.Data.InCode}) số tiền {FormatHelpers.Vnd(_transferAmount)}!";
-            _bannerDetail = $"Số dư mới ví nguồn: {FormatHelpers.Vnd(res.Data.FromNewBalance)} • Ví đích: {FormatHelpers.Vnd(res.Data.ToNewBalance)}.";
+            _bannerTitle = $"Đã chuyển tiền ({res.Data.OutCode} → {res.Data.InCode}) số tiền {FormatHelpers.Vnd(_transferAmount)}!";
+            _bannerDetail = $"Số dư mới ví chuyển: {FormatHelpers.Vnd(res.Data.FromNewBalance)} • Ví nhận: {FormatHelpers.Vnd(res.Data.ToNewBalance)}.";
             _bannerLinkHref = null;
-            ShellNotifier.ShowToast($"Đã chuyển quỹ nội bộ {FormatHelpers.Vnd(_transferAmount)}!", "success");
+            ShellNotifier.ShowToast($"Đã chuyển {FormatHelpers.Vnd(_transferAmount)}!", "success");
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Lỗi chuyển quỹ: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể chuyển tiền giữa các ví."), "error");
         }
         finally
         {
@@ -750,14 +1033,14 @@
             await LoadDataAsync();
             ShellNotifier.NotifyShellContextChanged();
 
-            _bannerTitle = $"Đã tạo phiếu đảo ngược {res.Data.Code} cho {orig.Code}!";
+            _bannerTitle = $"Đã tạo phiếu bù {res.Data.Code} để hủy {orig.Code}!";
             _bannerDetail = $"Số dư ví {orig.FundAccountName} đã được hoàn lại: {FormatHelpers.Vnd(res.Data.NewWalletBalance)}.";
             _bannerLinkHref = null;
-            ShellNotifier.ShowToast($"Đã tạo phiếu đảo ngược đối ứng {res.Data.Code}!", "warning");
+            ShellNotifier.ShowToast($"Đã tạo phiếu bù hủy {res.Data.Code}!", "warning");
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Lỗi tạo phiếu đảo ngược: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể hủy phiếu này."), "error");
         }
         finally
         {

@@ -1,0 +1,450 @@
+@page "/notifications"
+@page "/alerts"
+@using System.Globalization
+@using System.Text
+@attribute [Authorize]
+@implements IDisposable
+@inject AlertService AlertService
+@inject ShellStateNotifier ShellNotifier
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>Hòm Thông báo &amp; Cảnh báo — Kiot</PageTitle>
+
+<div class="page-header">
+    <div class="page-title-wrap">
+        <h1>Hòm Thông báo &amp; Cảnh báo</h1>
+        <div class="text-xs text-muted" style="margin-top:2px;">
+            Tổng hợp toàn bộ cảnh báo hàng hóa sắp hết, khách nợ quá hạn và nợ Nhà cung cấp cần xử lý.
+        </div>
+    </div>
+    <div class="page-actions" style="flex-wrap:wrap;">
+        @if (UnreadCount > 0)
+        {
+            <span class="badge badge-red">@UnreadCount thông báo mới</span>
+        }
+        else if (_alerts.TotalCount > 0)
+        {
+            <span class="badge badge-green">Đã xem hết</span>
+        }
+        <button type="button" class="btn btn-outline" disabled="@_isBusy" @onclick="RefreshAsync">Làm mới</button>
+        <button type="button"
+                class="btn btn-primary"
+                id="notif-mark-all-read"
+                disabled="@(_isBusy || UnreadCount == 0)"
+                @onclick="MarkAllReadAsync">
+            @(UnreadCount == 0 && _alerts.TotalCount > 0 ? "Đã xem hết ✓" : "Đã xem hết")
+        </button>
+    </div>
+</div>
+
+@* 3 Thẻ đếm nhanh theo nhóm *@
+<section class="grid-3 mb-4">
+    <button type="button"
+            class="kpi-card"
+            style="width:100%;text-align:left;cursor:pointer;@(_filterTab == "stock" ? "border-color:#dc2626;background:#fef2f2;" : "")"
+            @onclick='() => _filterTab = _filterTab == "stock" ? "all" : "stock"'>
+        <div class="kpi-label">
+            <span class="font-bold text-red">Cảnh báo tồn kho</span>
+            <span class="badge badge-red">@_alerts.StockAlerts.Count</span>
+        </div>
+        <div class="kpi-value text-red" style="font-size:24px;">@_alerts.StockAlerts.Count mặt hàng</div>
+        <div class="kpi-meta">Sắp hết hàng, hết hàng bán hoặc tồn quá nhiều</div>
+    </button>
+
+    <button type="button"
+            class="kpi-card"
+            style="width:100%;text-align:left;cursor:pointer;@(_filterTab == "ar" ? "border-color:#ea580c;background:#fff7ed;" : "")"
+            @onclick='() => _filterTab = _filterTab == "ar" ? "all" : "ar"'>
+        <div class="kpi-label">
+            <span class="font-bold" style="color:#c2410c;">Khách nợ quá hạn</span>
+            <span class="badge badge-red">@_alerts.OverdueArAlerts.Count</span>
+        </div>
+        <div class="kpi-value" style="font-size:24px;color:#c2410c;">@FormatHelpers.Vnd(_alerts.OverdueArAlerts.Sum(x => x.OverdueDebt))</div>
+        <div class="kpi-meta">@_alerts.OverdueArAlerts.Count khách cần nhắc hoặc thu nợ ngay</div>
+    </button>
+
+    <button type="button"
+            class="kpi-card"
+            style="width:100%;text-align:left;cursor:pointer;@(_filterTab == "ap" ? "border-color:#d97706;background:#fffbeb;" : "")"
+            @onclick='() => _filterTab = _filterTab == "ap" ? "all" : "ap"'>
+        <div class="kpi-label">
+            <span class="font-bold text-amber">Nợ Nhà cung cấp đến/quá hạn</span>
+            <span class="badge badge-amber">@_alerts.DueApAlerts.Count</span>
+        </div>
+        <div class="kpi-value text-amber" style="font-size:24px;">@FormatHelpers.Vnd(_alerts.DueApAlerts.Sum(x => x.RemainingDebt))</div>
+        <div class="kpi-meta">@_alerts.DueApAlerts.Count phiếu nhập cần thanh toán</div>
+    </button>
+</section>
+
+<div class="card">
+    <div class="card-header" style="flex-wrap:wrap;gap:10px;">
+        <div class="tabs-pills" id="notif-filter-tabs">
+            <button type="button" class="tab-btn @(_filterTab == "all" ? "active" : "")" @onclick='() => _filterTab = "all"'>
+                Tất cả (@_alerts.TotalCount)
+            </button>
+            <button type="button" class="tab-btn @(_filterTab == "unread" ? "active" : "")" @onclick='() => _filterTab = "unread"'>
+                Chưa xem (@UnreadCount)
+            </button>
+            <button type="button" class="tab-btn @(_filterTab == "stock" ? "active" : "")" @onclick='() => _filterTab = "stock"'>
+                Tồn kho (@_alerts.StockAlerts.Count)
+            </button>
+            <button type="button" class="tab-btn @(_filterTab == "ar" ? "active" : "")" @onclick='() => _filterTab = "ar"'>
+                Khách nợ (@_alerts.OverdueArAlerts.Count)
+            </button>
+            <button type="button" class="tab-btn @(_filterTab == "ap" ? "active" : "")" @onclick='() => _filterTab = "ap"'>
+                Nợ Nhà cung cấp (@_alerts.DueApAlerts.Count)
+            </button>
+        </div>
+
+        <input type="search"
+               class="input"
+               style="max-width:280px;min-height:36px;"
+               placeholder="Lọc nhanh tên hàng, khách, nhà cung cấp..."
+               @bind="_search"
+               @bind:event="oninput" />
+    </div>
+
+    <div class="card-body" style="padding:14px 18px;">
+        @{
+            var stockList = FilteredStock.ToList();
+            var arList = FilteredAr.ToList();
+            var apList = FilteredAp.ToList();
+            var showStock = _filterTab is "all" or "unread" or "stock";
+            var showAr = _filterTab is "all" or "unread" or "ar";
+            var showAp = _filterTab is "all" or "unread" or "ap";
+        }
+
+        @if ((!showStock || stockList.Count == 0) && (!showAr || arList.Count == 0) && (!showAp || apList.Count == 0))
+        {
+            <div class="text-center text-muted" style="padding:36px 16px;">
+                @if (_filterTab == "unread")
+                {
+                    <span>Không còn thông báo nào chưa xem.</span>
+                }
+                else
+                {
+                    <span>Hiện không có cảnh báo nào phù hợp.</span>
+                }
+            </div>
+        }
+        else
+        {
+            @if (showStock && stockList.Count > 0)
+            {
+                <div class="kiot-alert-section-head stock" style="margin-top:0;">
+                    <span>Cảnh báo tồn kho (@stockList.Count)</span>
+                    <span class="text-xs">Nhấn Xử lý để mở trang Nhập hàng / Sản phẩm</span>
+                </div>
+                <div class="table-wrap mb-4">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Sản phẩm</th>
+                                <th class="hide-mobile">Vị trí kệ</th>
+                                <th class="text-right hide-mobile">Trong kho / Đang giữ</th>
+                                <th class="text-right">Còn bán được</th>
+                                <th>Tình trạng</th>
+                                <th class="text-right">Thao tác</th>
+                            </tr>
+                        </thead>
+                        <tbody id="notif-stock-tbody">
+                            @foreach (var s in stockList)
+                            {
+                                var key = AlertService.GetKey(s);
+                                var seen = _seenAlertKeys.Contains(key);
+                                var href = AlertService.GetStockActionHref(s);
+                                <tr style="@(seen ? "background:#ffffff;" : "background:#fff5f5;")">
+                                    <td>
+                                        <div class="@(seen ? "font-semibold" : "font-bold")" style="display:flex;align-items:center;">
+                                            @if (!seen)
+                                            {
+                                                <span class="kiot-alert-dot"></span>
+                                            }
+                                            <span>@s.Name</span>
+                                        </div>
+                                        <div class="text-xs text-muted">@s.Sku</div>
+                                    </td>
+                                    <td class="hide-mobile"><span class="badge badge-gray">@s.StorageLocation</span></td>
+                                    <td class="text-right hide-mobile">@FormatHelpers.Qty(s.OnHandQty) / Giữ: @FormatHelpers.Qty(s.ReservedQty) @s.BaseUomName</td>
+                                    <td class="text-right font-bold @(s.AvailableQty <= s.MinStock ? "text-red" : "")">@FormatHelpers.Qty(s.AvailableQty) @s.BaseUomName</td>
+                                    <td>
+                                        @if (s.AlertKind == "ZERO")
+                                        {
+                                            <span class="badge badge-amber">Hết hàng bán</span>
+                                        }
+                                        else if (s.AlertKind == "LOW")
+                                        {
+                                            <span class="badge badge-red">Sắp hết (@FormatHelpers.Qty(s.AvailableQty) / @FormatHelpers.Qty(s.MinStock))</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge badge-blue">Tồn quá nhiều (@FormatHelpers.Qty(s.OnHandQty) / @FormatHelpers.Qty(s.MaxStock ?? 0m))</span>
+                                        }
+                                    </td>
+                                    <td class="text-right">
+                                        <button type="button"
+                                                class="btn btn-soft btn-sm"
+                                                @onclick="() => OpenAlertTargetAsync(key, href)">
+                                            Xử lý
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+
+            @if (showAr && arList.Count > 0)
+            {
+                <div class="kiot-alert-section-head overdue">
+                    <span>Khách nợ quá hạn (@arList.Count)</span>
+                    <span class="text-xs">Nhấn trực tiếp vào dòng để bật khung Thu nợ</span>
+                </div>
+                <div class="table-wrap mb-4">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Khách hàng</th>
+                                <th class="hide-mobile">Nhóm</th>
+                                <th class="text-right hide-mobile">Tổng đang nợ / Giới hạn</th>
+                                <th>Quá hạn</th>
+                                <th class="text-right">Số tiền quá hạn</th>
+                            </tr>
+                        </thead>
+                        <tbody id="notif-ar-tbody">
+                            @foreach (var ar in arList)
+                            {
+                                var key = AlertService.GetKey(ar);
+                                var seen = _seenAlertKeys.Contains(key);
+                                var href = $"/customers?collect={ar.CustomerId}";
+                                <tr style="cursor:pointer;@(seen ? "background:#ffffff;" : "background:#fff7ed;")"
+                                    @onclick="() => OpenAlertTargetAsync(key, href)">
+                                    <td>
+                                        <div class="@(seen ? "font-semibold" : "font-bold")" style="display:flex;align-items:center;">
+                                            @if (!seen)
+                                            {
+                                                <span class="kiot-alert-dot"></span>
+                                            }
+                                            <span>@ar.Name</span>
+                                        </div>
+                                        <div class="text-xs text-muted">@(ar.Phone ?? "—")</div>
+                                    </td>
+                                    <td class="hide-mobile"><span class="badge badge-blue">@ar.GroupName</span></td>
+                                    <td class="text-right hide-mobile">
+                                        <div class="font-semibold">@FormatHelpers.Vnd(ar.CurrentDebt)</div>
+                                        <div class="text-xs text-muted">Giới hạn: @FormatHelpers.Vnd(ar.CreditLimit)</div>
+                                    </td>
+                                    <td><span class="badge badge-red">Quá hạn @ar.MaxOverdueDays ngày</span></td>
+                                    <td class="text-right font-bold text-red">@FormatHelpers.Vnd(ar.OverdueDebt)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+
+            @if (showAp && apList.Count > 0)
+            {
+                <div class="kiot-alert-section-head due">
+                    <span>Nợ Nhà cung cấp đến/quá hạn (@apList.Count)</span>
+                    <span class="text-xs">Nhấn trực tiếp vào dòng để bật khung Trả nợ</span>
+                </div>
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Phiếu nhập</th>
+                                <th>Nhà cung cấp</th>
+                                <th class="hide-mobile">Hạn thanh toán</th>
+                                <th class="text-right">Còn nợ</th>
+                            </tr>
+                        </thead>
+                        <tbody id="notif-ap-tbody">
+                            @foreach (var ap in apList)
+                            {
+                                var key = AlertService.GetKey(ap);
+                                var seen = _seenAlertKeys.Contains(key);
+                                var href = $"/suppliers?pay={ap.SupplierId}";
+                                <tr style="cursor:pointer;@(seen ? "background:#ffffff;" : "background:#fffbeb;")"
+                                    @onclick="() => OpenAlertTargetAsync(key, href)">
+                                    <td>
+                                        <div class="@(seen ? "font-semibold" : "font-bold")" style="display:flex;align-items:center;">
+                                            @if (!seen)
+                                            {
+                                                <span class="kiot-alert-dot"></span>
+                                            }
+                                            <span>@ap.Code</span>
+                                        </div>
+                                    </td>
+                                    <td class="font-semibold">@ap.SupplierName</td>
+                                    <td class="hide-mobile">
+                                        <span class="badge @(ap.IsOverdue ? "badge-red" : "badge-amber")">
+                                            @ap.DueDate.ToString("dd/MM/yyyy") • @ap.DueBadge
+                                        </span>
+                                    </td>
+                                    <td class="text-right font-bold text-red">@FormatHelpers.Vnd(ap.RemainingDebt)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        }
+    </div>
+</div>
+
+@code {
+    private StoreAlertsDto _alerts = new([], [], []);
+    private HashSet<string> _seenAlertKeys = new(StringComparer.Ordinal);
+    private string _filterTab = "all";
+    private string _search = string.Empty;
+    private bool _isBusy;
+    private bool _disposed;
+
+    private int UnreadCount => AlertService.CountUnread(_alerts, _seenAlertKeys);
+
+    private IEnumerable<StockAlertItemDto> FilteredStock =>
+        _alerts.StockAlerts.Where(s =>
+            (_filterTab != "unread" || !_seenAlertKeys.Contains(AlertService.GetKey(s)))
+            && MatchesSearch(s.Name, s.Sku, s.StorageLocation));
+
+    private IEnumerable<OverdueArAlertItemDto> FilteredAr =>
+        _alerts.OverdueArAlerts.Where(ar =>
+            (_filterTab != "unread" || !_seenAlertKeys.Contains(AlertService.GetKey(ar)))
+            && MatchesSearch(ar.Name, ar.Phone, ar.GroupName));
+
+    private IEnumerable<DueApAlertItemDto> FilteredAp =>
+        _alerts.DueApAlerts.Where(ap =>
+            (_filterTab != "unread" || !_seenAlertKeys.Contains(AlertService.GetKey(ap)))
+            && MatchesSearch(ap.SupplierName, ap.Code, ap.DueBadge));
+
+    protected override async Task OnInitializedAsync()
+    {
+        using var _ = ShellNotifier.TrackPageLoad();
+        ShellNotifier.ShellContextChanged += OnShellContextChanged;
+        await RefreshAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await LoadSeenAlertsAsync();
+            if (_seenAlertKeys.Count > 0 && !_disposed)
+                StateHasChanged();
+        }
+    }
+
+    private void OnShellContextChanged()
+    {
+        if (_disposed)
+            return;
+
+        _ = InvokeAsync(async () =>
+        {
+            if (_disposed) return;
+            try
+            {
+                _alerts = await AlertService.GetAlertsAsync();
+                await LoadSeenAlertsAsync();
+                if (!_disposed)
+                    StateHasChanged();
+            }
+            catch (ObjectDisposedException) { }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                if (!_disposed)
+                    ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể cập nhật danh sách thông báo."), "warning");
+            }
+        });
+    }
+
+    private async Task RefreshAsync()
+    {
+        _isBusy = true;
+        try
+        {
+            _alerts = await AlertService.GetAlertsAsync();
+            await LoadSeenAlertsAsync();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể tải danh sách thông báo."), "error");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task MarkAllReadAsync()
+    {
+        AlertService.AddAllKeys(_alerts, _seenAlertKeys);
+        await PersistSeenAlertsAsync();
+        ShellNotifier.NotifyShellContextChanged();
+        ShellNotifier.ShowToast("Đã đánh dấu xem hết thông báo.", "success");
+    }
+
+    private async Task OpenAlertTargetAsync(string key, string href)
+    {
+        _seenAlertKeys.Add(key);
+        await PersistSeenAlertsAsync();
+        ShellNotifier.NotifyShellContextChanged();
+        Navigation.NavigateTo(href);
+    }
+
+    private bool MatchesSearch(params string?[] fields)
+    {
+        if (string.IsNullOrWhiteSpace(_search))
+            return true;
+        var q = NormalizeSearchText(_search);
+        if (q.Length == 0)
+            return true;
+        return fields.Any(f => !string.IsNullOrWhiteSpace(f) && NormalizeSearchText(f).Contains(q, StringComparison.Ordinal));
+    }
+
+    private static string NormalizeSearchText(string input)
+    {
+        var decomposed = input.Trim().ToLowerInvariant().Normalize(NormalizationForm.FormD);
+        var sb = new StringBuilder(decomposed.Length);
+        foreach (var ch in decomposed)
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(ch) == UnicodeCategory.NonSpacingMark)
+                continue;
+            sb.Append(ch == 'đ' ? 'd' : ch);
+        }
+        return sb.ToString().Normalize(NormalizationForm.FormC);
+    }
+
+    private async Task LoadSeenAlertsAsync()
+    {
+        try
+        {
+            var raw = await JS.InvokeAsync<string?>("kiotInterop.loadLocalStorage", AlertService.SeenAlertsStorageKey);
+            _seenAlertKeys = AlertService.DeserializeSeenKeys(raw);
+        }
+        catch (JSDisconnectedException) { }
+        catch (TaskCanceledException) { }
+        catch (InvalidOperationException) { }
+    }
+
+    private async Task PersistSeenAlertsAsync()
+    {
+        try
+        {
+            var json = AlertService.SerializeSeenKeys(_alerts, _seenAlertKeys);
+            await JS.InvokeVoidAsync("kiotInterop.saveLocalStorage", AlertService.SeenAlertsStorageKey, json);
+        }
+        catch (JSDisconnectedException) { }
+        catch (TaskCanceledException) { }
+        catch (InvalidOperationException) { }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        ShellNotifier.ShellContextChanged -= OnShellContextChanged;
+    }
+}

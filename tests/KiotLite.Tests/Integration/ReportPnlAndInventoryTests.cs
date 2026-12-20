@@ -484,7 +484,9 @@ public sealed class ReportPnlAndInventoryTests(PostgresTestFixture fixture)
 
             // 4. Verify FundAccounts reconcile with OpeningBalance + CashTransactions
             var wallets = await db.FundAccounts.AsNoTracking().ToListAsync();
-            Assert.Equal(3, wallets.Count);
+            Assert.Equal(2, wallets.Count);
+            Assert.Contains(wallets, w => w.Code == "CASH");
+            Assert.Contains(wallets, w => w.Code == "BUSINESS_BANK");
             var cashDeltas = await db.CashTransactions
                 .GroupBy(t => t.FundAccountId)
                 .Select(g => new
@@ -581,6 +583,77 @@ public sealed class ReportPnlAndInventoryTests(PostgresTestFixture fixture)
         Assert.Equal(0m, pnlNovDec.SharedExpenseTotal);
         Assert.Equal(0m, pnlNovDec.OtherPnlIncome);
         Assert.Equal(0m, pnlNovDec.NetProfitTotal);
+    }
+
+    [Fact]
+    public async Task Pnl_RecognizesConfirmedOrderRevenueInCompletionMonth_NotCreationMonth()
+    {
+        var orderMonthDate = new DateOnly(2024, 6, 28);
+        var completeMonthDate = new DateOnly(2024, 7, 2);
+        var suffix = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+
+        await using (var db = await fixture.DbFactory.CreateDbContextAsync())
+        {
+            var prod = new Product
+            {
+                Sku = $"SP-CM-{suffix}",
+                Name = $"Cross Month {suffix}",
+                BaseUomName = "Cái",
+                OnHandQty = 10m,
+                AvgCostPrice = 40_000m,
+                IsActive = true
+            };
+            db.Products.Add(prod);
+            await db.SaveChangesAsync();
+
+            var uom = new ProductUom { ProductId = prod.Id, UomName = "Cái", Factor = 1m, IsBase = true, AllowSale = true };
+            db.ProductUoms.Add(uom);
+            await db.SaveChangesAsync();
+
+            var retailCustId = await db.Customers.Where(c => c.Code == "KH-LE").Select(c => c.Id).FirstAsync();
+            var groupId = await db.Customers.Where(c => c.Id == retailCustId).Select(c => c.GroupId).FirstAsync();
+
+            var order = new SalesOrder
+            {
+                Code = $"DH-CM-{suffix}",
+                CustomerId = retailCustId,
+                CustomerGroupIdSnapshot = groupId,
+                OrderDate = VietnamClock.ToUtcDateTimestamp(orderMonthDate),
+                CompletedAt = VietnamClock.ToUtcDateTimestamp(completeMonthDate),
+                Status = DocumentStatuses.Completed,
+                PaymentStatus = PaymentStatuses.Paid,
+                SubtotalAmount = 100_000m,
+                OrderTotal = 100_000m,
+                PaidAmount = 100_000m,
+                RemainingDebt = 0m
+            };
+            db.SalesOrders.Add(order);
+            await db.SaveChangesAsync();
+
+            db.SalesOrderItems.Add(new SalesOrderItem
+            {
+                SalesOrderId = order.Id,
+                ProductId = prod.Id,
+                UomId = uom.Id,
+                UomNameSnapshot = "Cái",
+                UomFactor = 1m,
+                Qty = 1m,
+                BaseQty = 1m,
+                UnitPrice = 100_000m,
+                LineTotal = 100_000m,
+                CostPriceSnapshot = 40_000m
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var reportSvc = CreateReportService();
+        var junePnl = await reportSvc.GetPnlAsync(new DateOnly(2024, 6, 1), new DateOnly(2024, 6, 30), includeStockAdj: true);
+        var julyPnl = await reportSvc.GetPnlAsync(new DateOnly(2024, 7, 1), new DateOnly(2024, 7, 31), includeStockAdj: true);
+
+        Assert.Equal(0m, junePnl.NetRevenueTotal);
+        Assert.Equal(100_000m, julyPnl.NetRevenueTotal);
+        Assert.Equal(40_000m, julyPnl.CogsTotal);
+        Assert.Equal(60_000m, julyPnl.GrossProfitTotal);
     }
 
     [Fact]

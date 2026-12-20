@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Formats.Tar;
 using System.IO.Compression;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using KiotLite.Web.Domain.Common;
 using Microsoft.Extensions.Logging;
 using Minio;
@@ -16,9 +17,22 @@ public sealed record BackupStatusDto(
     long LastBackupSizeBytes,
     int LastBackupMinioObjects,
     bool PgToolsAvailable,
-    string? PgToolsMessage);
+    string? PgToolsMessage,
+    bool LastBackupMinioIncluded = true);
 
 public sealed record GeneratedBackupResult(byte[] Bytes, string FileName);
+
+public sealed record GeneratedBackupStreamResult(
+    Stream Stream,
+    string FileName,
+    bool MinioIncluded,
+    int MinioObjectCount) : IAsyncDisposable, IDisposable
+{
+    public void Dispose() => Stream.Dispose();
+    public ValueTask DisposeAsync() => Stream.DisposeAsync();
+}
+
+public sealed record BackupDiskResult(string FilePath, bool MinioIncluded, int MinioObjectCount);
 
 public sealed record BackupRestoreResultDto(
     int MinioObjectsRestored,
@@ -71,7 +85,7 @@ public sealed class BackupService(
         var toolsOk = pgDump is not null && pgRestore is not null;
         var toolsMsg = toolsOk
             ? null
-            : "Không tìm thấy pg_dump / pg_restore trên máy chủ (kiểm tra PATH hoặc cấu hình Backup:PgBinDir).";
+            : "Chức năng sao lưu trên máy chưa sẵn sàng. Vui lòng liên hệ kỹ thuật để bật công cụ sao lưu.";
 
         if (!File.Exists(MetadataFilePath))
             return new BackupStatusDto(null, null, 0, 0, toolsOk, toolsMsg);
@@ -89,7 +103,8 @@ public sealed class BackupService(
                 meta.SizeBytes,
                 meta.MinioObjectCount,
                 toolsOk,
-                toolsMsg);
+                toolsMsg,
+                meta.MinioIncluded ?? true);
         }
         catch
         {
@@ -99,189 +114,345 @@ public sealed class BackupService(
 
     public async Task<GeneratedBackupResult> CreateBackupAsync(CancellationToken ct = default)
     {
-        if (!await OperationLock.WaitAsync(0, ct))
-        {
-            throw new DomainException(
-                DomainErrorCodes.Conflict,
-                "Đang có tiến trình sao lưu hoặc khôi phục khác chạy. Vui lòng chờ hoàn tất rồi thử lại.",
-                409);
-        }
+        await using var streamRes = await CreateBackupStreamAsync(ct);
+        using var ms = new MemoryStream();
+        await streamRes.Stream.CopyToAsync(ms, ct);
+        return new GeneratedBackupResult(ms.ToArray(), streamRes.FileName);
+    }
 
+    public async Task<GeneratedBackupStreamResult> CreateBackupStreamAsync(CancellationToken ct = default)
+    {
+        using var opLock = await AcquireExclusiveLockAsync(
+            "Đang có người khác sao lưu hoặc phục hồi dữ liệu. Vui lòng chờ xong rồi thử lại.",
+            ct);
+
+        var archive = await CreateBackupArchiveToTempAsync(ct);
         try
         {
-            var pgDump = FindPgBinary("pg_dump")
-                ?? throw new DomainException(
-                    DomainErrorCodes.Conflict,
-                    "Không tìm thấy công cụ pg_dump để sao lưu PostgreSQL.",
-                    500);
+            var fs = new FileStream(
+                archive.ArchivePath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                bufferSize: 81920,
+                useAsync: true);
+            var cleanupStream = new TempDirectoryCleanupStream(fs, archive.TempDir);
+            return new GeneratedBackupStreamResult(cleanupStream, archive.ArchiveName, archive.MinioIncluded, archive.MinioObjectCount);
+        }
+        catch
+        {
+            TryDeleteDirectory(archive.TempDir);
+            throw;
+        }
+    }
 
-            var connStr = configuration.GetConnectionString("DefaultConnection")
-                ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is not configured.");
-            var csb = new NpgsqlConnectionStringBuilder(connStr);
+    /// <summary>
+    /// Creates a full backup archive and writes it into <see cref="BackupDirectory"/> for automated CLI backups.
+    /// </summary>
+    public async Task<BackupDiskResult> CreateAndSaveBackupToDiskWithDetailsAsync(CancellationToken ct = default)
+    {
+        using var opLock = await AcquireExclusiveLockAsync(
+            "Đang có người khác sao lưu hoặc phục hồi dữ liệu. Vui lòng chờ xong rồi thử lại.",
+            ct);
 
-            var tempDir = Path.Combine(Path.GetTempPath(), $"kiot-backup-{Guid.NewGuid():N}");
-            Directory.CreateDirectory(tempDir);
-
-            try
-            {
-                var dumpPath = Path.Combine(tempDir, "database.dump");
-                var args = new List<string>
-                {
-                    "-Fc",
-                    "--no-owner",
-                    "--no-privileges",
-                    "-h", csb.Host ?? "127.0.0.1",
-                    "-p", csb.Port.ToString(),
-                    "-U", csb.Username ?? "kiot",
-                    "-d", csb.Database ?? "kiot_lite",
-                    "-f", dumpPath
-                };
-
-                await RunPgToolAsync(pgDump, args, csb.Password, logger, ct);
-
-                var minioDir = Path.Combine(tempDir, "minio");
-                Directory.CreateDirectory(minioDir);
-                var minioObjects = await DownloadMinioObjectsAsync(minioDir, ct);
-
-                var stamp = VietnamClock.NowVietnam.ToString("yyyyMMdd_HHmmss");
-                var archiveName = $"kiot-backup-{stamp}.tar.gz";
-                var manifest = new BackupManifest(
-                    VietnamClock.UtcNow,
-                    csb.Database ?? "kiot_lite",
-                    minioObjects.MinioIncluded,
-                    minioObjects.Count,
-                    "kiot-lite-v1");
-
-                var manifestPath = Path.Combine(tempDir, "manifest.json");
-                await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(manifest, JsonOpts), ct);
-
-                var archivePath = Path.Combine(tempDir, archiveName);
-                await using (var outFs = File.Create(archivePath))
-                await using (var gzip = new GZipStream(outFs, CompressionLevel.Optimal, leaveOpen: true))
-                await using (var tar = new TarWriter(gzip, TarEntryFormat.Pax, leaveOpen: true))
-                {
-                    await tar.WriteEntryAsync(manifestPath, "manifest.json", ct);
-                    await tar.WriteEntryAsync(dumpPath, "database.dump", ct);
-
-                    foreach (var (relKey, localPath) in minioObjects.Files)
-                    {
-                        await tar.WriteEntryAsync(localPath, $"minio/{relKey}", ct);
-                    }
-                }
-
-                var bytes = await File.ReadAllBytesAsync(archivePath, ct);
-                var savedMeta = new BackupStatusMetadata(VietnamClock.UtcNow, archiveName, bytes.Length, minioObjects.Count);
-                await SaveMetadataAtomicallyAsync(savedMeta, ct);
-
-                return new GeneratedBackupResult(bytes, archiveName);
-            }
-            finally
-            {
-                TryDeleteDirectory(tempDir);
-            }
+        var archive = await CreateBackupArchiveToTempAsync(ct);
+        try
+        {
+            var destinationPath = Path.Combine(BackupDirectory, archive.ArchiveName);
+            File.Copy(archive.ArchivePath, destinationPath, overwrite: true);
+            return new BackupDiskResult(destinationPath, archive.MinioIncluded, archive.MinioObjectCount);
         }
         finally
         {
-            OperationLock.Release();
+            TryDeleteDirectory(archive.TempDir);
+        }
+    }
+
+    public async Task<string> CreateAndSaveBackupToDiskAsync(CancellationToken ct = default)
+    {
+        var result = await CreateAndSaveBackupToDiskWithDetailsAsync(ct);
+        return result.FilePath;
+    }
+
+    private sealed record TempBackupArchive(
+        string TempDir,
+        string ArchivePath,
+        string ArchiveName,
+        long SizeBytes,
+        bool MinioIncluded,
+        int MinioObjectCount);
+
+    private async Task<TempBackupArchive> CreateBackupArchiveToTempAsync(CancellationToken ct)
+    {
+        var pgDump = FindPgBinary("pg_dump")
+            ?? throw new DomainException(
+                DomainErrorCodes.Conflict,
+                "Chức năng tạo bản sao lưu trên máy chưa sẵn sàng.",
+                500);
+
+        var connStr = configuration.GetConnectionString("DefaultConnection")
+            ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is not configured.");
+        var csb = new NpgsqlConnectionStringBuilder(connStr);
+
+        var tempDir = Path.Combine(Path.GetTempPath(), $"kiot-backup-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var dumpPath = Path.Combine(tempDir, "database.dump");
+            var args = new List<string>
+            {
+                "-Fc",
+                "--no-owner",
+                "--no-privileges",
+                "-h", csb.Host ?? "127.0.0.1",
+                "-p", csb.Port.ToString(),
+                "-U", csb.Username ?? "kiot",
+                "-d", csb.Database ?? "kiot_lite",
+                "-f", dumpPath
+            };
+
+            await RunPgToolAsync(pgDump, args, csb.Password, logger, ct);
+
+            var minioDir = Path.Combine(tempDir, "minio");
+            Directory.CreateDirectory(minioDir);
+            var minioObjects = await DownloadMinioObjectsAsync(minioDir, ct);
+
+            var stamp = VietnamClock.NowVietnam.ToString("yyyyMMdd_HHmmss");
+            var archiveName = $"kiot-backup-{stamp}.tar.gz";
+            var manifest = new BackupManifest(
+                VietnamClock.UtcNow,
+                csb.Database ?? "kiot_lite",
+                minioObjects.MinioIncluded,
+                minioObjects.Count,
+                "kiot-lite-v1");
+
+            var manifestPath = Path.Combine(tempDir, "manifest.json");
+            await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(manifest, JsonOpts), ct);
+
+            var archivePath = Path.Combine(tempDir, archiveName);
+            await using (var outFs = File.Create(archivePath))
+            await using (var gzip = new GZipStream(outFs, CompressionLevel.Optimal, leaveOpen: true))
+            await using (var tar = new TarWriter(gzip, TarEntryFormat.Pax, leaveOpen: true))
+            {
+                await tar.WriteEntryAsync(manifestPath, "manifest.json", ct);
+                await tar.WriteEntryAsync(dumpPath, "database.dump", ct);
+
+                foreach (var (relKey, localPath) in minioObjects.Files)
+                {
+                    await tar.WriteEntryAsync(localPath, $"minio/{relKey}", ct);
+                }
+            }
+
+            var archiveSizeBytes = new FileInfo(archivePath).Length;
+            var savedMeta = new BackupStatusMetadata(
+                VietnamClock.UtcNow,
+                archiveName,
+                archiveSizeBytes,
+                minioObjects.Count,
+                minioObjects.MinioIncluded);
+            await SaveMetadataAtomicallyAsync(savedMeta, ct);
+
+            return new TempBackupArchive(
+                tempDir,
+                archivePath,
+                archiveName,
+                archiveSizeBytes,
+                minioObjects.MinioIncluded,
+                minioObjects.Count);
+        }
+        catch
+        {
+            TryDeleteDirectory(tempDir);
+            throw;
         }
     }
 
     public async Task<BackupRestoreResultDto> RestoreFromStreamAsync(Stream archiveStream, CancellationToken ct = default)
     {
-        if (!await OperationLock.WaitAsync(0, ct))
-        {
-            throw new DomainException(
+        using var opLock = await AcquireExclusiveLockAsync(
+            "Đang có thao tác sao lưu hoặc phục hồi khác chạy. Vui lòng chờ xong rồi thử lại.",
+            ct);
+
+        var pgRestore = FindPgBinary("pg_restore")
+            ?? throw new DomainException(
                 DomainErrorCodes.Conflict,
-                "Đang có tiến trình sao lưu hoặc khôi phục khác chạy. Vui lòng chờ hoàn tất rồi thử lại.",
-                409);
-        }
+                "Chức năng phục hồi dữ liệu trên máy chưa sẵn sàng.",
+                500);
+
+        var connStr = configuration.GetConnectionString("DefaultConnection")
+            ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is not configured.");
+        var csb = new NpgsqlConnectionStringBuilder(connStr);
+
+        var tempDir = Path.Combine(Path.GetTempPath(), $"kiot-restore-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
 
         try
         {
-            var pgRestore = FindPgBinary("pg_restore")
-                ?? throw new DomainException(
-                    DomainErrorCodes.Conflict,
-                    "Không tìm thấy công cụ pg_restore để khôi phục PostgreSQL.",
-                    500);
+            var archiveFilePath = Path.Combine(tempDir, "upload.tar.gz");
+            await CopyBoundedToFileAsync(archiveStream, archiveFilePath, MaxRestoreFileBytes, ct);
 
-            var connStr = configuration.GetConnectionString("DefaultConnection")
-                ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is not configured.");
-            var csb = new NpgsqlConnectionStringBuilder(connStr);
-
-            var tempDir = Path.Combine(Path.GetTempPath(), $"kiot-restore-{Guid.NewGuid():N}");
-            Directory.CreateDirectory(tempDir);
-
-            try
+            await using (var readFs = File.OpenRead(archiveFilePath))
             {
-                var archiveFilePath = Path.Combine(tempDir, "upload.tar.gz");
-                await CopyBoundedToFileAsync(archiveStream, archiveFilePath, MaxRestoreFileBytes, ct);
+                await ExtractArchiveSafeAsync(readFs, tempDir, ct);
+            }
 
-                await using (var readFs = File.OpenRead(archiveFilePath))
+            var dumpPath = Path.Combine(tempDir, "database.dump");
+            if (!File.Exists(dumpPath))
+            {
+                throw new DomainException(
+                    DomainErrorCodes.ValidationError,
+                    "Tệp sao lưu không hợp lệ hoặc bị thiếu dữ liệu.",
+                    400);
+            }
+
+            await ValidatePgCustomDumpHeaderAsync(dumpPath, ct);
+
+            BackupManifest? manifest = null;
+            var manifestPath = Path.Combine(tempDir, "manifest.json");
+            if (File.Exists(manifestPath))
+            {
+                try
                 {
-                    await ExtractArchiveSafeAsync(readFs, tempDir, ct);
+                    await using var mf = File.OpenRead(manifestPath);
+                    manifest = await JsonSerializer.DeserializeAsync<BackupManifest>(mf, JsonOpts, ct);
                 }
-
-                var dumpPath = Path.Combine(tempDir, "database.dump");
-                if (!File.Exists(dumpPath))
+                catch
                 {
-                    throw new DomainException(
-                        DomainErrorCodes.ValidationError,
-                        "Tệp sao lưu không hợp lệ: thiếu database.dump.",
-                        400);
+                    manifest = null;
                 }
+            }
 
-                await ValidatePgCustomDumpHeaderAsync(dumpPath, ct);
+            NpgsqlConnection.ClearAllPools();
+            await TerminateOtherDatabaseConnectionsAsync(csb, logger, ct);
 
-                NpgsqlConnection.ClearAllPools();
+            var (_, rawToc, tocErr) = await RunPgToolCaptureAsync(
+                pgRestore,
+                ["--list", dumpPath],
+                csb.Password,
+                ct);
+            if (string.IsNullOrWhiteSpace(rawToc))
+            {
+                logger.LogError("pg_restore --list produced empty TOC: {Stderr}", tocErr);
+                throw new DomainException(
+                    DomainErrorCodes.ValidationError,
+                    "Tệp sao lưu bị hỏng hoặc không đọc được danh mục dữ liệu.",
+                    400);
+            }
 
-                var args = new List<string>
+            var filteredToc = FilterRestoreTocLines(rawToc);
+            var tocPath = Path.Combine(tempDir, "toc.list");
+            await File.WriteAllTextAsync(tocPath, filteredToc, ct);
+
+            var clientMajor = await GetPgToolMajorVersionAsync(pgRestore, ct);
+            var serverMajor = await GetServerMajorVersionAsync(csb, ct);
+
+            string? safetyDumpPath = null;
+            var pgDump = FindPgBinary("pg_dump");
+            if (pgDump is not null)
+            {
+                var candidateSafety = Path.Combine(tempDir, "safety.dump");
+                var safetyRes = await RunPgToolCaptureAsync(
+                    pgDump,
+                    [
+                        "-Fc",
+                        "--no-owner",
+                        "--no-privileges",
+                        "-h", csb.Host ?? "127.0.0.1",
+                        "-p", csb.Port.ToString(),
+                        "-U", csb.Username ?? "kiot",
+                        "-d", csb.Database ?? "kiot_lite",
+                        "-f", candidateSafety
+                    ],
+                    csb.Password,
+                    ct);
+                if (safetyRes.ExitCode == 0 && File.Exists(candidateSafety))
                 {
-                    "--clean",
-                    "--if-exists",
-                    "--no-owner",
-                    "--no-privileges",
-                    "--exit-on-error",
-                    "-h", csb.Host ?? "127.0.0.1",
-                    "-p", csb.Port.ToString(),
-                    "-U", csb.Username ?? "kiot",
-                    "-d", csb.Database ?? "kiot_lite",
-                    dumpPath
-                };
+                    safetyDumpPath = candidateSafety;
+                }
+            }
 
-                await RunPgToolAsync(pgRestore, args, csb.Password, logger, ct);
-                NpgsqlConnection.ClearAllPools();
+            var restoreOk = await TryRestoreDumpAsync(
+                pgRestore,
+                csb,
+                dumpPath,
+                tocPath,
+                clientMajor,
+                serverMajor,
+                logger,
+                ct);
 
-                var restoredMinio = 0;
-                var minioDir = Path.Combine(tempDir, "minio");
-                if (Directory.Exists(minioDir))
+            if (!restoreOk || !await VerifyRestoredDatabaseAsync(csb, ct))
+            {
+                if (safetyDumpPath is not null)
                 {
                     try
                     {
-                        restoredMinio = await UploadRestoredMinioAsync(minioDir, ct);
+                        var (_, safetyRawToc, _) = await RunPgToolCaptureAsync(
+                            pgRestore,
+                            ["--list", safetyDumpPath],
+                            csb.Password,
+                            CancellationToken.None);
+                        if (!string.IsNullOrWhiteSpace(safetyRawToc))
+                        {
+                            var safetyTocPath = Path.Combine(tempDir, "safety-toc.list");
+                            await File.WriteAllTextAsync(safetyTocPath, FilterRestoreTocLines(safetyRawToc), CancellationToken.None);
+                            await TryRestoreDumpAsync(
+                                pgRestore,
+                                csb,
+                                safetyDumpPath,
+                                safetyTocPath,
+                                clientMajor,
+                                serverMajor,
+                                logger,
+                                CancellationToken.None);
+                        }
                     }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    catch (Exception rollbackEx)
                     {
-                        logger.LogError(ex, "Database restored, but MinIO upload failed during restore.");
-                        throw new DomainException(
-                            DomainErrorCodes.Conflict,
-                            "Đã khôi phục cơ sở dữ liệu nhưng tải ảnh lên MinIO gặp sự cố. Kiểm tra kết nối MinIO.",
-                            500);
+                        logger.LogError(rollbackEx, "Automatic rollback from pre-restore snapshot failed.");
                     }
                 }
 
-                return new BackupRestoreResultDto(
-                    restoredMinio,
-                    csb.Database ?? "kiot_lite",
-                    $"Đã khôi phục toàn bộ cơ sở dữ liệu ({csb.Database}) và {restoredMinio} tệp ảnh MinIO.");
+                NpgsqlConnection.ClearAllPools();
+                throw new DomainException(
+                    DomainErrorCodes.Conflict,
+                    "Thao tác phục hồi không thành công. Dữ liệu cũ đã được giữ nguyên (nếu có thể phục hồi tự động). Vui lòng kiểm tra tệp sao lưu.",
+                    500);
             }
-            finally
+
+            NpgsqlConnection.ClearAllPools();
+
+            var restoredMinio = 0;
+            var minioDir = Path.Combine(tempDir, "minio");
+            if (Directory.Exists(minioDir))
             {
-                TryDeleteDirectory(tempDir);
+                try
+                {
+                    restoredMinio = await UploadRestoredMinioAsync(minioDir, ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogError(ex, "Database restored, but MinIO upload failed during restore.");
+                    throw new DomainException(
+                        DomainErrorCodes.Conflict,
+                        "Đã phục hồi dữ liệu bán hàng nhưng khôi phục ảnh gặp sự cố. Vui lòng kiểm tra lại kho ảnh.",
+                        500);
+                }
             }
+
+            var message = manifest is { MinioIncluded: false }
+                ? "Đã phục hồi dữ liệu bán hàng (lưu ý: gói sao lưu này được tạo lúc kho ảnh chưa sẵn sàng nên không kèm ảnh sản phẩm)."
+                : $"Đã phục hồi toàn bộ dữ liệu và {restoredMinio} ảnh sản phẩm.";
+
+            return new BackupRestoreResultDto(
+                restoredMinio,
+                csb.Database ?? "kiot_lite",
+                message);
         }
         finally
         {
-            OperationLock.Release();
+            TryDeleteDirectory(tempDir);
         }
     }
 
@@ -309,7 +480,7 @@ public sealed class BackupService(
                 {
                     throw new DomainException(
                         DomainErrorCodes.ValidationError,
-                        $"Gói sao lưu chứa liên kết không an toàn ({entry.Name}).",
+                        "Tệp sao lưu chứa nội dung không an toàn.",
                         400);
                 }
 
@@ -324,7 +495,7 @@ public sealed class BackupService(
                 {
                     throw new DomainException(
                         DomainErrorCodes.ValidationError,
-                        $"Gói sao lưu chứa loại mục không được phép ({entry.EntryType}: {entry.Name}).",
+                        "Tệp sao lưu chứa mục không đúng định dạng.",
                         400);
                 }
 
@@ -332,7 +503,7 @@ public sealed class BackupService(
                 {
                     throw new DomainException(
                         DomainErrorCodes.ValidationError,
-                        "Dung lượng giải nén gói sao lưu vượt quá giới hạn an toàn.",
+                        "Dung lượng tệp sao lưu quá giới hạn an toàn.",
                         400);
                 }
 
@@ -347,7 +518,7 @@ public sealed class BackupService(
                 {
                     throw new DomainException(
                         DomainErrorCodes.ValidationError,
-                        "Dung lượng giải nén gói sao lưu vượt quá giới hạn an toàn.",
+                        "Dung lượng tệp sao lưu quá giới hạn an toàn.",
                         400);
                 }
             }
@@ -356,7 +527,7 @@ public sealed class BackupService(
         {
             throw new DomainException(
                 DomainErrorCodes.ValidationError,
-                "Tệp sao lưu .tar.gz bị hỏng hoặc không đúng định dạng.",
+                "Tệp sao lưu bị hỏng hoặc không đúng định dạng.",
                 400);
         }
     }
@@ -405,7 +576,7 @@ public sealed class BackupService(
         {
             throw new DomainException(
                 DomainErrorCodes.ValidationError,
-                "Tệp database.dump không đúng định dạng PostgreSQL Custom (-Fc).",
+                "Tệp dữ liệu bên trong gói sao lưu không đúng định dạng.",
                 400);
         }
     }
@@ -587,7 +758,7 @@ public sealed class BackupService(
             psi.ArgumentList.Add(a);
 
         using var proc = Process.Start(psi)
-            ?? throw new DomainException(DomainErrorCodes.Conflict, $"Không thể khởi chạy {Path.GetFileName(exePath)}.", 500);
+            ?? throw new DomainException(DomainErrorCodes.Conflict, "Không thể khởi chạy chức năng sao lưu/phục hồi.", 500);
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeoutCts.CancelAfter(PgToolTimeout);
@@ -607,7 +778,7 @@ public sealed class BackupService(
 
             throw new DomainException(
                 DomainErrorCodes.Conflict,
-                $"Tiến trình {Path.GetFileName(exePath)} quá thời gian cho phép (5 phút). Vui lòng thử lại khi hệ thống ít bận.",
+                "Thao tác sao lưu/phục hồi mất quá nhiều thời gian. Vui lòng thử lại sau.",
                 500);
         }
 
@@ -619,8 +790,292 @@ public sealed class BackupService(
             logger.LogError("{Tool} exited with code {ExitCode}: {Stderr}", Path.GetFileName(exePath), proc.ExitCode, stderr);
             throw new DomainException(
                 DomainErrorCodes.Conflict,
-                $"Thao tác {Path.GetFileName(exePath)} thất bại (mã {proc.ExitCode}). Kiểm tra tệp sao lưu hoặc kết nối PostgreSQL.",
+                "Thao tác sao lưu/phục hồi không thành công. Vui lòng kiểm tra lại tệp sao lưu hoặc kết nối dữ liệu.",
                 500);
+        }
+    }
+
+    internal static string FilterRestoreTocLines(string rawToc)
+    {
+        if (string.IsNullOrWhiteSpace(rawToc))
+            return string.Empty;
+
+        var lines = rawToc.Replace("\r\n", "\n").Split('\n');
+        var kept = new List<string>(lines.Length);
+        foreach (var line in lines)
+        {
+            var trimmed = line.Trim();
+            if (trimmed.Length == 0 || trimmed.StartsWith(';'))
+                continue;
+
+            if (Regex.IsMatch(trimmed, @"^\d+;\s+\d+\s+\d+\s+(?:COMMENT\s+-\s+EXTENSION\b|SCHEMA\s+-\s+public\b)", RegexOptions.CultureInvariant))
+                continue;
+
+            kept.Add(trimmed);
+        }
+
+        return string.Join(Environment.NewLine, kept) + Environment.NewLine;
+    }
+
+    internal static bool IsOnlyToleratedCrossVersionRestoreError(string stderr, int clientMajorVersion, int serverMajorVersion)
+    {
+        if (clientMajorVersion < 17 || serverMajorVersion <= 0 || serverMajorVersion >= 17)
+            return false;
+
+        if (string.IsNullOrWhiteSpace(stderr))
+            return false;
+
+        var toleratedErrors = 0;
+        var lines = stderr.Replace("\r\n", "\n").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        foreach (var line in lines)
+        {
+            if (line.StartsWith("pg_restore: error:", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!line.Contains("unrecognized configuration parameter \"transaction_timeout\"", StringComparison.OrdinalIgnoreCase))
+                    return false;
+                toleratedErrors++;
+                continue;
+            }
+
+            if (line.StartsWith("Command was:", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!line.Contains("SET transaction_timeout", StringComparison.OrdinalIgnoreCase))
+                    return false;
+                continue;
+            }
+
+            if (line.StartsWith("pg_restore: warning: errors ignored on restore:", StringComparison.OrdinalIgnoreCase))
+            {
+                var tail = line["pg_restore: warning: errors ignored on restore:".Length..].Trim();
+                if (!int.TryParse(tail, out var reportedCount) || reportedCount != toleratedErrors)
+                    return false;
+                continue;
+            }
+
+            if (line.Contains("ERROR:", StringComparison.OrdinalIgnoreCase)
+                || line.Contains("FATAL:", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        return toleratedErrors > 0;
+    }
+
+    private static async Task<(int ExitCode, string Stdout, string Stderr)> RunPgToolCaptureAsync(
+        string exePath,
+        IReadOnlyList<string> args,
+        string? password,
+        CancellationToken ct)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = exePath,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        if (!string.IsNullOrEmpty(password))
+            psi.Environment["PGPASSWORD"] = password;
+
+        foreach (var a in args)
+            psi.ArgumentList.Add(a);
+
+        using var proc = Process.Start(psi)
+            ?? throw new DomainException(DomainErrorCodes.Conflict, "Không thể khởi chạy chức năng sao lưu/phục hồi.", 500);
+
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(PgToolTimeout);
+        var linkedCt = timeoutCts.Token;
+
+        var stdoutTask = proc.StandardOutput.ReadToEndAsync(linkedCt);
+        var stderrTask = proc.StandardError.ReadToEndAsync(linkedCt);
+        try
+        {
+            await proc.WaitForExitAsync(linkedCt);
+        }
+        catch (OperationCanceledException)
+        {
+            try { proc.Kill(entireProcessTree: true); } catch { /* ignore cleanup failure */ }
+            if (ct.IsCancellationRequested)
+                throw;
+
+            throw new DomainException(
+                DomainErrorCodes.Conflict,
+                "Thao tác sao lưu/phục hồi mất quá nhiều thời gian. Vui lòng thử lại sau.",
+                500);
+        }
+
+        return (proc.ExitCode, await stdoutTask, await stderrTask);
+    }
+
+    private static async Task<int> GetPgToolMajorVersionAsync(string exePath, CancellationToken ct)
+    {
+        try
+        {
+            var res = await RunPgToolCaptureAsync(exePath, ["--version"], null, ct);
+            var m = Regex.Match(res.Stdout, @"(\d+)(?:\.\d+)?");
+            return m.Success && int.TryParse(m.Groups[1].Value, out var major) ? major : 0;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    private static async Task<int> GetServerMajorVersionAsync(NpgsqlConnectionStringBuilder csb, CancellationToken ct)
+    {
+        try
+        {
+            var probeCsb = new NpgsqlConnectionStringBuilder(csb.ConnectionString) { Pooling = false };
+            await using var conn = new NpgsqlConnection(probeCsb.ConnectionString);
+            await conn.OpenAsync(ct);
+            await using var cmd = new NpgsqlCommand("SELECT current_setting('server_version_num')::int / 10000;", conn);
+            var scalar = await cmd.ExecuteScalarAsync(ct);
+            return scalar is int v ? v : Convert.ToInt32(scalar);
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    private static async Task ResetPublicSchemaAsync(NpgsqlConnectionStringBuilder csb, CancellationToken ct)
+    {
+        var resetCsb = new NpgsqlConnectionStringBuilder(csb.ConnectionString) { Pooling = false };
+        await using var conn = new NpgsqlConnection(resetCsb.ConnectionString);
+        await conn.OpenAsync(ct);
+        await using var cmd = new NpgsqlCommand(
+            "DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO CURRENT_USER; GRANT ALL ON SCHEMA public TO public;",
+            conn);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    private static async Task<bool> VerifyRestoredDatabaseAsync(NpgsqlConnectionStringBuilder csb, CancellationToken ct)
+    {
+        try
+        {
+            var checkCsb = new NpgsqlConnectionStringBuilder(csb.ConnectionString) { Pooling = false };
+            await using var conn = new NpgsqlConnection(checkCsb.ConnectionString);
+            await conn.OpenAsync(ct);
+            await using var cmd = new NpgsqlCommand("SELECT COUNT(*) FROM public.users;", conn);
+            var scalar = await cmd.ExecuteScalarAsync(ct);
+            return Convert.ToInt64(scalar) >= 1L;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static async Task<bool> TryRestoreDumpAsync(
+        string pgRestoreExe,
+        NpgsqlConnectionStringBuilder csb,
+        string dumpPath,
+        string tocPath,
+        int clientMajor,
+        int serverMajor,
+        ILogger<BackupService> logger,
+        CancellationToken ct)
+    {
+        NpgsqlConnection.ClearAllPools();
+        await TerminateOtherDatabaseConnectionsAsync(csb, logger, ct);
+        await ResetPublicSchemaAsync(csb, ct);
+
+        var args = new List<string>
+        {
+            "--no-owner",
+            "--no-privileges",
+            "-L", tocPath,
+            "-h", csb.Host ?? "127.0.0.1",
+            "-p", csb.Port.ToString(),
+            "-U", csb.Username ?? "kiot",
+            "-d", csb.Database ?? "kiot_lite"
+        };
+
+        var strictSameOrNewerServer = serverMajor == 0 || clientMajor <= serverMajor;
+        if (strictSameOrNewerServer)
+        {
+            args.Add("--single-transaction");
+            args.Add("--exit-on-error");
+        }
+
+        args.Add(dumpPath);
+
+        var res = await RunPgToolCaptureAsync(pgRestoreExe, args, csb.Password, ct);
+        if (res.ExitCode == 0)
+            return true;
+
+        if (!strictSameOrNewerServer && IsOnlyToleratedCrossVersionRestoreError(res.Stderr, clientMajor, serverMajor))
+        {
+            logger.LogWarning(
+                "pg_restore {ClientMajor} against PostgreSQL {ServerMajor} completed with tolerated transaction_timeout notice.",
+                clientMajor,
+                serverMajor);
+            return true;
+        }
+
+        logger.LogError("pg_restore exited with code {ExitCode}: {Stderr}", res.ExitCode, res.Stderr);
+        return false;
+    }
+
+    private async Task<BackupExclusiveLockGuard> AcquireExclusiveLockAsync(string busyMessage, CancellationToken ct)
+    {
+        if (!await OperationLock.WaitAsync(0, ct))
+        {
+            throw new DomainException(DomainErrorCodes.Conflict, busyMessage, 409);
+        }
+
+        FileStream? lockStream = null;
+        try
+        {
+            var lockPath = Path.Combine(BackupDirectory, ".backup.lock");
+            lockStream = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            return new BackupExclusiveLockGuard(lockStream);
+        }
+        catch (IOException)
+        {
+            lockStream?.Dispose();
+            OperationLock.Release();
+            throw new DomainException(DomainErrorCodes.Conflict, busyMessage, 409);
+        }
+        catch
+        {
+            lockStream?.Dispose();
+            OperationLock.Release();
+            throw;
+        }
+    }
+
+    private static async Task TerminateOtherDatabaseConnectionsAsync(
+        NpgsqlConnectionStringBuilder targetCsb,
+        ILogger<BackupService> logger,
+        CancellationToken ct)
+    {
+        var dbName = targetCsb.Database;
+        if (string.IsNullOrWhiteSpace(dbName))
+            return;
+
+        try
+        {
+            var adminCsb = new NpgsqlConnectionStringBuilder(targetCsb.ConnectionString)
+            {
+                Database = "postgres",
+                Pooling = false
+            };
+
+            await using var conn = new NpgsqlConnection(adminCsb.ConnectionString);
+            await conn.OpenAsync(ct);
+            await using var cmd = new NpgsqlCommand(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = @db AND pid <> pg_backend_pid();",
+                conn);
+            cmd.Parameters.AddWithValue("db", dbName);
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Could not terminate existing sessions on {Database} before pg_restore; proceeding anyway.", dbName);
         }
     }
 
@@ -637,9 +1092,77 @@ public sealed class BackupService(
         }
     }
 
+    private sealed class BackupExclusiveLockGuard(FileStream lockFile) : IDisposable
+    {
+        private int _disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+                return;
+
+            try { lockFile.Dispose(); } catch { /* ignore */ }
+            OperationLock.Release();
+        }
+    }
+
+    private sealed class TempDirectoryCleanupStream(FileStream inner, string tempDir) : Stream
+    {
+        private int _disposed;
+
+        public override bool CanRead => inner.CanRead;
+        public override bool CanSeek => inner.CanSeek;
+        public override bool CanWrite => inner.CanWrite;
+        public override long Length => inner.Length;
+        public override long Position
+        {
+            get => inner.Position;
+            set => inner.Position = value;
+        }
+
+        public override void Flush() => inner.Flush();
+        public override Task FlushAsync(CancellationToken cancellationToken) => inner.FlushAsync(cancellationToken);
+        public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            => inner.ReadAsync(buffer, cancellationToken);
+        public override long Seek(long offset, SeekOrigin origin) => inner.Seek(offset, origin);
+        public override void SetLength(long value) => inner.SetLength(value);
+        public override void Write(byte[] buffer, int offset, int count) => inner.Write(buffer, offset, count);
+
+        protected override void Dispose(bool disposing)
+        {
+            try
+            {
+                if (disposing)
+                    inner.Dispose();
+            }
+            finally
+            {
+                if (Interlocked.Exchange(ref _disposed, 1) == 0)
+                    TryDeleteDirectory(tempDir);
+                base.Dispose(disposing);
+            }
+        }
+
+        public override async ValueTask DisposeAsync()
+        {
+            try
+            {
+                await inner.DisposeAsync();
+            }
+            finally
+            {
+                if (Interlocked.Exchange(ref _disposed, 1) == 0)
+                    TryDeleteDirectory(tempDir);
+                await base.DisposeAsync();
+            }
+        }
+    }
+
     private sealed record BackupStatusMetadata(
         DateTimeOffset CreatedAt,
         string FileName,
         long SizeBytes,
-        int MinioObjectCount);
+        int MinioObjectCount,
+        bool? MinioIncluded = null);
 }

@@ -64,6 +64,9 @@ public sealed class PricingService(IDbContextFactory<AppDbContext> dbFactory)
                 if (t.TargetGroupId.HasValue && t.TargetGroupId.Value != input.CustomerGroupId)
                     continue;
 
+                if (t.DiscountType == TierDiscountTypes.PercentOff && retailPrice <= 0m)
+                    continue;
+
                 var tierPrice = t.DiscountType == TierDiscountTypes.PercentOff
                     ? MoneyMath.RoundVnd(retailPrice * (1m - t.DiscountValue / 100m))
                     : MoneyMath.RoundVnd(t.DiscountValue);
@@ -72,7 +75,7 @@ public sealed class PricingService(IDbContextFactory<AppDbContext> dbFactory)
                 if (!bestTierPrice.HasValue || tierPrice < bestTierPrice.Value)
                 {
                     bestTierPrice = tierPrice;
-                    bestTierName = string.IsNullOrWhiteSpace(t.TierName) ? "Bậc thang SL" : t.TierName!;
+                    bestTierName = string.IsNullOrWhiteSpace(t.TierName) ? "Mua nhiều" : t.TierName!;
                 }
             }
 
@@ -91,8 +94,11 @@ public sealed class PricingService(IDbContextFactory<AppDbContext> dbFactory)
         if (input.CustomerFixedDiscountPct > 0m)
         {
             var baseForPct = groupPrice ?? retailPrice;
-            var pctPrice = Math.Max(0m, MoneyMath.RoundVnd(baseForPct * (1m - input.CustomerFixedDiscountPct / 100m)));
-            candidates.Add(new PriceCandidate(PriceRuleTypes.CustomerFixedPct, $"CK -{input.CustomerFixedDiscountPct:0.##}%", pctPrice));
+            if (baseForPct > 0m)
+            {
+                var pctPrice = Math.Max(0m, MoneyMath.RoundVnd(baseForPct * (1m - input.CustomerFixedDiscountPct / 100m)));
+                candidates.Add(new PriceCandidate(PriceRuleTypes.CustomerFixedPct, $"Giảm -{input.CustomerFixedDiscountPct:0.##}%", pctPrice));
+            }
         }
 
         if (candidates.Count == 0)

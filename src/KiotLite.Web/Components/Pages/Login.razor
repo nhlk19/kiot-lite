@@ -4,7 +4,7 @@
 @inject AuthService AuthService
 @inject NavigationManager Navigation
 
-<PageTitle>Đăng nhập — kiot</PageTitle>
+<PageTitle>Đăng nhập — Kiot</PageTitle>
 
 <div class="login-page-bg">
     <div class="login-shell">
@@ -15,14 +15,11 @@
                     <span id="login-logo-mark" style="width:40px;height:40px;border-radius:12px;background:#ffffff;color:#15803d;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(0,0,0,.15);">
                         <KiotIcon Name="box" Size="22" />
                     </span>
-                    <span style="font-size:28px;font-weight:800;letter-spacing:-0.04em;">kiot</span>
+                    <span style="font-size:28px;font-weight:800;letter-spacing:-0.04em;">Kiot</span>
                 </div>
 
-                <h2 style="margin:28px 0 10px;font-size:24px;font-weight:800;line-height:1.3;" id="login-store-name">
-                    @_storeName
-                </h2>
-                <p style="margin:0;opacity:0.9;font-size:14px;line-height:1.55;">
-                    Quản lý bán hàng, tồn kho và công nợ cửa hàng.
+                <p style="margin:14px 0 0;opacity:0.9;font-size:14px;line-height:1.5;">
+                    Quản lý bán hàng, tồn kho và sổ nợ.
                 </p>
             </div>
             <div></div>
@@ -119,12 +116,6 @@
                 <button type="submit" id="btn-submit-login" class="btn btn-primary btn-lg w-full" style="height:46px;font-size:15px;" disabled="@_isLocked">
                     Đăng nhập
                 </button>
-
-                <div style="display:flex;align-items:center;justify-content:space-between;margin-top:14px;font-size:12.5px;">
-                    <button type="button" id="btn-login-pos" class="btn btn-ghost btn-sm text-green" style="padding:0 6px;" disabled="@_isLocked">
-                        Đăng nhập &amp; Mở thẳng Quầy POS →
-                    </button>
-                </div>
             </form>
         </div>
     </div>
@@ -133,6 +124,7 @@
 <script>
     (function () {
         var userInput = document.getElementById("username");
+        var pwInput = document.getElementById("password");
         [userInput, pwInput].forEach(function (inp) {
             if (!inp) return;
             inp.addEventListener("input", function () {
@@ -147,7 +139,6 @@
         });
 
         var toggleBtn = document.getElementById("toggle-pw-btn");
-        var pwInput = document.getElementById("password");
         var eye = document.getElementById("pw-icon-eye");
         var eyeOff = document.getElementById("pw-icon-eye-off");
         if (toggleBtn && pwInput) {
@@ -159,21 +150,11 @@
             });
         }
 
-        var posBtn = document.getElementById("btn-login-pos");
-        var targetInput = document.getElementById("login-target-input");
         var form = document.getElementById("login-form");
         var submitBtn = document.getElementById("btn-submit-login");
         if (form) {
             form.addEventListener("submit", function () {
                 if (submitBtn) submitBtn.disabled = true;
-                if (posBtn) posBtn.disabled = true;
-            });
-        }
-        if (posBtn && targetInput && form) {
-            posBtn.addEventListener("click", function () {
-                targetInput.value = "/pos";
-                if (typeof form.requestSubmit === "function") form.requestSubmit();
-                else form.submit();
             });
         }
 
@@ -187,7 +168,6 @@
                 if (secs <= 0) {
                     clearInterval(timer);
                     if (submitBtn) submitBtn.disabled = false;
-                    if (posBtn) posBtn.disabled = false;
                     if (banner) banner.style.display = "none";
                     return;
                 }
@@ -215,7 +195,6 @@
     [SupplyParameterFromQuery(Name = "ReturnUrl")]
     public string? ReturnUrl { get; set; }
 
-    private string _storeName = "Cửa hàng Kiot-Lite";
     private string _username = string.Empty;
     private string _defaultTarget = "/dashboard";
     private bool _isLocked;
@@ -233,7 +212,6 @@
             return;
         }
 
-        _storeName = await AuthService.GetStoreNameAsync();
         _username = QueryUsername ?? string.Empty;
         _defaultTarget = ResolveSafeLocalReturnUrl(ReturnUrl);
 
@@ -266,7 +244,7 @@
         else if (Err == "csrf")
         {
             _hasError = true;
-            _errorMessage = "Phiên đăng nhập đã hết hạn hoặc không hợp lệ. Vui lòng tải lại trang và đăng nhập lại.";
+            _errorMessage = "Hết thời gian đăng nhập. Vui lòng tải lại trang và đăng nhập lại.";
         }
         else if (Err == "ratelimit")
         {

@@ -1,13 +1,13 @@
 @if (Visible)
 {
-    <div class="modal-backdrop open" @onclick="HandleCancelAsync">
-        <div class="modal" style="max-width:440px;" @onclick:stopPropagation="true">
+    <div class="modal-backdrop confirm-modal-backdrop open" @onclick="HandleCancelAsync">
+        <div class="modal" style="max-width:450px;" @onclick:stopPropagation="true">
             <div class="modal-header">
                 <h3 class="modal-title">@Title</h3>
                 <button type="button" class="btn btn-ghost btn-sm" disabled="@IsBusy" @onclick="HandleCancelAsync">✕</button>
             </div>
             <div class="modal-body">
-                <p style="margin:0;color:var(--text-secondary);">@Message</p>
+                <p style="margin:0;color:var(--text-secondary);white-space:pre-line;line-height:1.55;">@Message</p>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline" disabled="@IsBusy" @onclick="HandleCancelAsync">Hủy</button>

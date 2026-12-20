@@ -364,6 +364,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(x => x.PairTxId).HasColumnName("pair_tx_id");
             e.Property(x => x.IsReversed).HasColumnName("is_reversed");
             e.Property(x => x.Note).HasColumnName("note");
+            e.Property(x => x.SearchText).HasColumnName("search_text").ValueGeneratedOnAddOrUpdate();
             e.Property(x => x.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("NOW()");
             e.HasOne(x => x.FundAccount).WithMany().HasForeignKey(x => x.FundAccountId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.ExpenseCategory).WithMany().HasForeignKey(x => x.ExpenseCategoryId).OnDelete(DeleteBehavior.Restrict);

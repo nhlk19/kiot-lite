@@ -7,11 +7,11 @@
 @inject ShellStateNotifier ShellNotifier
 @inject IJSRuntime JS
 
-<PageTitle>Kiểm kho — kiot</PageTitle>
+<PageTitle>Kiểm kho — Kiot</PageTitle>
 
 <div class="page-header">
     <div class="page-title-wrap">
-        <h1>Kiểm kho &amp; Cân bằng Tồn</h1>
+        <h1>Kiểm kho &amp; Chốt số lượng</h1>
     </div>
     <div class="page-actions">
         <button type="button" class="btn btn-primary" id="st-new-btn" @onclick="StartNewStockTakeAsync">
@@ -52,7 +52,7 @@
                 <thead>
                     <tr>
                         <th>Mã &amp; Phạm vi</th>
-                        <th class="text-right">Lệch giá trị</th>
+                        <th class="text-right">Tiền chênh lệch</th>
                         <th>Trạng thái</th>
                     </tr>
                 </thead>
@@ -73,7 +73,7 @@
                             var scopeLabel = s.ScopeType switch
                             {
                                 StockTakeScopeTypes.All => "Toàn kho • Tất cả kệ",
-                                StockTakeScopeTypes.Custom => "Tùy chọn • Chọn SKU",
+                                StockTakeScopeTypes.Custom => "Tùy chọn • Chọn từng món",
                                 _ => $"Theo Vị trí kệ • {s.ScopeLocation ?? "—"}"
                             };
                             <tr style="cursor:pointer;"
@@ -89,7 +89,7 @@
                                 <td>
                                     @if (s.Status == DocumentStatuses.Balanced)
                                     {
-                                        <span class="badge badge-green">Đã cân bằng</span>
+                                        <span class="badge badge-green">Đã chốt</span>
                                     }
                                     else if (s.Status == DocumentStatuses.Cancelled)
                                     {
@@ -116,7 +116,7 @@
             </h3>
             @if (_activeStatus == DocumentStatuses.Balanced)
             {
-                <span class="badge badge-green" id="st-status-badge">Đã cân bằng</span>
+                <span class="badge badge-green" id="st-status-badge">Đã chốt</span>
             }
             else if (_activeStatus == DocumentStatuses.Cancelled)
             {
@@ -135,8 +135,8 @@
                         @foreach (var v in _reservedViolations)
                         {
                             <div>
-                                <strong>Không thể cân bằng kho:</strong> @v.ProductName có số lượng đếm
-                                (@FormatHelpers.Qty(v.ActualBaseQty) @v.BaseUomName) thấp hơn hàng đang giữ chỗ
+                                <strong>Không thể chốt kiểm kho:</strong> @v.ProductName có số lượng đếm
+                                (@FormatHelpers.Qty(v.ActualBaseQty) @v.BaseUomName) ít hơn hàng đang giữ
                                 (@FormatHelpers.Qty(v.ReservedQty) @v.BaseUomName
                                 @if (v.HoldingOrders.Count > 0)
                                 {
@@ -148,7 +148,7 @@
                                         <a href="/orders?open=@h.OrderId" style="text-decoration:underline;font-weight:700;">@h.OrderCode</a>
                                     }
                                 }
-                                ). Hãy hủy giữ hàng trước khi cân bằng!
+                                ). Hãy hủy giữ hàng trước khi chốt!
                             </div>
                         }
                     </div>
@@ -171,7 +171,7 @@
                             @onchange="OnScopeTypeChangedAsync">
                         <option value="@StockTakeScopeTypes.Location">Theo Vị trí kệ</option>
                         <option value="@StockTakeScopeTypes.All">Toàn kho</option>
-                        <option value="@StockTakeScopeTypes.Custom">Tùy chọn (chọn từng SP)</option>
+                        <option value="@StockTakeScopeTypes.Custom">Tùy chọn (chọn từng món)</option>
                     </select>
                 </div>
 
@@ -202,17 +202,16 @@
                 {
                     <div class="form-group">
                         <label class="form-label">Thêm sản phẩm vào phiếu</label>
-                        <select @key="_customSelectKey"
-                                class="select"
-                                disabled="@IsReadOnly"
-                                value="@_customAddProductId"
-                                @onchange="OnCustomProductPickedAsync">
-                            <option value="0">-- Chọn SKU cần kiểm --</option>
-                            @foreach (var ap in _allActiveProducts)
-                            {
-                                <option value="@ap.ProductId">@ap.Sku — @ap.Name</option>
-                            }
-                        </select>
+                        <SearchablePicker TItem="StockTakeProductDto"
+                                          InputId="st-custom-product-picker"
+                                          ClearOnSelect="true"
+                                          Disabled="@IsReadOnly"
+                                          Placeholder="Gõ tên, mã hàng hoặc mã vạch..."
+                                          SearchAsync="(q, ct) => StockTakeService.SearchActiveProductsAsync(q, 25, ct)"
+                                          TitleSelector="p => p.Name"
+                                          SubtitleSelector='p => $"{p.Sku} • {p.StorageLocation}"'
+                                          RightTextSelector='p => $"Tồn: {FormatHelpers.Qty(p.OnHandQty)} {p.BaseUomName}"'
+                                          OnSelect="OnCustomProductPickedAsync" />
                     </div>
                 }
 
@@ -233,11 +232,11 @@
                     <thead>
                         <tr>
                             <th>Sản phẩm &amp; Vị trí</th>
-                            <th class="text-right">Tồn máy / Giữ chỗ</th>
-                            <th>ĐVT đếm</th>
-                            <th class="text-right">SL đếm được *</th>
+                            <th class="text-right">Trên máy / Đang giữ</th>
+                            <th>Đơn vị đếm</th>
+                            <th class="text-right">Đếm thực tế *</th>
                             <th class="text-right">Chênh lệch</th>
-                            <th class="text-right">Giá trị lệch</th>
+                            <th class="text-right">Tiền lệch</th>
                             @if (showDeleteCol)
                             {
                                 <th></th>
@@ -273,7 +272,7 @@
                                     </td>
                                     <td class="text-right">
                                         <div><strong>@FormatHelpers.Qty(row.SystemOnHandQty)</strong> @row.BaseUomName</div>
-                                        <div class="text-xs text-amber">Giữ chỗ: @FormatHelpers.Qty(row.ReservedQty)</div>
+                                        <div class="text-xs text-amber">Đang giữ: @FormatHelpers.Qty(row.ReservedQty)</div>
                                     </td>
                                     <td>
                                         <select class="select"
@@ -299,7 +298,7 @@
                                         @if (belowReserved)
                                         {
                                             <div class="field-error">
-                                                Thực tế &lt; Giữ chỗ (@FormatHelpers.Qty(row.ReservedQty))!
+                                                Ít hơn số đang giữ (@FormatHelpers.Qty(row.ReservedQty))!
                                             </div>
                                         }
                                     </td>
@@ -332,7 +331,7 @@
             }
             <div class="flex justify-between items-center flex-wrap gap-3" style="background:#f0fdf4;border:1px solid #bbf7d0;padding:12px 16px;border-radius:12px;">
                 <div>
-                    <span class="text-sm">Chênh lệch giá trị:</span>
+                    <span class="text-sm">Tổng tiền chênh lệch:</span>
                     <strong id="st-total-diff-val"
                             class="@(totalDiffVal < 0m ? "text-red" : "text-green")"
                             style="font-size:17px;margin-left:6px;">
@@ -360,8 +359,8 @@
                             class="btn btn-primary"
                             id="st-balance-btn"
                             disabled="@(IsReadOnly || _isBusy || _rows.Count == 0)"
-                            @onclick="BalanceAsync">
-                        Hoàn thành &amp; Cân bằng kho
+                            @onclick="RequestBalanceAsync">
+                        Hoàn thành &amp; Chốt kiểm kho
                     </button>
                 </div>
             </div>
@@ -378,15 +377,21 @@
               OnConfirm="ConfirmCancelAsync"
               OnCancel="() => { if (!_isBusy) _showCancelConfirm = false; }" />
 
+<ConfirmModal Visible="@_showBalanceConfirm"
+              Title="@($"Xác nhận chốt kiểm kho {_activeCodeDisplay}?")"
+              Message="@($"Phiếu kiểm có {_rows.Count} mặt hàng • Tổng chênh lệch: {FormatHelpers.Vnd(ComputeTotalDiffValue())}.\nBạn có chắc chắn muốn chốt và cập nhật lại tồn kho theo số thực tế?")"
+              ConfirmText="Hoàn thành & Chốt"
+              IsBusy="@_isBusy"
+              OnConfirm="ConfirmBalanceAsync"
+              OnCancel="() => { if (!_isBusy) _showBalanceConfirm = false; }" />
+
 @code {
     private const string SessionDraftKey = "kiot_stock_take_draft_v1";
 
-    private int _customSelectKey;
     private bool _disposed;
 
     private List<StockTakeSummaryDto> _list = [];
     private List<string> _locations = [];
-    private List<StockTakeProductDto> _allActiveProducts = [];
     private List<RowState> _rows = [];
 
     private long? _activeId;
@@ -394,13 +399,13 @@
     private string _activeStatus = DocumentStatuses.Draft;
     private string _scopeType = StockTakeScopeTypes.Location;
     private string _scopeLocation = string.Empty;
-    private long _customAddProductId;
 
     private string? _flashCode;
     private string? _errorMessage;
     private List<StockReservedViolationDto> _reservedViolations = [];
     private bool _isBusy;
     private bool _showCancelConfirm;
+    private bool _showBalanceConfirm;
     private bool _checkedSessionDraft;
 
     private string? _actionTitle;
@@ -435,6 +440,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        using var _ = ShellNotifier.TrackPageLoad();
         ShellNotifier.EscapePressed += OnEscapePressed;
         try
         {
@@ -452,7 +458,7 @@
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Không thể tải dữ liệu kiểm kho: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể tải dữ liệu kiểm kho."), "error");
         }
     }
 
@@ -468,6 +474,11 @@
         if (_showCancelConfirm)
         {
             _showCancelConfirm = false;
+            _ = InvokeAsync(StateHasChanged);
+        }
+        else if (_showBalanceConfirm)
+        {
+            _showBalanceConfirm = false;
             _ = InvokeAsync(StateHasChanged);
         }
     }
@@ -521,7 +532,6 @@
     {
         _list = (await StockTakeService.GetListAsync()).ToList();
         _locations = (await InventoryService.GetStorageLocationSuggestionsAsync()).ToList();
-        _allActiveProducts = (await StockTakeService.LoadProductsForScopeAsync(StockTakeScopeTypes.All, null)).ToList();
 
         if (string.IsNullOrWhiteSpace(_scopeLocation) && _locations.Count > 0)
             _scopeLocation = _locations[0];
@@ -565,7 +575,7 @@
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Không thể mở phiếu kiểm kho: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể mở phiếu kiểm kho."), "error");
         }
     }
 
@@ -617,29 +627,20 @@
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Lỗi tải danh sách hàng kiểm: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể tải danh sách hàng kiểm."), "error");
         }
     }
 
-    private async Task OnCustomProductPickedAsync(ChangeEventArgs e)
+    private async Task OnCustomProductPickedAsync(StockTakeProductDto prod)
     {
-        if (!long.TryParse(e.Value?.ToString(), out var prodId) || prodId <= 0)
-            return;
-
-        _customAddProductId = 0L;
-        _customSelectKey++;
-        if (_rows.Any(r => r.ProductId == prodId))
+        if (_rows.Any(r => r.ProductId == prod.ProductId))
         {
             ShellNotifier.ShowToast("Sản phẩm này đã có trong phiếu kiểm.", "warning");
             return;
         }
 
-        var prod = _allActiveProducts.FirstOrDefault(p => p.ProductId == prodId);
-        if (prod is not null)
-        {
-            _rows.Add(ToRowState(prod));
-            await PersistSessionDraftIfUnsavedAsync();
-        }
+        _rows.Add(ToRowState(prod));
+        await PersistSessionDraftIfUnsavedAsync();
     }
 
     private async Task RemoveCustomRowAsync(int index)
@@ -715,13 +716,25 @@
         }
         catch (Exception ex)
         {
-            _errorMessage = ex.Message;
-            ShellNotifier.ShowToast($"Lỗi lưu tạm phiếu kiểm: {ex.Message}", "error");
+            _errorMessage = UiTextHelpers.FriendlyError(ex, "Không thể lưu tạm phiếu kiểm.");
+            ShellNotifier.ShowToast(_errorMessage, "error");
         }
         finally
         {
             _isBusy = false;
         }
+    }
+
+    private void RequestBalanceAsync()
+    {
+        if (_isBusy || IsReadOnly || _rows.Count == 0) return;
+        _showBalanceConfirm = true;
+    }
+
+    private async Task ConfirmBalanceAsync()
+    {
+        _showBalanceConfirm = false;
+        await BalanceAsync();
     }
 
     private async Task BalanceAsync()
@@ -755,15 +768,15 @@
             _flashCode = data.Code;
             _actionTone = "green";
             _actionShowNewButton = true;
-            _actionTitle = $"Đã cân bằng tồn kho theo phiếu {data.Code}!";
+            _actionTitle = $"Đã chốt kiểm kho theo phiếu {data.Code}!";
             _actionDetail = "Số lượng thực tế mới đã được cập nhật vào kho hàng.";
             ShellNotifier.NotifyShellContextChanged();
-            ShellNotifier.ShowToast($"Đã cân bằng tồn kho & lưu phiếu {data.Code}!", "success");
+            ShellNotifier.ShowToast($"Đã chốt kiểm kho & lưu phiếu {data.Code}!", "success");
         }
         catch (Exception ex)
         {
-            _errorMessage = ex.Message;
-            ShellNotifier.ShowToast($"Lỗi cân bằng tồn kho: {ex.Message}", "error");
+            _errorMessage = UiTextHelpers.FriendlyError(ex, "Không thể chốt kiểm kho.");
+            ShellNotifier.ShowToast(_errorMessage, "error");
         }
         finally
         {
@@ -793,7 +806,7 @@
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Lỗi hủy phiếu kiểm: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể hủy phiếu kiểm."), "error");
         }
         finally
         {

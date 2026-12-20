@@ -122,7 +122,7 @@ Khi phiếu nhập có `n` dòng hàng (`i = 1..n`) và tổng chiết khấu ph
 ### 2.6. Kiểm kho (`MH-04`) & Báo cáo Lãi/Lỗ Phân khúc (`MH-11`) (`BR-11`, `BR-13`, `DECISION-08`)
 - **Kiểm kho:** Cho nhập `actual_qty` theo bất kỳ ĐVT nào của SKU → tự quy đổi `actual_base_qty`. `diff_qty = actual_base_qty - on_hand_qty`; `diff_value = ROUND(diff_qty × avg_cost_price, 0)`. Khi bấm `Hoàn thành & Cân bằng`: nếu `actual_base_qty < reserved_qty` → **chặn tuyệt đối** và liệt kê các đơn đang giữ chỗ; ngược lại cập nhật `on_hand_qty = actual_base_qty` và ghi `ADJUST_IN` / `ADJUST_OUT`.
 - **Công thức Báo cáo Lãi/Lỗ (`P&L`) theo kỳ `[from_date, to_date]`:**
-  - `Doanh thu bán hàng` = `SUM(sales_orders.order_total)` (`status = COMPLETED`).
+  - `Doanh thu bán hàng` = `SUM(sales_orders.order_total)` (`status = COMPLETED`, ghi nhận theo ngày hoàn thành giao hàng `COALESCE(completed_at, order_date)` để đơn giữ hàng giao sang tháng sau không làm lệch sổ tháng trước đã chốt).
   - `Hàng bán bị trả lại` = `SUM(sales_returns.return_amount)` (`status = COMPLETED`).
   - `Doanh thu thuần (Net_Rev)` = `Doanh thu bán hàng - Hàng bán bị trả lại`.
   - `COGS thuần` = `SUM(sales_order_items.base_qty × cost_price_snapshot)` − `SUM(sales_return_items.base_qty × orig_cost_snapshot)`.
@@ -243,7 +243,7 @@ Khi phiếu nhập có `n` dòng hàng (`i = 1..n`) và tổng chiết khấu ph
 
 ### `MH-10` — Sổ quỹ Thu – Chi Đa tài khoản (`/cashbook`)
 - **Khối trên cùng:** Thẻ số dư từng ví (`Tiền mặt tại quầy`, `Ngân hàng Hộ KD` + ví thêm mới) hiện `Tồn đầu kỳ + Tổng thu - Tổng chi = Số dư hiện tại`.
-- **Nhật ký Thu – Chi:** Lọc theo Ví tiền, Loại (`INCOME` Thu / `EXPENSE` Chi / `TRANSFER` Chuyển quỹ nội bộ), Nguồn (`Tự động từ chứng từ` / `Thủ công`), Danh mục chi phí, Khoảng ngày. Bảng hiện Mã phiếu (`PT-...`/`PC-...`), Thời gian, Ví, Số tiền (`+`/`-`), Cờ `Tính vào P&L`, Link chứng từ gốc, Số dư sau giao dịch.
+- **Nhật ký Thu – Chi:** Thanh lọc gọn 1 hàng chính trên desktop (**Tìm kiếm** + **Ví tiền** + **Loại phiếu** + **Mốc ngày nhanh**: `Mọi ngày`/`Hôm nay`/`7 ngày qua`/`Tháng này`/`Tùy chọn ngày` + nút **`Lọc thêm`** và `Xóa lọc`); bấm **`Lọc thêm`** để mở các bộ lọc phụ (**Nguồn tạo**, **Danh mục chi phí**, **Tính Lãi/Lỗ**, **Từ ngày → Đến ngày**). Bảng hiện Mã phiếu (`PT-...`/`PC-...`), Thời gian, Ví, Số tiền (`+`/`-`), Cờ `Tính vào P&L`, Link chứng từ gốc, Số dư sau giao dịch.
 - **3 Nút thao tác thủ công:**
   - `+ Lập Phiếu chi`: Chọn Ví*, Số tiền*, Ngày*, Danh mục chi phí* (`Ship nội thành`, `Đóng gói`, `Mặt bằng`, `Điện nước`, `Rút tiền cá nhân`, ...), checkbox **`Tính vào chi phí vận hành (P&L)`** (tự động tích cho chi phí kinh doanh, tự bỏ tích cho `Rút tiền cá nhân`), `Phạm vi phân khúc` (`Dùng chung SHARED` / `Khách lẻ RETAIL` / `Khách buôn WHOLESALE`), Ghi chú.
   - `+ Lập Phiếu thu`: Thu khác ngoài bán hàng (tùy chọn tính P&L).
@@ -267,7 +267,8 @@ Khi phiếu nhập có `n` dòng hàng (`i = 1..n`) và tổng chiết khấu ph
 - **Tab 2 — Danh mục dùng chung:** Quản lý `Nhóm hàng`, `Vị trí kệ kho`, `ĐVT mẫu`, `Danh mục chi phí cửa hàng` (kèm mặc định `include_in_pnl` & `segment_scope`), `Loại phí mua hàng`, `Nhóm khách hàng` (hạn mức & kỳ hạn mặc định), `Ngân hàng VietQR`.
 - **Tab 3 — Ví tiền Sổ quỹ:** Xem/thêm/sửa tên, số tài khoản và **Số dư đầu kỳ** các ví (`CASH`, `BUSINESS_BANK`, `E_WALLET`), hoặc chuyển `INACTIVE` ví không dùng nữa (không xóa cứng nếu đã có giao dịch).
 - **Tab 4 — Cửa hàng, Mẫu in & VietQR:** Tên shop, SĐT, Địa chỉ, Logo (upload lên MinIO), Khổ in mặc định (`A4`, `A5`, `K80`), Lời cảm ơn cuối bill, Cấu hình tài khoản nhận **VietQR** (Ngân hàng, Số TK, Tên chủ TK).
-- **Tab 5 — Sao lưu & Dữ liệu:** Nút **`Sao lưu dữ liệu ngay`** (tạo gói backup đồng bộ PostgreSQL + MinIO để tải về hoặc kiểm tra trạng thái bản sao lưu định kỳ) và khôi phục từ bản dự phòng.
+- **Tab 5 — Sao lưu dữ liệu:** Nút **`Tải bản sao lưu về máy`** (tạo gói `.tar.gz` đồng bộ PostgreSQL + MinIO theo luồng stream), hiển thị trạng thái bản sao lưu gần nhất (thời gian, dung lượng, số ảnh và cảnh báo nếu tạo lúc kho ảnh chưa sẵn sàng) và nút **`Phục hồi từ tệp đã lưu`** có hộp thoại xác nhận + tự chụp dự phòng rollback.
+- **Tab 6 — Hướng dẫn sử dụng:** Tài liệu hướng dẫn thao tác tích hợp ngay trong app (`/settings?tab=guide` hoặc toàn màn hình `/settings/guide`, `/guide`) kèm nút tải bản PDF (`/api/v1/guide/pdf`).
 
 ---
 

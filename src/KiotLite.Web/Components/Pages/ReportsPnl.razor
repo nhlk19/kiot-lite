@@ -4,11 +4,17 @@
 @inject ReportService ReportService
 @inject ShellStateNotifier ShellNotifier
 
-<PageTitle>Báo cáo Lãi / Lỗ — kiot</PageTitle>
+<PageTitle>Báo cáo Lãi / Lỗ — Kiot</PageTitle>
 
 <div class="page-header">
     <div class="page-title-wrap">
         <h1>Báo cáo Lãi / Lỗ</h1>
+        @if (_pnl is not null)
+        {
+            <div class="text-xs text-muted" style="margin-top:2px;">
+                Kỳ báo cáo: @_pnl.FromDate.ToString("dd/MM/yyyy") – @_pnl.ToDate.ToString("dd/MM/yyyy")
+            </div>
+        }
     </div>
     <div class="page-actions" style="flex-wrap:wrap;">
         <div class="tabs-pills" id="pnl-period-tabs">
@@ -28,36 +34,88 @@
 
         <span class="action-divider hide-mobile"></span>
         <div class="action-cluster">
-            <a class="btn btn-outline hide-mobile" id="pnl-csv-btn" href="@GetExportUrl("csv")" download>Xuất CSV (UTF-8)</a>
-            <a class="btn btn-primary" id="pnl-xlsx-btn" href="@GetExportUrl("xlsx")" download>Xuất Excel (.xlsx)</a>
+            <a class="btn btn-primary" id="pnl-xlsx-btn" href="@GetExportUrl("xlsx")" download>Xuất Excel</a>
         </div>
     </div>
 </div>
 
 @if (_pnl is not null)
 {
+    var totalOperatingExpense = _pnl.DirectRetailExpense + _pnl.DirectWholesaleExpense + _pnl.SharedExpenseTotal;
+    var retailTotalCost = _pnl.DirectRetailExpense + _pnl.SharedRetailAllocated - _pnl.StockAdjRetailAllocated;
+    var wholesaleTotalCost = _pnl.DirectWholesaleExpense + _pnl.SharedWholesaleAllocated - _pnl.StockAdjWholesaleAllocated;
     var winner = _pnl.WholesaleNetProfit >= _pnl.RetailNetProfit ? "Khách buôn" : "Khách lẻ";
     var winnerVal = Math.Max(_pnl.WholesaleNetProfit, _pnl.RetailNetProfit);
-    var segmentProfitSum = _pnl.RetailNetProfit + _pnl.WholesaleNetProfit;
-    var winPct = _pnl.NetProfitTotal > 0m && segmentProfitSum > 0m
-        ? Math.Clamp(MoneyMath.RoundVnd((winnerVal / _pnl.NetProfitTotal) * 100m), 0m, 100m)
-        : 0m;
+    var isProfit = _pnl.NetProfitTotal >= 0m;
 
-    <div class="alert alert-green mb-4" style="justify-content:space-between;align-items:center;flex-wrap:wrap;" id="pnl-winner-banner">
-        <div>
-            Nhóm mang lại <strong>Lãi ròng cao hơn</strong> trong kỳ (@_pnl.FromDate.ToString("dd/MM/yyyy") – @_pnl.ToDate.ToString("dd/MM/yyyy")):
-            <strong class="text-green">@winner</strong> (@FormatHelpers.Qty(winPct)% — @FormatHelpers.Vnd(winnerVal)).
+    @* 4 Thẻ tóm tắt trực quan — nhìn 3 giây hiểu ngay *@
+    <section class="grid-4 mb-4">
+        <div class="kpi-card">
+            <div class="kpi-label">
+                <span>Tiền bán thực tế</span>
+                <span class="badge badge-blue">Thu vào</span>
+            </div>
+            <div class="kpi-value">@FormatHelpers.Vnd(_pnl.NetRevenueTotal)</div>
+            <div class="kpi-meta">
+                @if (_pnl.ReturnsTotal > 0m)
+                {
+                    <span>Bán @FormatHelpers.Vnd(_pnl.GrossSalesTotal) • Trả lại -@FormatHelpers.Vnd(_pnl.ReturnsTotal)</span>
+                }
+                else
+                {
+                    <span>Chưa trừ tiền vốn và chi phí</span>
+                }
+            </div>
         </div>
-        <span class="badge badge-green">
-            Chia phí cố định theo doanh thu: @FormatHelpers.Qty(_pnl.RetailRevenueSharePct)% / @FormatHelpers.Qty(_pnl.WholesaleRevenueSharePct)%
-        </span>
-    </div>
+
+        <div class="kpi-card">
+            <div class="kpi-label">
+                <span>Tiền vốn hàng bán</span>
+                <span class="badge badge-gray">@Pct(_pnl.CogsTotal, _pnl.NetRevenueTotal) tiền bán</span>
+            </div>
+            <div class="kpi-value">@FormatHelpers.Vnd(_pnl.CogsTotal)</div>
+            <div class="kpi-meta">
+                <span>Lời trên hàng: <strong class="text-green">@FormatHelpers.Vnd(_pnl.GrossProfitTotal)</strong></span>
+            </div>
+        </div>
+
+        <div class="kpi-card">
+            <div class="kpi-label">
+                <span>Chi phí cửa hàng</span>
+                <span class="badge badge-amber">@Pct(totalOperatingExpense, _pnl.NetRevenueTotal) tiền bán</span>
+            </div>
+            <div class="kpi-value">@FormatHelpers.Vnd(totalOperatingExpense)</div>
+            <div class="kpi-meta">
+                <span>
+                    @if (_includeStockAdj && _pnl.EffectiveStockAdj != 0m)
+                    {
+                        <span>Kiểm kho: @(_pnl.EffectiveStockAdj > 0m ? "+" : "")@FormatHelpers.Vnd(_pnl.EffectiveStockAdj)</span>
+                    }
+                    else
+                    {
+                        <span>Tiền nhà, điện nước, vận chuyển...</span>
+                    }
+                </span>
+            </div>
+        </div>
+
+        <div class="kpi-card" style="@(isProfit ? "background:#f0fdf4;border-color:#86efac;" : "background:#fef2f2;border-color:#fca5a5;")">
+            <div class="kpi-label">
+                <span class="@(isProfit ? "text-green" : "text-red") font-bold">@(isProfit ? "LÃI THỰC MANG VỀ" : "ĐANG LỖ")</span>
+                <span class="badge @(isProfit ? "badge-green" : "badge-red")">@Pct(_pnl.NetProfitTotal, _pnl.NetRevenueTotal)</span>
+            </div>
+            <div class="kpi-value @(isProfit ? "text-green" : "text-red")">@FormatHelpers.Vnd(_pnl.NetProfitTotal)</div>
+            <div class="kpi-meta">
+                <span>@(_pnl.NetRevenueTotal > 0m ? $"{winner} lời cao nhất ({FormatHelpers.Vnd(winnerVal)})" : "Chưa phát sinh đơn bán trong kỳ")</span>
+            </div>
+        </div>
+    </section>
 
     <div class="grid-split-pnl mb-4">
-        @* Khối 1: Báo cáo P&L Tổng hợp *@
+        @* Khối 1: Bảng tính Lãi / Lỗ tối giản *@
         <section class="card">
             <div class="card-header">
-                <h3 class="card-title">Tổng hợp Lãi / Lỗ</h3>
+                <h3 class="card-title">Chi tiết cách tính Lãi / Lỗ</h3>
                 <label class="switch-wrap text-xs">
                     <input type="checkbox" class="switch-input" id="pnl-include-stock-adj" checked="@_includeStockAdj" @onchange="OnToggleStockAdjAsync" />
                     <span>Tính hao hụt kiểm kho</span>
@@ -67,90 +125,99 @@
                 <table class="data-table">
                     <thead>
                         <tr>
-                            <th>Chỉ tiêu</th>
-                            <th class="text-right">Số tiền (VNĐ)</th>
-                            <th class="text-right">% DT thuần</th>
+                            <th>Khoản mục</th>
+                            <th class="text-right">Số tiền</th>
+                            <th class="text-right">Chiếm %</th>
                         </tr>
                     </thead>
                     <tbody id="pnl-summary-tbody">
                         <tr>
-                            <td>Doanh thu bán hàng</td>
-                            <td class="text-right font-semibold">@FormatHelpers.Vnd(_pnl.GrossSalesTotal)</td>
-                            <td class="text-right text-muted">—</td>
-                        </tr>
-                        <tr>
-                            <td>(-) Hàng bán bị trả lại</td>
-                            <td class="text-right text-red">-@FormatHelpers.Vnd(_pnl.ReturnsTotal)</td>
-                            <td class="text-right text-muted">—</td>
-                        </tr>
-                        <tr style="background:#f8fafc;">
-                            <td class="font-bold">(=) Doanh thu thuần</td>
+                            <td>
+                                <div class="font-semibold">Tiền bán hàng thực tế</div>
+                                @if (_pnl.ReturnsTotal > 0m)
+                                {
+                                    <div class="text-xs text-muted">Tổng bán @FormatHelpers.Vnd(_pnl.GrossSalesTotal), trừ khách trả @FormatHelpers.Vnd(_pnl.ReturnsTotal)</div>
+                                }
+                            </td>
                             <td class="text-right font-bold">@FormatHelpers.Vnd(_pnl.NetRevenueTotal)</td>
-                            <td class="text-right font-bold">100%</td>
+                            <td class="text-right font-semibold">100%</td>
                         </tr>
                         <tr>
-                            <td>(-) Tiền vốn hàng bán (COGS)</td>
+                            <td>Tiền vốn nhập hàng</td>
                             <td class="text-right text-red">-@FormatHelpers.Vnd(_pnl.CogsTotal)</td>
                             <td class="text-right">@Pct(_pnl.CogsTotal, _pnl.NetRevenueTotal)</td>
                         </tr>
-                        <tr style="background:#f0fdf4;">
-                            <td class="font-bold text-green">(=) Lãi gộp</td>
+                        <tr style="background:#f8fafc;">
+                            <td class="font-bold">Tiền lời trên hàng hóa</td>
                             <td class="text-right font-bold text-green">@FormatHelpers.Vnd(_pnl.GrossProfitTotal)</td>
                             <td class="text-right font-bold text-green">@Pct(_pnl.GrossProfitTotal, _pnl.NetRevenueTotal)</td>
                         </tr>
                         <tr>
-                            <td>(-) Chi phí trực tiếp Khách lẻ</td>
-                            <td class="text-right">-@FormatHelpers.Vnd(_pnl.DirectRetailExpense)</td>
-                            <td class="text-right">@Pct(_pnl.DirectRetailExpense, _pnl.NetRevenueTotal)</td>
+                            <td>
+                                <div>Chi phí hoạt động</div>
+                                @if (totalOperatingExpense > 0m)
+                                {
+                                    <div class="text-xs text-muted">
+                                        Chi chung @FormatHelpers.Vnd(_pnl.SharedExpenseTotal)
+                                        @if (_pnl.DirectRetailExpense > 0m || _pnl.DirectWholesaleExpense > 0m)
+                                        {
+                                            <span> • Lẻ @FormatHelpers.Vnd(_pnl.DirectRetailExpense) • Buôn @FormatHelpers.Vnd(_pnl.DirectWholesaleExpense)</span>
+                                        }
+                                    </div>
+                                }
+                            </td>
+                            <td class="text-right text-red">-@FormatHelpers.Vnd(totalOperatingExpense)</td>
+                            <td class="text-right">@Pct(totalOperatingExpense, _pnl.NetRevenueTotal)</td>
                         </tr>
-                        <tr>
-                            <td>(-) Chi phí trực tiếp Khách buôn</td>
-                            <td class="text-right">-@FormatHelpers.Vnd(_pnl.DirectWholesaleExpense)</td>
-                            <td class="text-right">@Pct(_pnl.DirectWholesaleExpense, _pnl.NetRevenueTotal)</td>
-                        </tr>
-                        <tr>
-                            <td>(-) Chi phí cố định dùng chung</td>
-                            <td class="text-right">-@FormatHelpers.Vnd(_pnl.SharedExpenseTotal)</td>
-                            <td class="text-right">@Pct(_pnl.SharedExpenseTotal, _pnl.NetRevenueTotal)</td>
-                        </tr>
-                        <tr>
-                            <td>(+/-) Chênh lệch kiểm kho &amp; trả NCC</td>
-                            <td class="text-right @(_pnl.EffectiveStockAdj < 0m ? "text-red" : "text-green")">@FormatHelpers.Vnd(_pnl.EffectiveStockAdj)</td>
-                            <td class="text-right">@Pct(_pnl.EffectiveStockAdj, _pnl.NetRevenueTotal)</td>
-                        </tr>
+                        @if (_includeStockAdj || _pnl.EffectiveStockAdj != 0m)
+                        {
+                            <tr>
+                                <td>Kiểm kho &amp; chênh lệch trả hàng</td>
+                                <td class="text-right @(_pnl.EffectiveStockAdj < 0m ? "text-red" : _pnl.EffectiveStockAdj > 0m ? "text-green" : "text-muted")">
+                                    @(_pnl.EffectiveStockAdj > 0m ? "+" : "")@FormatHelpers.Vnd(_pnl.EffectiveStockAdj)
+                                </td>
+                                <td class="text-right">@Pct(_pnl.EffectiveStockAdj, _pnl.NetRevenueTotal)</td>
+                            </tr>
+                        }
                         @if (_pnl.OtherPnlIncome != 0m)
                         {
                             <tr>
-                                <td>(+) Thu nhập khác tính vào Lãi/Lỗ</td>
-                                <td class="text-right text-green">@FormatHelpers.Vnd(_pnl.OtherPnlIncome)</td>
+                                <td>Thu nhập khác</td>
+                                <td class="text-right text-green">+@FormatHelpers.Vnd(_pnl.OtherPnlIncome)</td>
                                 <td class="text-right">@Pct(_pnl.OtherPnlIncome, _pnl.NetRevenueTotal)</td>
                             </tr>
                         }
-                        <tr style="background:#dcfce7;">
-                            <td class="font-bold" style="font-size:15px;color:#14532d;">(=) LÃI RÒNG THỰC TẾ</td>
-                            <td class="text-right font-bold" style="font-size:16px;color:#14532d;">@FormatHelpers.Vnd(_pnl.NetProfitTotal)</td>
-                            <td class="text-right font-bold" style="color:#14532d;">@Pct(_pnl.NetProfitTotal, _pnl.NetRevenueTotal)</td>
+                        <tr style="background:@(isProfit ? "#dcfce7" : "#fee2e2");">
+                            <td class="font-bold" style="font-size:15px;color:@(isProfit ? "#14532d" : "#991b1b");">
+                                @(isProfit ? "Lãi thực mang về" : "Lỗ thực trong kỳ")
+                            </td>
+                            <td class="text-right font-bold" style="font-size:16px;color:@(isProfit ? "#14532d" : "#991b1b");">
+                                @FormatHelpers.Vnd(_pnl.NetProfitTotal)
+                            </td>
+                            <td class="text-right font-bold" style="color:@(isProfit ? "#14532d" : "#991b1b");">
+                                @Pct(_pnl.NetProfitTotal, _pnl.NetRevenueTotal)
+                            </td>
                         </tr>
                     </tbody>
                 </table>
             </div>
         </section>
 
-        @* Khối 2: Biểu đồ & So sánh Buôn vs Lẻ *@
+        @* Khối 2: Khách lẻ hay Khách buôn lời hơn? *@
         <section class="card">
-            <div class="card-header">
-                <h3 class="card-title">Khách buôn vs Khách lẻ</h3>
-                <button type="button" class="btn btn-soft btn-sm" id="pnl-toggle-subgroups" @onclick="() => _showSubgroups = !_showSubgroups">
-                    @(_showSubgroups ? "Thu gọn 3 nhóm Buôn" : "Mở rộng 3 nhóm Buôn")
-                </button>
+            <div class="card-header" style="flex-wrap:wrap;gap:8px;">
+                <h3 class="card-title">Khách lẻ và Khách buôn</h3>
+                <span class="badge badge-green" id="pnl-winner-banner">
+                    @(_pnl.NetRevenueTotal > 0m ? $"{winner} lời cao hơn ({FormatHelpers.Vnd(winnerVal)})" : "Chưa có dữ liệu bán hàng")
+                </span>
             </div>
             <div class="card-body">
                 @{
                     var segItems = new List<SegmentComparisonBarDto>
                     {
-                        new("Doanh thu thuần", _pnl.RetailNetRevenue, _pnl.WholesaleNetRevenue),
-                        new("Lãi gộp", _pnl.RetailGrossProfit, _pnl.WholesaleGrossProfit),
-                        new("Lãi ròng thực tế (sau chia phí cố định)", _pnl.RetailNetProfit, _pnl.WholesaleNetProfit)
+                        new("Tiền bán thực tế", _pnl.RetailNetRevenue, _pnl.WholesaleNetRevenue),
+                        new("Tiền lời trên hàng", _pnl.RetailGrossProfit, _pnl.WholesaleGrossProfit),
+                        new("Lãi thực mang về", _pnl.RetailNetProfit, _pnl.WholesaleNetProfit)
                     };
                 }
                 <div class="mb-4">
@@ -161,92 +228,67 @@
                     <table class="data-table">
                         <thead>
                             <tr>
-                                <th>Chỉ tiêu</th>
+                                <th>So sánh nhanh</th>
                                 <th class="text-right">Khách lẻ</th>
                                 <th class="text-right">Khách buôn</th>
-                                <th class="text-right">Toàn tiệm</th>
                             </tr>
                         </thead>
                         <tbody id="pnl-compare-tbody">
                             <tr>
-                                <td class="font-semibold">Doanh thu thuần</td>
-                                <td class="text-right">@FormatHelpers.Vnd(_pnl.RetailNetRevenue) (@FormatHelpers.Qty(_pnl.RetailRevenueSharePct)%)</td>
-                                <td class="text-right">@FormatHelpers.Vnd(_pnl.WholesaleNetRevenue) (@FormatHelpers.Qty(_pnl.WholesaleRevenueSharePct)%)</td>
-                                <td class="text-right font-bold">@FormatHelpers.Vnd(_pnl.NetRevenueTotal)</td>
+                                <td>Tiền bán thực tế</td>
+                                <td class="text-right font-semibold">@FormatHelpers.Vnd(_pnl.RetailNetRevenue) <span class="text-xs text-muted">(@FormatHelpers.Qty(_pnl.RetailRevenueSharePct)%)</span></td>
+                                <td class="text-right font-semibold">@FormatHelpers.Vnd(_pnl.WholesaleNetRevenue) <span class="text-xs text-muted">(@FormatHelpers.Qty(_pnl.WholesaleRevenueSharePct)%)</span></td>
                             </tr>
                             <tr>
-                                <td>(-) Tiền vốn hàng bán</td>
-                                <td class="text-right">-@FormatHelpers.Vnd(_pnl.RetailCogs)</td>
-                                <td class="text-right">-@FormatHelpers.Vnd(_pnl.WholesaleCogs)</td>
-                                <td class="text-right">-@FormatHelpers.Vnd(_pnl.CogsTotal)</td>
+                                <td>Tiền lời trên hàng</td>
+                                <td class="text-right text-green font-semibold">@FormatHelpers.Vnd(_pnl.RetailGrossProfit)</td>
+                                <td class="text-right text-green font-semibold">@FormatHelpers.Vnd(_pnl.WholesaleGrossProfit)</td>
                             </tr>
                             <tr>
-                                <td class="font-semibold">(=) Lãi gộp</td>
-                                <td class="text-right font-semibold text-green">@FormatHelpers.Vnd(_pnl.RetailGrossProfit)</td>
-                                <td class="text-right font-semibold text-green">@FormatHelpers.Vnd(_pnl.WholesaleGrossProfit)</td>
-                                <td class="text-right font-bold text-green">@FormatHelpers.Vnd(_pnl.GrossProfitTotal)</td>
+                                <td>Chi phí &amp; hao hụt (chia theo tỷ lệ bán)</td>
+                                <td class="text-right @(retailTotalCost > 0m ? "text-red" : retailTotalCost < 0m ? "text-green" : "")">@FormatCostCell(retailTotalCost)</td>
+                                <td class="text-right @(wholesaleTotalCost > 0m ? "text-red" : wholesaleTotalCost < 0m ? "text-green" : "")">@FormatCostCell(wholesaleTotalCost)</td>
                             </tr>
-                            <tr>
-                                <td>(-) Chi phí trực tiếp phân khúc</td>
-                                <td class="text-right">-@FormatHelpers.Vnd(_pnl.DirectRetailExpense)</td>
-                                <td class="text-right">-@FormatHelpers.Vnd(_pnl.DirectWholesaleExpense)</td>
-                                <td class="text-right">-@FormatHelpers.Vnd(_pnl.DirectRetailExpense + _pnl.DirectWholesaleExpense)</td>
-                            </tr>
-                            <tr>
-                                <td>(-) Chi phí cố định chia theo doanh thu</td>
-                                <td class="text-right">-@FormatHelpers.Vnd(_pnl.SharedRetailAllocated)</td>
-                                <td class="text-right">-@FormatHelpers.Vnd(_pnl.SharedWholesaleAllocated)</td>
-                                <td class="text-right">-@FormatHelpers.Vnd(_pnl.SharedExpenseTotal)</td>
-                            </tr>
-                            <tr>
-                                <td>(+/-) Hao hụt kiểm kho &amp; trả NCC</td>
-                                <td class="text-right">@FormatHelpers.Vnd(_pnl.StockAdjRetailAllocated)</td>
-                                <td class="text-right">@FormatHelpers.Vnd(_pnl.StockAdjWholesaleAllocated)</td>
-                                <td class="text-right">@FormatHelpers.Vnd(_pnl.EffectiveStockAdj)</td>
-                            </tr>
-                            @if (_pnl.OtherPnlIncome != 0m)
-                            {
-                                <tr>
-                                    <td>(+) Thu nhập khác tính vào Lãi/Lỗ</td>
-                                    <td class="text-right">0đ</td>
-                                    <td class="text-right">0đ</td>
-                                    <td class="text-right text-green">@FormatHelpers.Vnd(_pnl.OtherPnlIncome)</td>
-                                </tr>
-                            }
                             <tr style="background:#f0fdf4;">
-                                <td class="font-bold text-green">(=) LÃI RÒNG THỰC TẾ</td>
-                                <td class="text-right font-bold text-green">@FormatHelpers.Vnd(_pnl.RetailNetProfit)</td>
-                                <td class="text-right font-bold text-green">@FormatHelpers.Vnd(_pnl.WholesaleNetProfit)</td>
-                                <td class="text-right font-bold text-green">@FormatHelpers.Vnd(_pnl.NetProfitTotal)</td>
+                                <td class="font-bold text-green">Lãi thực còn lại</td>
+                                <td class="text-right font-bold @(_pnl.RetailNetProfit < 0m ? "text-red" : "text-green")">@FormatHelpers.Vnd(_pnl.RetailNetProfit)</td>
+                                <td class="text-right font-bold @(_pnl.WholesaleNetProfit < 0m ? "text-red" : "text-green")">@FormatHelpers.Vnd(_pnl.WholesaleNetProfit)</td>
                             </tr>
                         </tbody>
                     </table>
                 </div>
 
+                <div class="mt-3" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                    <span class="text-xs text-muted">Muốn xem riêng từng nhóm Thợ, Đại lý, Khách sỉ?</span>
+                    <button type="button" class="btn btn-soft btn-sm" id="pnl-toggle-subgroups" @onclick="ToggleSubgroups">
+                        @(_showSubgroups ? "Ẩn chi tiết 3 nhóm Buôn ▲" : "Xem 3 nhóm Buôn ▼")
+                    </button>
+                </div>
+
                 @if (_showSubgroups)
                 {
-                    <div id="pnl-subgroups-box" class="mt-4">
-                        <h4 style="margin:0 0 8px;font-size:14px;">Chi tiết 3 nhóm Khách buôn (Lãi gộp trước chi phí dùng chung)</h4>
+                    <div id="pnl-subgroups-box" class="mt-3" style="padding:12px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;">
+                        <div class="text-xs text-muted mb-2">
+                            Tiền lời trên hàng của từng nhóm buôn (chưa trừ chi phí mặt bằng, điện nước chung):
+                        </div>
                         <div class="table-wrap">
                             <table class="data-table">
                                 <thead>
                                     <tr>
-                                        <th>Nhóm Buôn</th>
+                                        <th>Nhóm khách</th>
                                         <th class="text-right">Số đơn</th>
-                                        <th class="text-right">Doanh thu thuần</th>
-                                        <th class="text-right">Tiền vốn hàng</th>
-                                        <th class="text-right">Lãi gộp</th>
-                                        <th class="text-right">% Biên</th>
+                                        <th class="text-right">Tiền bán</th>
+                                        <th class="text-right">Tiền lời hàng</th>
+                                        <th class="text-right">Tỷ lệ lời</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     @foreach (var sub in _pnl.WholesaleSubgroups)
                                     {
                                         <tr>
-                                            <td>@sub.GroupName</td>
+                                            <td class="font-semibold">@sub.GroupName</td>
                                             <td class="text-right">@sub.OrderCount</td>
                                             <td class="text-right">@FormatHelpers.Vnd(sub.NetRevenue)</td>
-                                            <td class="text-right">@FormatHelpers.Vnd(sub.NetCogs)</td>
                                             <td class="text-right font-bold text-green">@FormatHelpers.Vnd(sub.GrossProfit)</td>
                                             <td class="text-right">@FormatHelpers.Qty(sub.GrossMarginPct)%</td>
                                         </tr>
@@ -272,9 +314,12 @@
 
     protected override async Task OnInitializedAsync()
     {
+        using var _ = ShellNotifier.TrackPageLoad();
         (_fromDate, _toDate) = ReportService.ResolvePeriodRange(_period);
         await LoadPnlAsync();
     }
+
+    private void ToggleSubgroups() => _showSubgroups = !_showSubgroups;
 
     private async Task SetPeriodAsync(string period)
     {
@@ -325,7 +370,7 @@
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            ShellNotifier.ShowToast($"Không thể tải Báo cáo Lãi/Lỗ: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể tải Báo cáo Lãi/Lỗ."), "error");
         }
     }
 
@@ -338,4 +383,9 @@
         var val = Math.Round((part / netRev) * 100m, 1, MidpointRounding.AwayFromZero);
         return $"{FormatHelpers.Qty(val)}%";
     }
+
+    private static string FormatCostCell(decimal cost) =>
+        cost > 0m ? $"-{FormatHelpers.Vnd(cost)}"
+        : cost < 0m ? $"+{FormatHelpers.Vnd(Math.Abs(cost))}"
+        : "0đ";
 }

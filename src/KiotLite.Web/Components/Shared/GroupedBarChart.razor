@@ -30,67 +30,112 @@ else
     var totalBarsW = (3m * barW) + 8m;
 
     <div style="display:flex;flex-wrap:wrap;gap:14px;margin-bottom:8px;font-size:12.5px;">
-        <span style="display:inline-flex;align-items:center;gap:6px;"><span style="width:10px;height:10px;border-radius:3px;background:#16a34a;display:inline-block;"></span>Doanh thu</span>
-        <span style="display:inline-flex;align-items:center;gap:6px;"><span style="width:10px;height:10px;border-radius:3px;background:#0284c7;display:inline-block;"></span>Lãi gộp</span>
+        <span style="display:inline-flex;align-items:center;gap:6px;"><span style="width:10px;height:10px;border-radius:3px;background:#16a34a;display:inline-block;"></span>Tiền bán</span>
+        <span style="display:inline-flex;align-items:center;gap:6px;"><span style="width:10px;height:10px;border-radius:3px;background:#0284c7;display:inline-block;"></span>Tiền lời</span>
         <span style="display:inline-flex;align-items:center;gap:6px;"><span style="width:10px;height:10px;border-radius:3px;background:#f59e0b;display:inline-block;"></span>Chi phí</span>
     </div>
 
-    <svg viewBox="0 0 640 230" style="width:100%;height:auto;display:block;">
-        @for (var g = 0; g <= 4; g++)
+    <div class="kiot-chart-wrap" @onmouseleave="() => _hoveredIdx = null">
+        @if (_hoveredIdx.HasValue && _hoveredIdx.Value >= 0 && _hoveredIdx.Value < Buckets.Count)
         {
-            var gy = padT + plotH - ((plotH * g) / 4m);
-            var tickRaw = (maxVal * g) / 4m;
-            var tickLabel = maxVal >= 4_000_000m
-                ? $"{MoneyMath.RoundVnd(tickRaw / 1_000_000m):0}tr"
-                : tickRaw == 0m
-                    ? "0"
-                    : tickRaw >= 1_000_000m
-                        ? $"{(tickRaw / 1_000_000m):0.##}tr"
-                        : $"{MoneyMath.RoundVnd(tickRaw / 1_000m):0}k";
-            <line x1="@Svg(padL)" y1="@Svg(gy)" x2="@Svg(w - padR)" y2="@Svg(gy)" stroke="#e2e8f0" stroke-dasharray="3 3" />
-            @RenderSvgText(Svg(padL - 8m), Svg(gy + 4m), "end", "#64748b", "11", null, tickLabel)
+            var hb = Buckets[_hoveredIdx.Value];
+            var hcx = padL + (_hoveredIdx.Value * groupW) + (groupW / 2m);
+            var rawPct = (hcx / w) * 100m;
+            var leftPct = Math.Clamp(rawPct, 16m, 84m);
+            <div class="kiot-chart-tooltip" style="left:@($"{leftPct.ToString("0.0", CultureInfo.InvariantCulture)}%");">
+                <div style="font-weight:700;margin-bottom:5px;border-bottom:1px solid rgba(255,255,255,0.16);padding-bottom:3px;">@hb.Label</div>
+                <div style="display:flex;justify-content:space-between;gap:12px;">
+                    <span style="color:#86efac;">Tiền bán</span>
+                    <strong>@FormatHelpers.Vnd(hb.Revenue)</strong>
+                </div>
+                <div style="display:flex;justify-content:space-between;gap:12px;margin-top:2px;">
+                    <span style="color:#7dd3fc;">Tiền lời</span>
+                    <strong>@FormatHelpers.Vnd(hb.GrossProfit)</strong>
+                </div>
+                <div style="display:flex;justify-content:space-between;gap:12px;margin-top:2px;">
+                    <span style="color:#fcd34d;">Chi phí</span>
+                    <strong>@FormatHelpers.Vnd(hb.Expense)</strong>
+                </div>
+            </div>
         }
 
-        @for (var idx = 0; idx < Buckets.Count; idx++)
-        {
-            var b = Buckets[idx];
-            var cx = padL + (idx * groupW) + (groupW / 2m);
-            var startX = cx - (totalBarsW / 2m);
-
-            var values = new (string Name, string Color, decimal Val)[]
+        <svg viewBox="0 0 640 230" style="width:100%;height:auto;display:block;overflow:visible;">
+            @for (var g = 0; g <= 4; g++)
             {
-                ("Doanh thu", "#16a34a", Math.Max(0m, b.Revenue)),
-                ("Lãi gộp", "#0284c7", Math.Max(0m, b.GrossProfit)),
-                ("Chi phí", "#f59e0b", Math.Max(0m, b.Expense))
-            };
-
-            for (var sIdx = 0; sIdx < values.Length; sIdx++)
-            {
-                var (sName, sColor, val) = values[sIdx];
-                var bh = Math.Max(2m, (val / maxVal) * plotH);
-                var bx = startX + (sIdx * (barW + 4m));
-                var by = padT + plotH - bh;
-                var delayMs = (idx * 35) + (sIdx * 18);
-
-                <rect class="kiot-chart-bar"
-                      style="animation-delay:@($"{delayMs}ms");"
-                      x="@Svg(bx)"
-                      y="@Svg(by)"
-                      width="@Svg(barW)"
-                      height="@Svg(bh)"
-                      rx="4"
-                      fill="@sColor">
-                    <title>@($"{b.Label} — {sName}: {FormatHelpers.Vnd(val)}")</title>
-                </rect>
+                var gy = padT + plotH - ((plotH * g) / 4m);
+                var tickRaw = (maxVal * g) / 4m;
+                var tickLabel = maxVal >= 4_000_000m
+                    ? $"{MoneyMath.RoundVnd(tickRaw / 1_000_000m):0}tr"
+                    : tickRaw == 0m
+                        ? "0"
+                        : tickRaw >= 1_000_000m
+                            ? $"{(tickRaw / 1_000_000m):0.##}tr"
+                            : $"{MoneyMath.RoundVnd(tickRaw / 1_000m):0}k";
+                <line x1="@Svg(padL)" y1="@Svg(gy)" x2="@Svg(w - padR)" y2="@Svg(gy)" stroke="#e2e8f0" stroke-dasharray="3 3" />
+                @RenderSvgText(Svg(padL - 8m), Svg(gy + 4m), "end", "#64748b", "11", null, tickLabel)
             }
 
-            @RenderSvgText(Svg(cx), Svg(h - 10m), "middle", "#475569", "11.5", "600", b.Label)
-        }
-    </svg>
+            @for (var idx = 0; idx < Buckets.Count; idx++)
+            {
+                var groupIndex = idx;
+                var b = Buckets[groupIndex];
+                var cx = padL + (groupIndex * groupW) + (groupW / 2m);
+                var colX = padL + (groupIndex * groupW);
+                var startX = cx - (totalBarsW / 2m);
+                var isHovered = _hoveredIdx == groupIndex;
+
+                var values = new (string Name, string Color, decimal Val)[]
+                {
+                    ("Tiền bán", "#16a34a", Math.Max(0m, b.Revenue)),
+                    ("Tiền lời", "#0284c7", Math.Max(0m, b.GrossProfit)),
+                    ("Chi phí", "#f59e0b", Math.Max(0m, b.Expense))
+                };
+
+                <g class="kiot-chart-group @(isHovered ? "hovered" : "")"
+                   @onmouseenter="() => _hoveredIdx = groupIndex"
+                   @onclick="() => ToggleHovered(groupIndex)">
+                    <rect class="kiot-chart-col-bg"
+                          x="@Svg(colX + 2m)"
+                          y="@Svg(padT - 4m)"
+                          width="@Svg(Math.Max(10m, groupW - 4m))"
+                          height="@Svg(plotH + 28m)"
+                          rx="8" />
+
+                    @for (var sIdx = 0; sIdx < values.Length; sIdx++)
+                    {
+                        var (sName, sColor, val) = values[sIdx];
+                        var bh = Math.Max(3m, (val / maxVal) * plotH);
+                        var bx = startX + (sIdx * (barW + 4m));
+                        var by = padT + plotH - bh;
+                        var delayMs = (groupIndex * 35) + (sIdx * 18);
+
+                        <g class="kiot-bar-wrap">
+                            <rect class="kiot-chart-bar"
+                                  style="animation-delay:@($"{delayMs}ms");"
+                                  x="@Svg(bx)"
+                                  y="@Svg(by)"
+                                  width="@Svg(barW)"
+                                  height="@Svg(bh)"
+                                  rx="4"
+                                  fill="@sColor">
+                                <title>@($"{b.Label} — {sName}: {FormatHelpers.Vnd(val)}")</title>
+                            </rect>
+                        </g>
+                    }
+
+                    @RenderSvgText(Svg(cx), Svg(h - 10m), "middle", isHovered ? "#15803d" : "#475569", "11.5", isHovered ? "700" : "600", b.Label)
+                </g>
+            }
+        </svg>
+    </div>
 }
 
 @code {
     [Parameter] public IReadOnlyList<ChartBucketDto> Buckets { get; set; } = [];
+    private int? _hoveredIdx;
+
+    private void ToggleHovered(int idx) =>
+        _hoveredIdx = _hoveredIdx == idx ? null : idx;
 
     private static string Svg(decimal v) => v.ToString("0.0", CultureInfo.InvariantCulture);
 

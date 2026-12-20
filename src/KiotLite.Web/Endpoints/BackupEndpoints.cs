@@ -32,12 +32,13 @@ public static class BackupEndpoints
                 return Results.BadRequest(new
                 {
                     success = false,
-                    error = new { code = DomainErrorCodes.ValidationError, message = "Phiên xác thực đã hết hạn. Vui lòng tải lại trang và thử lại." }
+                    error = new { code = DomainErrorCodes.ValidationError, message = "Hết thời gian đăng nhập. Vui lòng tải lại trang và thử lại." }
                 });
             }
 
-            var backup = await backupService.CreateBackupAsync(ct);
-            return Results.File(backup.Bytes, "application/gzip", backup.FileName);
+            var backup = await backupService.CreateBackupStreamAsync(ct);
+            httpContext.Response.RegisterForDisposeAsync(backup);
+            return Results.File(backup.Stream, "application/gzip", backup.FileName);
         }).RequireAuthorization();
 
         app.MapPost("/api/v1/backup/restore", async (
@@ -55,7 +56,7 @@ public static class BackupEndpoints
                 return Results.BadRequest(new
                 {
                     success = false,
-                    error = new { code = DomainErrorCodes.ValidationError, message = "Phiên xác thực đã hết hạn. Vui lòng tải lại trang và thử lại." }
+                    error = new { code = DomainErrorCodes.ValidationError, message = "Hết thời gian đăng nhập. Vui lòng tải lại trang và thử lại." }
                 });
             }
 
@@ -64,7 +65,7 @@ public static class BackupEndpoints
                 return Results.BadRequest(new
                 {
                     success = false,
-                    error = new { code = DomainErrorCodes.ValidationError, message = "Yêu cầu upload tệp dạng multipart/form-data." }
+                    error = new { code = DomainErrorCodes.ValidationError, message = "Yêu cầu gửi tệp chưa đúng định dạng." }
                 });
             }
 
@@ -75,7 +76,7 @@ public static class BackupEndpoints
                 return Results.BadRequest(new
                 {
                     success = false,
-                    error = new { code = DomainErrorCodes.ValidationError, message = "Vui lòng chọn tệp sao lưu (.tar.gz)." }
+                    error = new { code = DomainErrorCodes.ValidationError, message = "Vui lòng chọn tệp sao lưu." }
                 });
             }
 
@@ -84,7 +85,7 @@ public static class BackupEndpoints
                 return Results.BadRequest(new
                 {
                     success = false,
-                    error = new { code = DomainErrorCodes.ValidationError, message = "Tệp sao lưu vượt quá giới hạn 200 MB." }
+                    error = new { code = DomainErrorCodes.ValidationError, message = "Tệp sao lưu lớn hơn mức cho phép (tối đa 200 MB)." }
                 });
             }
 

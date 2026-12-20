@@ -40,12 +40,12 @@ public sealed class HttpAuthFlowTests(PostgresTestFixture fixture)
             var unauthError = await client.GetAsync("/Error");
             var errHtml = await unauthError.Content.ReadAsStringAsync();
             Assert.DoesNotContain("kiot-header", errHtml);
-            Assert.DoesNotContain("kiot-mobile-drawer", errHtml);
+            Assert.DoesNotContain("kiot-bottom-nav", errHtml);
 
             var unauth404 = await client.GetAsync("/nonexistent-route-404");
             var html404 = await unauth404.Content.ReadAsStringAsync();
             Assert.DoesNotContain("kiot-header", html404);
-            Assert.DoesNotContain("kiot-mobile-drawer", html404);
+            Assert.DoesNotContain("kiot-bottom-nav", html404);
 
             // 1c. POST /auth/login without antiforgery token redirects to /login?err=csrf
             var csrfLogin = await client.PostAsync("/auth/login", new FormUrlEncodedContent(new Dictionary<string, string>
@@ -71,7 +71,7 @@ public sealed class HttpAuthFlowTests(PostgresTestFixture fixture)
             var loginHtml = await loginPage.Content.ReadAsStringAsync();
             Assert.Contains("login-shell", loginHtml);
             Assert.Contains("toggle-pw-btn", loginHtml);
-            Assert.Contains("btn-login-pos", loginHtml);
+            Assert.DoesNotContain("btn-login-pos", loginHtml);
             Assert.DoesNotContain("Mở khóa (Demo)", loginHtml);
 
             var loginToken = ExtractAntiforgeryToken(loginHtml);
@@ -124,13 +124,15 @@ public sealed class HttpAuthFlowTests(PostgresTestFixture fixture)
             Assert.Contains("kiot-global-search-input", dashHtml);
             Assert.Contains("kiot-bell-btn", dashHtml);
             Assert.Contains("Chủ cửa hàng", dashHtml);
-            Assert.Contains("kiot-mobile-drawer", dashHtml);
+            Assert.DoesNotContain("kiot-mobile-drawer", dashHtml);
+            Assert.Contains("href=\"/menu\"", dashHtml);
             Assert.Contains("kiot-bottom-nav", dashHtml);
             Assert.Contains("components-reconnect-modal", dashHtml);
 
             // 8. Authenticated access to Phase 1, 2 & 3 screens
             foreach (var path in new[]
                      {
+                         "/menu",
                          "/settings",
                          "/products",
                          "/products/create",
@@ -143,7 +145,10 @@ public sealed class HttpAuthFlowTests(PostgresTestFixture fixture)
                          "/suppliers",
                          "/cashbook",
                          "/reports/pnl",
-                         "/reports/other"
+                         "/reports/other",
+                         "/notifications",
+                         "/settings/guide",
+                         "/guide"
                      })
             {
                 var pageResp = await client.GetAsync(path);
@@ -195,6 +200,17 @@ public sealed class HttpAuthFlowTests(PostgresTestFixture fixture)
             Assert.Equal("application/pdf", pdfResp.Content.Headers.ContentType?.MediaType);
             var pdfBytes = await pdfResp.Content.ReadAsByteArrayAsync();
             Assert.StartsWith("%PDF-", System.Text.Encoding.ASCII.GetString(pdfBytes, 0, 5));
+
+            // Regression: /purchases?tab=return must still render 200 OK after products exist in DB
+            var purchasesReturnAfterSeed = await client.GetAsync("/purchases?tab=return");
+            Assert.Equal(HttpStatusCode.OK, purchasesReturnAfterSeed.StatusCode);
+
+            // Guide PDF endpoint returns 200 application/pdf
+            var guidePdfResp = await client.GetAsync("/api/v1/guide/pdf");
+            Assert.Equal(HttpStatusCode.OK, guidePdfResp.StatusCode);
+            Assert.Equal("application/pdf", guidePdfResp.Content.Headers.ContentType?.MediaType);
+            var guidePdfBytes = await guidePdfResp.Content.ReadAsByteArrayAsync();
+            Assert.StartsWith("%PDF-", System.Text.Encoding.ASCII.GetString(guidePdfBytes, 0, 5));
 
             // File proxy blocks unsafe path traversal & requires auth
             var traversalResp = await client.GetAsync("/api/files/products/..%2Fsecret.webp");

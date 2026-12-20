@@ -46,6 +46,7 @@ public class CashTransaction
     public long? PairTxId { get; set; }
     public bool IsReversed { get; set; }
     public string? Note { get; set; }
+    public string SearchText { get; set; } = string.Empty;
     public DateTimeOffset CreatedAt { get; set; }
 
     public FundAccount FundAccount { get; set; } = null!;

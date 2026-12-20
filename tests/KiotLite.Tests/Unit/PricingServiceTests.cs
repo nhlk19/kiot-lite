@@ -105,4 +105,24 @@ public sealed class PricingServiceTests
         Assert.Equal(80_000m, res.UnitPrice);
         Assert.Equal(PriceRuleTypes.CustomerCustom, res.PriceRuleType);
     }
+
+    [Fact]
+    public void EvaluateBestPrice_IgnoresZeroPercentDiscountCandidatesWhenBasePriceIsZero()
+    {
+        var res = PricingService.EvaluateBestPrice(new PriceEvaluationInput(
+            RetailPrice: 0m,
+            GroupFixedPrice: null,
+            CustomerCustomPrice: 150_000m,
+            CustomerFixedDiscountPct: 10m,
+            CustomerGroupId: 2,
+            IsRetailGroup: false,
+            Qty: 10m,
+            Tiers:
+            [
+                new TierPriceRuleInput(TargetGroupId: null, MinQty: 5m, "Giảm 10%", TierDiscountTypes.PercentOff, 10m)
+            ]));
+
+        Assert.Equal(150_000m, res.UnitPrice);
+        Assert.Equal(PriceRuleTypes.CustomerCustom, res.PriceRuleType);
+    }
 }

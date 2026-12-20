@@ -69,7 +69,7 @@ public static class ExportEndpoints
                 return Results.BadRequest(new
                 {
                     success = false,
-                    error = new { code = DomainErrorCodes.ValidationError, message = "Định dạng ngày không hợp lệ (cần yyyy-MM-dd)." }
+                    error = new { code = DomainErrorCodes.ValidationError, message = "Ngày không hợp lệ." }
                 });
             }
 
@@ -83,7 +83,7 @@ public static class ExportEndpoints
                     PnlFilter: string.IsNullOrWhiteSpace(pnlFilter) ? "ALL" : pnlFilter,
                     FromDate: fromDate,
                     ToDate: toDate,
-                    MaxRows: 5000),
+                    MaxRows: 50_000),
                 format ?? "xlsx",
                 ct);
 
@@ -109,7 +109,7 @@ public static class ExportEndpoints
                 return Results.BadRequest(new
                 {
                     success = false,
-                    error = new { code = DomainErrorCodes.ValidationError, message = "Định dạng ngày không hợp lệ (cần yyyy-MM-dd)." }
+                    error = new { code = DomainErrorCodes.ValidationError, message = "Ngày không hợp lệ." }
                 });
             }
 
@@ -145,12 +145,18 @@ public static class ExportEndpoints
                     return Results.BadRequest(new
                     {
                         success = false,
-                        error = new { code = DomainErrorCodes.ValidationError, message = $"Loại báo cáo '{type}' không được hỗ trợ." }
+                        error = new { code = DomainErrorCodes.ValidationError, message = "Loại báo cáo này chưa được hỗ trợ." }
                     });
             }
 
             var contentType = file.IsCsv ? CsvContentType : XlsxContentType;
             return Results.File(file.Bytes, contentType, file.FileName);
+        }).RequireAuthorization();
+
+        app.MapGet("/api/v1/guide/pdf", (PrintExportService exportService) =>
+        {
+            var pdf = exportService.GenerateUserGuidePdf();
+            return Results.File(pdf.Bytes, "application/pdf", pdf.FileName);
         }).RequireAuthorization();
 
         return app;

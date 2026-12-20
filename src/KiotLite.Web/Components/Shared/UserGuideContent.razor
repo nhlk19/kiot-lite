@@ -1,0 +1,439 @@
+@using System.Globalization
+@implements IDisposable
+@inject ShellStateNotifier ShellNotifier
+@inject IJSRuntime JS
+
+<div class="guide-shell">
+    <div class="guide-toolbar card card-body mb-4">
+        <div class="guide-toolbar-row">
+            <div class="filter-search" style="flex:1;min-width:220px;">
+                <span><KiotIcon Name="search" Size="16" /></span>
+                <input class="input"
+                       id="guide-search-input"
+                       type="search"
+                       placeholder="Tìm nhanh (VD: nhap hang, tra no, kiem kho, gui zalo...)"
+                       value="@_search"
+                       @oninput="OnSearchInput" />
+            </div>
+            <div class="flex items-center gap-2 flex-wrap">
+                <button type="button" class="btn btn-outline btn-sm" id="guide-toggle-lookup-btn" @onclick="() => _showLookup = !_showLookup">
+                    @(_showLookup ? "Thu gọn tra cứu" : "Hiện bảng tra cứu")
+                </button>
+                @if (ShowPrintButton)
+                {
+                    <a class="btn btn-soft btn-sm" id="guide-download-pdf-btn" href="/api/v1/guide/pdf" download>
+                        <KiotIcon Name="download" Size="15" />
+                        <span>Tải PDF</span>
+                    </a>
+                    <button type="button" class="btn btn-outline btn-sm hide-mobile" id="guide-print-btn" @onclick="PrintGuideAsync">
+                        <KiotIcon Name="printer" Size="15" />
+                        <span>In tài liệu</span>
+                    </button>
+                }
+            </div>
+        </div>
+        <div class="text-xs text-muted" style="margin-top:6px;">
+            Mẹo: Rê chuột (hoặc chạm) vào số <strong>① ② ③</strong> ở các bước để tô đỏ đúng vị trí tương ứng trên ảnh bên dưới.
+        </div>
+    </div>
+
+    @if (_showLookup)
+    {
+        <section class="card mb-4" id="guide-quick-lookup">
+            <div class="card-header">
+                <h2 class="card-title" style="font-size:16px;">Muốn làm gì → Vào đâu?</h2>
+                <span class="badge badge-green">@FilteredLookups.Count mục</span>
+            </div>
+            <div class="card-body" style="padding:10px 14px;">
+                @if (FilteredLookups.Count == 0)
+                {
+                    <div class="text-sm text-muted" style="padding:10px 4px;">
+                        Không tìm thấy mục khớp với "<strong>@_search</strong>".
+                    </div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="data-table guide-lookup-table">
+                            <thead>
+                                <tr>
+                                    <th>Việc cần làm</th>
+                                    <th>Vào menu</th>
+                                    <th class="text-right">Thao tác</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var item in FilteredLookups)
+                                {
+                                    <tr>
+                                        <td class="font-medium">@item.Need</td>
+                                        <td>
+                                            <button type="button"
+                                                    class="btn btn-ghost btn-sm"
+                                                    style="padding:3px 8px;min-height:26px;color:var(--brand-700);font-weight:600;"
+                                                    @onclick="() => ScrollToSectionAsync(item.SectionId)">
+                                                @item.MenuPath
+                                            </button>
+                                        </td>
+                                        <td class="text-right">
+                                            <a class="btn btn-soft btn-sm" href="@item.Href" style="min-height:28px;padding:4px 10px;">Mở →</a>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </section>
+    }
+
+    <div class="guide-layout">
+        <aside class="guide-toc card card-body" id="guide-toc-aside" aria-label="Mục lục hướng dẫn">
+            <div class="text-xs font-bold text-muted guide-toc-heading" style="text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px;">
+                Các luồng (@FilteredSections.Count)
+            </div>
+            <div class="guide-toc-list" id="guide-toc-list">
+                @foreach (var sec in UserGuideData.Sections)
+                {
+                    var isMatch = FilteredSections.Any(x => x.Id == sec.Id);
+                    if (!isMatch) continue;
+                    var isActive = _activeSectionId == sec.Id;
+                    <button type="button"
+                            id="guide-toc-btn-@sec.Id"
+                            data-section-id="@sec.Id"
+                            class="guide-toc-btn @(isActive ? "active" : "")"
+                            @onclick="() => ScrollToSectionAsync(sec.Id)">
+                        @sec.NavTitle
+                    </button>
+                }
+            </div>
+        </aside>
+
+        <div class="guide-sections">
+            @if (FilteredSections.Count == 0)
+            {
+                <div class="card card-body" style="text-align:center;padding:28px 16px;">
+                    <div class="font-bold mb-1">Không tìm thấy hướng dẫn phù hợp</div>
+                    <div class="text-sm text-muted mb-3">Thử từ khóa khác hoặc xem lại toàn bộ.</div>
+                    <div>
+                        <button type="button" class="btn btn-soft btn-sm" @onclick="ClearSearch">Xem tất cả</button>
+                    </div>
+                </div>
+            }
+            else
+            {
+                @foreach (var sec in FilteredSections)
+                {
+                    <article class="card guide-section-card @(_activeSectionId == sec.Id ? "is-focused" : "")"
+                             id="guide-sec-@sec.Id"
+                             data-section-id="@sec.Id">
+                        <div class="card-header" style="gap:12px;flex-wrap:wrap;">
+                            <div>
+                                <h2 class="card-title" style="font-size:17px;">@sec.Title</h2>
+                                <div class="text-xs text-muted" style="margin-top:2px;">
+                                    <strong>Vào:</strong> @sec.WhereToGo
+                                </div>
+                            </div>
+                            <a class="btn btn-soft btn-sm" href="@sec.TargetHref">@sec.TargetLabel →</a>
+                        </div>
+
+                        <div class="card-body">
+                            <p class="guide-summary">@sec.Summary</p>
+
+                            <div class="guide-block-heading">Các bước thực hiện (trỏ vào số để tô đỏ vị trí trên ảnh)</div>
+                            <div class="guide-steps-list">
+                                @foreach (var step in sec.Steps)
+                                {
+                                    var isStepHot = IsStepHighlighted(sec.Id, step.Number);
+                                    <div class="guide-step-row @(isStepHot ? "is-hot" : "")"
+                                         data-step-num="@step.Number"
+                                         @onmouseenter="() => SetHoveredStep(sec.Id, step.Number)"
+                                         @onmouseleave="() => ClearHoveredStep(sec.Id, step.Number)"
+                                         @onclick="() => TogglePinnedStep(sec.Id, step.Number)">
+                                        <span class="guide-step-num">@step.Number</span>
+                                        <div class="guide-step-text">
+                                            <strong>@step.Action:</strong> @step.Detail
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+
+                            <div class="guide-callouts-row">
+                                @if (!string.IsNullOrWhiteSpace(sec.Example))
+                                {
+                                    <div class="guide-callout guide-callout-example">
+                                        <div class="guide-callout-title">Ví dụ</div>
+                                        <div>@sec.Example</div>
+                                    </div>
+                                }
+
+                                @if (!string.IsNullOrWhiteSpace(sec.Tip))
+                                {
+                                    <div class="guide-callout guide-callout-tip">
+                                        <div class="guide-callout-title">Lưu ý</div>
+                                        <div>@sec.Tip</div>
+                                    </div>
+                                }
+                            </div>
+
+                            @if (sec.Screenshots.Count > 0)
+                            {
+                                var shotGridCls = sec.Screenshots.Count == 1 ? "guide-shot-grid single" : "guide-shot-grid";
+                                <div class="guide-block-heading" style="margin-top:14px;">Ảnh minh họa theo số bước (bấm để phóng to)</div>
+                                <div class="@shotGridCls">
+                                    @foreach (var shot in sec.Screenshots)
+                                    {
+                                        <div class="guide-shot-card" @onclick="() => OpenLightbox(sec.Id, shot)">
+                                            <div class="guide-shot-thumb-wrap">
+                                                <img src="@shot.ImageUrl" alt="@shot.AltText" loading="lazy" />
+                                                @foreach (var spot in shot.Spots)
+                                                {
+                                                    var isSpotHot = IsStepHighlighted(sec.Id, spot.StepNumber);
+                                                    <div class="guide-hotspot-box @(isSpotHot ? "is-hot" : "")"
+                                                         style="@SpotBoxStyle(spot)"
+                                                         @onmouseenter="() => SetHoveredStep(sec.Id, spot.StepNumber)"
+                                                         @onmouseleave="() => ClearHoveredStep(sec.Id, spot.StepNumber)">
+                                                    </div>
+                                                    <span class="guide-hotspot-badge @(isSpotHot ? "is-hot" : "")"
+                                                          style="@SpotBadgeStyle(spot)"
+                                                          @onmouseenter="() => SetHoveredStep(sec.Id, spot.StepNumber)"
+                                                          @onmouseleave="() => ClearHoveredStep(sec.Id, spot.StepNumber)">
+                                                        @spot.StepNumber
+                                                    </span>
+                                                }
+                                                <span class="guide-shot-zoom-badge">
+                                                    <KiotIcon Name="zoomIn" Size="14" /> Phóng to
+                                                </span>
+                                            </div>
+                                            <div class="guide-shot-caption">@shot.Caption</div>
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    </article>
+                }
+            }
+        </div>
+    </div>
+</div>
+
+@if (_lightboxShot is not null)
+{
+    <div class="modal-backdrop open guide-lightbox-backdrop" id="guide-lightbox-modal" @onclick="CloseLightbox">
+        <div class="modal modal-xl" role="dialog" aria-modal="true" @onclick:stopPropagation="true">
+            <div class="modal-header">
+                <h3 class="modal-title" style="font-size:15px;">@_lightboxShot.Caption</h3>
+                <button type="button" class="btn btn-ghost btn-sm" @onclick="CloseLightbox">✕</button>
+            </div>
+            <div class="modal-body" style="padding:12px;background:#f8fafc;text-align:center;">
+                <div class="guide-lightbox-stage">
+                    <img src="@_lightboxShot.ImageUrl"
+                         alt="@_lightboxShot.AltText"
+                         class="guide-lightbox-img" />
+                    @if (_lightboxSectionId is not null)
+                    {
+                        @foreach (var spot in _lightboxShot.Spots)
+                        {
+                            var isSpotHot = IsStepHighlighted(_lightboxSectionId, spot.StepNumber);
+                            <div class="guide-hotspot-box @(isSpotHot ? "is-hot" : "")"
+                                 style="@SpotBoxStyle(spot)"
+                                 @onmouseenter="() => SetHoveredStep(_lightboxSectionId, spot.StepNumber)"
+                                 @onmouseleave="() => ClearHoveredStep(_lightboxSectionId, spot.StepNumber)">
+                            </div>
+                            <span class="guide-hotspot-badge @(isSpotHot ? "is-hot" : "")"
+                                  style="@SpotBadgeStyle(spot)"
+                                  @onmouseenter="() => SetHoveredStep(_lightboxSectionId, spot.StepNumber)"
+                                  @onmouseleave="() => ClearHoveredStep(_lightboxSectionId, spot.StepNumber)">
+                                @spot.StepNumber
+                            </span>
+                        }
+                    }
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-primary" @onclick="CloseLightbox">Đóng</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public string? InitialSection { get; set; }
+    [Parameter] public bool ShowPrintButton { get; set; } = true;
+
+    private string _search = string.Empty;
+    private bool _showLookup = true;
+    private string _activeSectionId = UserGuideData.Sections[0].Id;
+    private (string SectionId, int StepNumber)? _hoveredStep;
+    private (string SectionId, int StepNumber)? _pinnedStep;
+    private string? _lightboxSectionId;
+    private GuideScreenshot? _lightboxShot;
+    private string? _lastScrolledSection;
+    private DotNetObjectReference<UserGuideContent>? _dotNetRef;
+    private bool _scrollspyRegistered;
+    private bool _disposed;
+
+    private string NormalizedQuery => UserGuideData.NormalizeForSearch(_search);
+
+    private IReadOnlyList<GuideQuickLookup> FilteredLookups =>
+        UserGuideData.QuickLookups
+            .Where(item => UserGuideData.MatchesQuery(item, NormalizedQuery))
+            .ToList();
+
+    private IReadOnlyList<GuideSection> FilteredSections =>
+        UserGuideData.Sections
+            .Where(sec => UserGuideData.MatchesQuery(sec, NormalizedQuery))
+            .ToList();
+
+    protected override void OnInitialized()
+    {
+        ShellNotifier.EscapePressed += OnEscapePressed;
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (!string.IsNullOrWhiteSpace(InitialSection)
+            && UserGuideData.Sections.Any(s => string.Equals(s.Id, InitialSection, StringComparison.OrdinalIgnoreCase)))
+        {
+            _activeSectionId = UserGuideData.Sections
+                .First(s => string.Equals(s.Id, InitialSection, StringComparison.OrdinalIgnoreCase)).Id;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_scrollspyRegistered)
+        {
+            try
+            {
+                _dotNetRef ??= DotNetObjectReference.Create(this);
+                await JS.InvokeVoidAsync("kiotInterop.registerGuideScrollspy", _dotNetRef);
+                _scrollspyRegistered = true;
+            }
+            catch
+            {
+                // Ignore transient JS interop disconnect
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(InitialSection)
+            && !string.Equals(_lastScrolledSection, InitialSection, StringComparison.OrdinalIgnoreCase))
+        {
+            _lastScrolledSection = InitialSection;
+            try
+            {
+                await JS.InvokeVoidAsync("kiotInterop.scrollToElement", $"guide-sec-{_activeSectionId}");
+            }
+            catch
+            {
+                // Ignore transient JS interop disconnect
+            }
+        }
+    }
+
+    [JSInvokable]
+    public Task OnScrollActiveSectionChanged(string sectionId)
+    {
+        if (_disposed || string.IsNullOrWhiteSpace(sectionId) || _activeSectionId == sectionId)
+            return Task.CompletedTask;
+
+        _activeSectionId = sectionId;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    private bool IsStepHighlighted(string sectionId, int stepNumber) =>
+        (_hoveredStep is { } h && h.SectionId == sectionId && h.StepNumber == stepNumber)
+        || (_pinnedStep is { } p && p.SectionId == sectionId && p.StepNumber == stepNumber);
+
+    private void SetHoveredStep(string sectionId, int stepNumber) =>
+        _hoveredStep = (sectionId, stepNumber);
+
+    private void ClearHoveredStep(string sectionId, int stepNumber)
+    {
+        if (_hoveredStep is { } h && h.SectionId == sectionId && h.StepNumber == stepNumber)
+            _hoveredStep = null;
+    }
+
+    private void TogglePinnedStep(string sectionId, int stepNumber)
+    {
+        if (_pinnedStep is { } p && p.SectionId == sectionId && p.StepNumber == stepNumber)
+            _pinnedStep = null;
+        else
+            _pinnedStep = (sectionId, stepNumber);
+    }
+
+    private static string SpotBoxStyle(GuideCalloutSpot s) => string.Create(
+        CultureInfo.InvariantCulture,
+        $"left:{s.LeftPct:0.##}%;top:{s.TopPct:0.##}%;width:{s.WidthPct:0.##}%;height:{s.HeightPct:0.##}%;");
+
+    private static string SpotBadgeStyle(GuideCalloutSpot s) => string.Create(
+        CultureInfo.InvariantCulture,
+        $"left:{s.BadgeXPct:0.##}%;top:{s.BadgeYPct:0.##}%;");
+
+    private void OnSearchInput(ChangeEventArgs e)
+    {
+        _search = e.Value?.ToString() ?? string.Empty;
+    }
+
+    private void ClearSearch()
+    {
+        _search = string.Empty;
+    }
+
+    private async Task ScrollToSectionAsync(string sectionId)
+    {
+        _activeSectionId = sectionId;
+        try
+        {
+            await JS.InvokeVoidAsync("kiotInterop.scrollToElement", $"guide-sec-{sectionId}");
+        }
+        catch
+        {
+            // Ignore transient JS interop disconnect
+        }
+    }
+
+    private void OpenLightbox(string sectionId, GuideScreenshot shot)
+    {
+        _lightboxSectionId = sectionId;
+        _lightboxShot = shot;
+    }
+
+    private void CloseLightbox()
+    {
+        _lightboxShot = null;
+        _lightboxSectionId = null;
+    }
+
+    private async Task PrintGuideAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("kiotInterop.printGuide");
+        }
+        catch
+        {
+            // Ignore
+        }
+    }
+
+    private void OnEscapePressed()
+    {
+        if (_disposed || _lightboxShot is null) return;
+        CloseLightbox();
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        ShellNotifier.EscapePressed -= OnEscapePressed;
+        if (_scrollspyRegistered)
+        {
+            _ = JS.InvokeVoidAsync("kiotInterop.unregisterGuideScrollspy").AsTask().ContinueWith(_ => { });
+        }
+        _dotNetRef?.Dispose();
+    }
+}

@@ -5,16 +5,15 @@
 @inject SettingsService SettingsService
 @inject ShellStateNotifier ShellNotifier
 
-<PageTitle>Báo cáo Kho &amp; Công nợ — kiot</PageTitle>
+<PageTitle>Báo cáo Kho &amp; Sổ nợ — Kiot</PageTitle>
 
 <div class="page-header">
     <div class="page-title-wrap">
-        <h1>Báo cáo Kho &amp; Công nợ</h1>
+        <h1>Báo cáo Kho &amp; Sổ nợ</h1>
     </div>
     <div class="page-actions">
         <div class="action-cluster">
-            <a class="btn btn-outline hide-mobile" id="ro-csv-btn" href="@GetExportUrl("csv")" download>Xuất CSV (UTF-8)</a>
-            <a class="btn btn-primary" id="ro-xlsx-btn" href="@GetExportUrl("xlsx")" download>Xuất Excel (.xlsx)</a>
+            <a class="btn btn-primary" id="ro-xlsx-btn" href="@GetExportUrl("xlsx")" download>Xuất Excel</a>
         </div>
     </div>
 </div>
@@ -22,7 +21,7 @@
 <div class="card">
     <div class="tabs" id="ro-tabs">
         <button type="button" class="tab-btn @(_mainTab == "inv" ? "active" : "")" @onclick='() => _mainTab = "inv"'>1. Xuất – Nhập – Tồn kho</button>
-        <button type="button" class="tab-btn @(_mainTab == "aging" ? "active" : "")" @onclick='() => SwitchToAgingAsync()'>2. Nợ Khách &amp; NCC</button>
+        <button type="button" class="tab-btn @(_mainTab == "aging" ? "active" : "")" @onclick='() => SwitchToAgingAsync()'>2. Nợ Khách &amp; Nhà cung cấp</button>
     </div>
 
     @if (_mainTab == "inv")
@@ -48,7 +47,7 @@
                     </select>
                 </div>
                 <div class="alert alert-green" style="padding:8px 14px;">
-                    <span>Tổng giá trị tồn kho cuối kỳ:</span>
+                    <span>Tổng tiền hàng tồn cuối:</span>
                     <strong style="font-size:16px;" id="xnt-total-val">@FormatHelpers.Vnd(_invReport.TotalInventoryValue)</strong>
                 </div>
             </div>
@@ -59,14 +58,14 @@
                         <tr>
                             <th>Mã hàng &amp; Sản phẩm</th>
                             <th>Vị trí</th>
-                            <th>ĐVT</th>
-                            <th class="text-right">Tồn đầu kỳ</th>
-                            <th class="text-right">Nhập kỳ</th>
-                            <th class="text-right">Xuất kỳ</th>
+                            <th>Đơn vị</th>
+                            <th class="text-right">Tồn đầu</th>
+                            <th class="text-right">Đã nhập</th>
+                            <th class="text-right">Đã xuất</th>
                             <th class="text-right">Kiểm kho</th>
                             <th class="text-right">Tồn cuối</th>
-                            <th class="text-right">Giá vốn BQ</th>
-                            <th class="text-right">Giá trị kho</th>
+                            <th class="text-right">Giá vốn trung bình</th>
+                            <th class="text-right">Tiền hàng tồn</th>
                         </tr>
                     </thead>
                     <tbody id="ro-xnt-tbody">
@@ -128,7 +127,7 @@
                     <tbody id="ro-aging-tbody">
                         @if (_agingReport.Rows.Count == 0)
                         {
-                            <tr><td colspan="6" class="text-center text-muted" style="padding:24px;">Hiện không có công nợ tồn đọng.</td></tr>
+                            <tr><td colspan="6" class="text-center text-muted" style="padding:24px;">Hiện không có ai đang nợ.</td></tr>
                         }
                         else
                         {
@@ -179,6 +178,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        using var _ = ShellNotifier.TrackPageLoad();
         (_fromDate, _toDate) = ReportService.ResolvePeriodRange("month");
         try
         {
@@ -187,10 +187,9 @@
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            ShellNotifier.ShowToast($"Không thể tải danh mục bộ lọc: {ex.Message}", "warning");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể tải danh mục bộ lọc."), "warning");
         }
         await LoadInvAsync();
-        await LoadAgingAsync();
     }
 
     private async Task SwitchToAgingAsync()
@@ -252,7 +251,7 @@
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            ShellNotifier.ShowToast($"Không thể tải báo cáo Xuất-Nhập-Tồn: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể tải báo cáo Xuất-Nhập-Tồn."), "error");
         }
     }
 
@@ -267,7 +266,7 @@
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            ShellNotifier.ShowToast($"Không thể tải báo cáo Tuổi nợ: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể tải báo cáo theo dõi nợ."), "error");
         }
     }
 

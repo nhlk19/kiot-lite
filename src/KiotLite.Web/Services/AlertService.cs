@@ -1,3 +1,4 @@
+using System.Text.Json;
 using KiotLite.Web.Data;
 using KiotLite.Web.Domain.Common;
 using KiotLite.Web.Domain.Enums;
@@ -63,9 +64,12 @@ public sealed class AlertService(IDbContextFactory<AppDbContext> dbFactory)
         var vnToday = VietnamClock.TodayDate();
         var soonCutoff = vnToday.AddDays(dueSoonDays);
 
-        var activeProducts = await db.Products
+        var alertedProducts = await db.Products
             .AsNoTracking()
-            .Where(p => p.IsActive)
+            .Where(p => p.IsActive && (
+                ((p.OnHandQty - p.ReservedQty) <= 0m && (p.ReservedQty > 0m || p.MinStock > 0m))
+                || (p.MinStock > 0m && (p.OnHandQty - p.ReservedQty) <= p.MinStock)
+                || (p.MaxStock != null && p.OnHandQty >= p.MaxStock.Value)))
             .Select(p => new
             {
                 p.Id,
@@ -80,8 +84,8 @@ public sealed class AlertService(IDbContextFactory<AppDbContext> dbFactory)
             })
             .ToListAsync(ct);
 
-        var stockAlerts = new List<StockAlertItemDto>();
-        foreach (var p in activeProducts)
+        var stockAlerts = new List<StockAlertItemDto>(alertedProducts.Count);
+        foreach (var p in alertedProducts)
         {
             var avail = p.OnHandQty - p.ReservedQty;
             string? kind = null;
@@ -114,50 +118,70 @@ public sealed class AlertService(IDbContextFactory<AppDbContext> dbFactory)
             .ThenBy(x => x.AvailableQty)
             .ToList();
 
-        var overdueOrders = await db.SalesOrders
+        var overdueGrouped = await db.SalesOrders
             .AsNoTracking()
-            .Include(o => o.Customer).ThenInclude(c => c.Group)
             .Where(o => o.Status == DocumentStatuses.Completed
                         && o.RemainingDebt > 0m
                         && o.DueDate != null
                         && o.DueDate < vnToday)
+            .GroupBy(o => new
+            {
+                o.CustomerId,
+                o.Customer.Name,
+                o.Customer.Phone,
+                GroupName = o.Customer.Group.Name,
+                o.Customer.CurrentDebt,
+                o.Customer.CreditLimit
+            })
+            .Select(g => new
+            {
+                g.Key.CustomerId,
+                g.Key.Name,
+                g.Key.Phone,
+                g.Key.GroupName,
+                g.Key.CurrentDebt,
+                g.Key.CreditLimit,
+                OverdueDebt = g.Sum(x => x.RemainingDebt),
+                MinDueDate = g.Min(x => x.DueDate!.Value)
+            })
             .ToListAsync(ct);
 
-        var overdueArAlerts = overdueOrders
-            .GroupBy(o => o.CustomerId)
-            .Select(g =>
-            {
-                var cust = g.First().Customer;
-                var overdueAmt = g.Sum(x => x.RemainingDebt);
-                var maxDays = g.Max(x => vnToday.DayNumber - x.DueDate!.Value.DayNumber);
-                return new OverdueArAlertItemDto(
-                    cust.Id,
-                    cust.Name,
-                    cust.Phone,
-                    cust.Group.Name,
-                    cust.CurrentDebt,
-                    cust.CreditLimit,
-                    overdueAmt,
-                    maxDays);
-            })
+        var overdueArAlerts = overdueGrouped
+            .Select(g => new OverdueArAlertItemDto(
+                g.CustomerId,
+                g.Name,
+                g.Phone,
+                g.GroupName,
+                g.CurrentDebt,
+                g.CreditLimit,
+                g.OverdueDebt,
+                vnToday.DayNumber - g.MinDueDate.DayNumber))
             .OrderByDescending(x => x.MaxOverdueDays)
             .ThenByDescending(x => x.OverdueDebt)
             .ToList();
 
         var duePos = await db.PurchaseOrders
             .AsNoTracking()
-            .Include(p => p.Supplier)
             .Where(p => p.Status == DocumentStatuses.Completed
                         && p.RemainingDebt > 0m
                         && p.DueDate != null
                         && p.DueDate <= soonCutoff)
             .OrderBy(p => p.DueDate)
             .ThenBy(p => p.Id)
+            .Select(p => new
+            {
+                p.Id,
+                p.Code,
+                p.SupplierId,
+                SupplierName = p.Supplier.Name,
+                DueDate = p.DueDate!.Value,
+                p.RemainingDebt
+            })
             .ToListAsync(ct);
 
         var dueApAlerts = duePos.Select(p =>
         {
-            var due = p.DueDate!.Value;
+            var due = p.DueDate;
             var isOverdue = due < vnToday;
             var delta = isOverdue ? vnToday.DayNumber - due.DayNumber : due.DayNumber - vnToday.DayNumber;
             var badge = isOverdue
@@ -169,7 +193,7 @@ public sealed class AlertService(IDbContextFactory<AppDbContext> dbFactory)
                 p.Id,
                 p.Code,
                 p.SupplierId,
-                p.Supplier.Name,
+                p.SupplierName,
                 due,
                 p.RemainingDebt,
                 isOverdue,
@@ -178,5 +202,71 @@ public sealed class AlertService(IDbContextFactory<AppDbContext> dbFactory)
         }).ToList();
 
         return new StoreAlertsDto(stockAlerts, overdueArAlerts, dueApAlerts);
+    }
+
+    public const string SeenAlertsStorageKey = "kiot_seen_alerts_v1";
+
+    public static string GetKey(StockAlertItemDto s) =>
+        $"S:{s.ProductId}:{s.AlertKind}:{FormatHelpers.Qty(s.AvailableQty)}:{FormatHelpers.Qty(s.OnHandQty)}";
+
+    public static string GetKey(OverdueArAlertItemDto ar) =>
+        $"AR:{ar.CustomerId}:{ar.MaxOverdueDays}:{Math.Round(ar.OverdueDebt, 0, MidpointRounding.AwayFromZero)}";
+
+    public static string GetKey(DueApAlertItemDto ap) =>
+        $"AP:{ap.PurchaseOrderId}:{(ap.IsOverdue ? 1 : 0)}:{Math.Round(ap.RemainingDebt, 0, MidpointRounding.AwayFromZero)}";
+
+    public static string GetStockActionHref(StockAlertItemDto s) =>
+        s.AlertKind == "OVER" ? $"/products/{s.ProductId}" : $"/purchases?productId={s.ProductId}";
+
+    public static int CountUnread(StoreAlertsDto alerts, IReadOnlySet<string> seenKeys) =>
+        alerts.StockAlerts.Count(s => !seenKeys.Contains(GetKey(s)))
+        + alerts.OverdueArAlerts.Count(ar => !seenKeys.Contains(GetKey(ar)))
+        + alerts.DueApAlerts.Count(ap => !seenKeys.Contains(GetKey(ap)));
+
+    public static void AddAllKeys(StoreAlertsDto alerts, ISet<string> seenKeys)
+    {
+        foreach (var key in GetAllKeys(alerts))
+            seenKeys.Add(key);
+    }
+
+    public static void PruneSeenKeys(StoreAlertsDto alerts, ISet<string> seenKeys)
+    {
+        if (seenKeys.Count == 0)
+            return;
+
+        seenKeys.IntersectWith(GetAllKeys(alerts));
+    }
+
+    public static HashSet<string> DeserializeSeenKeys(string? rawJson)
+    {
+        if (string.IsNullOrWhiteSpace(rawJson))
+            return new HashSet<string>(StringComparer.Ordinal);
+
+        try
+        {
+            var arr = JsonSerializer.Deserialize<List<string?>>(rawJson);
+            return arr is { Count: > 0 }
+                ? new HashSet<string>(arr.Where(s => !string.IsNullOrWhiteSpace(s))!, StringComparer.Ordinal)
+                : new HashSet<string>(StringComparer.Ordinal);
+        }
+        catch (JsonException)
+        {
+            return new HashSet<string>(StringComparer.Ordinal);
+        }
+    }
+
+    public static string SerializeSeenKeys(StoreAlertsDto alerts, ISet<string> seenKeys, int maxCount = 200)
+    {
+        PruneSeenKeys(alerts, seenKeys);
+        return JsonSerializer.Serialize(seenKeys.Take(maxCount));
+    }
+
+    private static HashSet<string> GetAllKeys(StoreAlertsDto alerts)
+    {
+        var keys = new HashSet<string>(alerts.TotalCount, StringComparer.Ordinal);
+        foreach (var s in alerts.StockAlerts) keys.Add(GetKey(s));
+        foreach (var ar in alerts.OverdueArAlerts) keys.Add(GetKey(ar));
+        foreach (var ap in alerts.DueApAlerts) keys.Add(GetKey(ap));
+        return keys;
     }
 }

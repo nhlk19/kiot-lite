@@ -1,9 +1,7 @@
 using System.Text;
 using KiotLite.Web.Domain.Common;
 using KiotLite.Web.Services;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Metadata.Profiles.Exif;
-using SixLabors.ImageSharp.PixelFormats;
+using SkiaSharp;
 
 namespace KiotLite.Tests.Unit;
 
@@ -28,27 +26,70 @@ public sealed class MediaProcessingTests
     [Fact]
     public async Task ProcessImageAsync_AutoOrientsExifBeforeStrippingMetadata()
     {
-        // Create a 40x20 JPEG with EXIF Orientation=6 (90 deg CW -> visual output must be 20x40)
-        using var jpegStream = new MemoryStream();
-        using (var img = new Image<Rgba32>(40, 20))
+        // Create a 40x20 JPEG and inject EXIF Orientation=6 (90 deg CW -> visual output must be 20x40)
+        byte[] rawJpeg;
+        using (var bmp = new SKBitmap(40, 20))
+        using (var canvas = new SKCanvas(bmp))
         {
-            img.Metadata.ExifProfile = new ExifProfile();
-            img.Metadata.ExifProfile.SetValue(ExifTag.Orientation, (ushort)6);
-            await img.SaveAsJpegAsync(jpegStream);
+            canvas.Clear(SKColors.Teal);
+            using var img = SKImage.FromBitmap(bmp);
+            using var data = img.Encode(SKEncodedImageFormat.Jpeg, 90);
+            rawJpeg = data.ToArray();
         }
 
-        jpegStream.Position = 0;
+        byte[] app1ExifOrientation6 =
+        [
+            0xFF, 0xE1, 0x00, 0x22,
+            0x45, 0x78, 0x69, 0x66, 0x00, 0x00, // Exif\0\0
+            0x4D, 0x4D, 0x00, 0x2A, 0x00, 0x00, 0x00, 0x08, // TIFF BE header
+            0x00, 0x01, // 1 IFD entry
+            0x01, 0x12, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x06, 0x00, 0x00, // Orientation = 6
+            0x00, 0x00, 0x00, 0x00 // Next IFD = 0
+        ];
+
+        var jpegWithExif = new byte[rawJpeg.Length + app1ExifOrientation6.Length];
+        Buffer.BlockCopy(rawJpeg, 0, jpegWithExif, 0, 2); // FF D8
+        Buffer.BlockCopy(app1ExifOrientation6, 0, jpegWithExif, 2, app1ExifOrientation6.Length);
+        Buffer.BlockCopy(rawJpeg, 2, jpegWithExif, 2 + app1ExifOrientation6.Length, rawJpeg.Length - 2);
+
+        using var jpegStream = new MemoryStream(jpegWithExif);
         var output = await MediaService.ProcessImageAsync(jpegStream);
 
         Assert.Equal("WEBP", Encoding.ASCII.GetString(output.MainWebp, 8, 4));
 
-        using var outMs = new MemoryStream(output.MainWebp);
-        using var decoded = await Image.LoadAsync(outMs);
-        Assert.Equal(20, decoded.Width);
-        Assert.Equal(40, decoded.Height);
-        Assert.Null(decoded.Metadata.ExifProfile);
-        Assert.Null(decoded.Metadata.XmpProfile);
-        Assert.Null(decoded.Metadata.IptcProfile);
+        using var outData = SKData.CreateCopy(output.MainWebp);
+        using var outCodec = SKCodec.Create(outData);
+        Assert.NotNull(outCodec);
+        Assert.Equal(SKEncodedImageFormat.Webp, outCodec.EncodedFormat);
+        Assert.Equal(20, outCodec.Info.Width);
+        Assert.Equal(40, outCodec.Info.Height);
+        Assert.Equal(SKEncodedOrigin.TopLeft, outCodec.EncodedOrigin);
+        Assert.DoesNotContain("EXIF", Encoding.ASCII.GetString(output.MainWebp));
+        Assert.DoesNotContain("XMP ", Encoding.ASCII.GetString(output.MainWebp));
+    }
+
+    [Fact]
+    public async Task ProcessLogoAsync_PreservesAspectRatioWithoutSquareCropping()
+    {
+        byte[] widePng;
+        using (var bmp = new SKBitmap(400, 100))
+        using (var canvas = new SKCanvas(bmp))
+        {
+            canvas.Clear(SKColors.Navy);
+            using var img = SKImage.FromBitmap(bmp);
+            using var data = img.Encode(SKEncodedImageFormat.Png, 100);
+            widePng = data.ToArray();
+        }
+
+        using var ms = new MemoryStream(widePng);
+        var logoWebp = await MediaService.ProcessLogoAsync(ms);
+
+        using var outData = SKData.CreateCopy(logoWebp);
+        using var outCodec = SKCodec.Create(outData);
+        Assert.NotNull(outCodec);
+        Assert.Equal(SKEncodedImageFormat.Webp, outCodec.EncodedFormat);
+        Assert.Equal(400, outCodec.Info.Width);
+        Assert.Equal(100, outCodec.Info.Height);
     }
 
     [Fact]

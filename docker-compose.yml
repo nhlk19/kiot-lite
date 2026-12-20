@@ -1,0 +1,94 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: kiot-lite-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-kiot_lite}
+      POSTGRES_USER: ${POSTGRES_USER:-kiot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Missing POSTGRES_PASSWORD in .env}
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}
+    volumes:
+      - kiot_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kiot} -d ${POSTGRES_DB:-kiot_lite}"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  minio:
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    container_name: kiot-lite-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-kiotadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Missing MINIO_ROOT_PASSWORD in .env}
+    volumes:
+      - kiot_miniodata:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: kiot-lite:latest
+    container_name: kiot-lite-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_HTTP_PORTS: "8080"
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-kiot_lite};Username=${POSTGRES_USER:-kiot};Password=${POSTGRES_PASSWORD:?Missing POSTGRES_PASSWORD in .env}
+      Minio__Endpoint: minio:9000
+      Minio__AccessKey: ${MINIO_ROOT_USER:-kiotadmin}
+      Minio__SecretKey: ${MINIO_ROOT_PASSWORD:?Missing MINIO_ROOT_PASSWORD in .env}
+      Minio__Bucket: ${MINIO_BUCKET:-kiot-lite-images}
+      Minio__UseSsl: "false"
+      DataProtection__KeysPath: /app/keys
+      Backup__Directory: /app/backups
+    volumes:
+      - kiot_keys:/app/keys
+      - kiot_backups:/app/backups
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 6
+
+  proxy:
+    image: caddy:2-alpine
+    container_name: kiot-lite-proxy
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:80"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - kiot_caddy_data:/data
+      - kiot_caddy_config:/config
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:80/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  kiot_pgdata:
+  kiot_miniodata:
+  kiot_keys:
+  kiot_backups:
+  kiot_caddy_data:
+  kiot_caddy_config:

@@ -6,4 +6,9 @@ obj/
 TestResults/
 keys/
 src/KiotLite.Web/keys/
+backups/
+src/KiotLite.Web/backups/
 appsettings.Local.json
+.env
+.env.*
+!.env.example

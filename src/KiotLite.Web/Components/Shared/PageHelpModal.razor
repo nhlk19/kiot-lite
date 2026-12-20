@@ -1,0 +1,75 @@
+@if (Visible && Info is not null)
+{
+    <div class="modal-backdrop open" id="kiot-page-help-modal" @onclick="OnClose">
+        <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="kiot-help-modal-title" @onclick:stopPropagation="true">
+            <div class="modal-header">
+                <h3 class="modal-title" id="kiot-help-modal-title">
+                    <span class="help-modal-badge-icon">
+                        <KiotIcon Name="helpCircle" Size="18" />
+                    </span>
+                    <span>@Info.Title</span>
+                </h3>
+                <button type="button" class="btn btn-ghost btn-sm" id="kiot-help-close-x" aria-label="Đóng" @onclick="OnClose">✕</button>
+            </div>
+
+            <div class="modal-body">
+                <div class="help-purpose-box mb-3">
+                    <div class="help-block-label">Trang này làm gì?</div>
+                    <p style="margin:0;color:var(--text-primary);font-size:14px;font-weight:500;">@Info.Purpose</p>
+                </div>
+
+                <div class="mb-3">
+                    <div class="help-block-label mb-2">Trên màn hình có gì?</div>
+                    <div class="help-feature-list">
+                        @foreach (var item in Info.Features)
+                        {
+                            <div class="help-feature-item">
+                                <div class="help-feature-title">@item.Name</div>
+                                <div class="help-feature-desc">@item.Description</div>
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                @if (Info.Tips.Count > 0)
+                {
+                    <div class="help-tip-box">
+                        <div class="help-block-label" style="color:var(--warning-700);">Lưu ý</div>
+                        <ul style="margin:2px 0 0;padding-left:18px;color:var(--text-secondary);font-size:13px;">
+                            @foreach (var tip in Info.Tips)
+                            {
+                                <li>@tip</li>
+                            }
+                        </ul>
+                    </div>
+                }
+            </div>
+
+            <div class="modal-footer" style="justify-content:space-between;">
+                @if (!HideGuideLink)
+                {
+                    <button type="button" class="btn btn-soft" id="kiot-help-open-guide-btn" @onclick="HandleOpenGuideAsync">
+                        <KiotIcon Name="bookOpen" Size="16" />
+                        <span>Xem hướng dẫn có ảnh minh họa →</span>
+                    </button>
+                }
+                else
+                {
+                    <span></span>
+                }
+                <button type="button" class="btn btn-primary" id="kiot-help-done-btn" @onclick="OnClose">Đóng</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public PageHelpInfo? Info { get; set; }
+    [Parameter] public bool HideGuideLink { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<string> OnOpenFullGuide { get; set; }
+
+    private Task HandleOpenGuideAsync() =>
+        Info is null ? Task.CompletedTask : OnOpenFullGuide.InvokeAsync(Info.GuideSectionId);
+}

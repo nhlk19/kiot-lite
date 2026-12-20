@@ -210,7 +210,53 @@ public sealed class StockTakeService(
         }
 
         var products = await query.OrderBy(p => p.Name).ToListAsync(ct);
-        return products.Select(p => new StockTakeProductDto(
+        return MapStockTakeProducts(products);
+    }
+
+    public async Task<IReadOnlyList<StockTakeProductDto>> SearchActiveProductsAsync(
+        string? query,
+        int limit = 25,
+        CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var safeLimit = Math.Clamp(limit, 1, 50);
+        var trimmed = query?.Trim();
+
+        IQueryable<Product> baseQuery;
+        if (!string.IsNullOrEmpty(trimmed))
+        {
+            var escaped = DbTransactionHelpers.EscapeLikePattern(trimmed);
+            baseQuery = db.Products.FromSqlInterpolated($"""
+                SELECT p.*
+                FROM products p
+                WHERE p.is_active = TRUE
+                  AND (
+                    (public.normalize_search_text({escaped}) <> ''
+                     AND p.search_text LIKE '%' || public.normalize_search_text({escaped}) || '%' ESCAPE '!')
+                    OR EXISTS (
+                        SELECT 1 FROM product_uoms u
+                        WHERE u.product_id = p.id AND u.barcode = {trimmed}
+                    )
+                  )
+                """);
+        }
+        else
+        {
+            baseQuery = db.Products.Where(p => p.IsActive);
+        }
+
+        var products = await baseQuery
+            .AsNoTracking()
+            .Include(p => p.Uoms)
+            .OrderBy(p => p.Name)
+            .Take(safeLimit)
+            .ToListAsync(ct);
+
+        return MapStockTakeProducts(products);
+    }
+
+    private static List<StockTakeProductDto> MapStockTakeProducts(IReadOnlyList<Product> products) =>
+        products.Select(p => new StockTakeProductDto(
             p.Id,
             p.Sku,
             p.Name,
@@ -225,7 +271,6 @@ public sealed class StockTakeService(
                 .Select(u => new PurchaseUomOptionDto(u.Id, u.UomName, u.Factor, u.IsBase, u.IsDefaultPurchase))
                 .ToList()))
             .ToList();
-    }
 
     public async Task<DomainResult<StockTakeResultDto>> SaveDraftAsync(
         SaveStockTakeRequest req,
@@ -268,7 +313,7 @@ public sealed class StockTakeService(
             {
                 return DomainResult<StockTakeResultDto>.Fail(
                     DomainErrorCodes.ImmutableDocument,
-                    $"Phiếu kiểm {st.Code} đã {st.Status}, không thể sửa.");
+                    $"Phiếu kiểm {st.Code} đang ở trạng thái {UiTextHelpers.DocumentStatusLabel(st.Status)}, không thể sửa.");
             }
 
             var oldItems = await db.StockTakeItems.Where(i => i.StockTakeId == st.Id).ToListAsync(ct);
@@ -372,7 +417,7 @@ public sealed class StockTakeService(
             {
                 return DomainResult<StockTakeResultDto>.Fail(
                     DomainErrorCodes.ImmutableDocument,
-                    $"Phiếu kiểm {st.Code} đã ở trạng thái {st.Status}, không thể cân bằng lại.");
+                    $"Phiếu kiểm {st.Code} đang ở trạng thái {UiTextHelpers.DocumentStatusLabel(st.Status)}, không thể chốt lại.");
             }
         }
         else

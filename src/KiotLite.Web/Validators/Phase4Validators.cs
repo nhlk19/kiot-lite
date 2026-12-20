@@ -20,15 +20,15 @@ public sealed class SaveCustomerValidator : AbstractValidator<SaveCustomerReques
             .GreaterThan(0).WithMessage("Vui lòng chọn nhóm khách hàng.");
 
         RuleFor(x => x.FixedDiscountPct)
-            .InclusiveBetween(0m, 100m).WithMessage("% chiết khấu cố định phải từ 0 đến 100%.");
+            .InclusiveBetween(0m, 100m).WithMessage("% giảm giá cố định phải từ 0 đến 100%.");
 
         RuleFor(x => x.CreditLimit)
-            .GreaterThanOrEqualTo(0m).WithMessage("Hạn mức nợ không được âm.")
-            .LessThanOrEqualTo(ValidationLimits.MaxVnd).WithMessage("Hạn mức nợ vượt giới hạn.");
+            .GreaterThanOrEqualTo(0m).WithMessage("Giới hạn nợ không được âm.")
+            .LessThanOrEqualTo(ValidationLimits.MaxVnd).WithMessage("Giới hạn nợ vượt giới hạn.");
 
         RuleFor(x => x.DefaultPaymentDays)
             .InclusiveBetween(0, ValidationLimits.MaxPaymentDays)
-            .WithMessage($"Kỳ hạn nợ mặc định phải từ 0 đến {ValidationLimits.MaxPaymentDays} ngày.");
+            .WithMessage($"Số ngày cho nợ mặc định phải từ 0 đến {ValidationLimits.MaxPaymentDays} ngày.");
     }
 }
 
@@ -41,7 +41,7 @@ public sealed class CollectCustomerDebtValidator : AbstractValidator<CollectCust
 
         RuleFor(x => x.Mode)
             .Must(m => m is "FIFO" or "MANUAL")
-            .WithMessage("Chế độ gạch nợ phải là FIFO hoặc MANUAL.");
+            .WithMessage("Cách trừ nợ không hợp lệ.");
 
         RuleFor(x => x.Payments)
             .Cascade(CascadeMode.Stop)
@@ -63,19 +63,19 @@ public sealed class CollectCustomerDebtValidator : AbstractValidator<CollectCust
             .Cascade(CascadeMode.Stop)
             .NotNull().When(x => x.Mode == "MANUAL")
             .NotEmpty().When(x => x.Mode == "MANUAL")
-            .WithMessage("Vui lòng chọn ít nhất 1 đơn hàng để gạch nợ thủ công.")
+            .WithMessage("Vui lòng chọn ít nhất 1 đơn hàng để trừ nợ.")
             .Must(allocs => allocs.Select(a => a.OrderId).Distinct().Count() == allocs.Count)
             .When(x => x.Mode == "MANUAL" && x.Allocations is not null)
-            .WithMessage("Không được phân bổ trùng cùng 1 đơn hàng.");
+            .WithMessage("Không được chọn trùng cùng 1 đơn hàng.");
 
         When(x => x.Mode == "MANUAL" && x.Allocations is not null, () =>
         {
             RuleForEach(x => x.Allocations).ChildRules(alloc =>
             {
-                alloc.RuleFor(a => a.OrderId).GreaterThan(0).WithMessage("Đơn hàng gạch nợ không hợp lệ.");
+                alloc.RuleFor(a => a.OrderId).GreaterThan(0).WithMessage("Đơn hàng không hợp lệ.");
                 alloc.RuleFor(a => a.Amount)
-                    .Must(a => MoneyMath.RoundVnd(a) > 0m).WithMessage("Số tiền gạch nợ từng đơn phải lớn hơn 0.")
-                    .LessThanOrEqualTo(ValidationLimits.MaxVnd).WithMessage("Số tiền gạch nợ vượt giới hạn.");
+                    .Must(a => MoneyMath.RoundVnd(a) > 0m).WithMessage("Số tiền trừ nợ từng đơn phải lớn hơn 0.")
+                    .LessThanOrEqualTo(ValidationLimits.MaxVnd).WithMessage("Số tiền trừ nợ vượt giới hạn.");
             });
         });
     }
@@ -148,11 +148,11 @@ public sealed class CreateCashVoucherValidator : AbstractValidator<CreateCashVou
 
         RuleFor(x => x.TxDate)
             .Must(ValidationLimits.IsValidOptionalDate)
-            .WithMessage("Ngày chứng từ Sổ quỹ không hợp lệ.");
+            .WithMessage("Ngày phiếu thu/chi không hợp lệ.");
 
         RuleFor(x => x.SegmentScope)
             .Must(s => s is SegmentScopes.Shared or SegmentScopes.Retail or SegmentScopes.Wholesale)
-            .WithMessage("Phạm vi phân khúc P&L không hợp lệ.");
+            .WithMessage("Nhóm khách tính Lãi/Lỗ không hợp lệ.");
     }
 }
 
@@ -161,18 +161,18 @@ public sealed class CashTransferValidator : AbstractValidator<CashTransferReques
     public CashTransferValidator()
     {
         RuleFor(x => x.FromAccountId)
-            .GreaterThan(0).WithMessage("Vui lòng chọn ví nguồn.");
+            .GreaterThan(0).WithMessage("Vui lòng chọn ví chuyển đi.");
 
         RuleFor(x => x.ToAccountId)
-            .GreaterThan(0).WithMessage("Vui lòng chọn ví đích.")
-            .NotEqual(x => x.FromAccountId).WithMessage("Ví đích phải khác Ví nguồn.");
+            .GreaterThan(0).WithMessage("Vui lòng chọn ví nhận.")
+            .NotEqual(x => x.FromAccountId).WithMessage("Ví nhận phải khác ví chuyển đi.");
 
         RuleFor(x => x.Amount)
-            .Must(a => MoneyMath.RoundVnd(a) > 0m).WithMessage("Số tiền chuyển quỹ phải lớn hơn 0.")
-            .LessThanOrEqualTo(ValidationLimits.MaxVnd).WithMessage("Số tiền chuyển quỹ vượt giới hạn.");
+            .Must(a => MoneyMath.RoundVnd(a) > 0m).WithMessage("Số tiền chuyển phải lớn hơn 0.")
+            .LessThanOrEqualTo(ValidationLimits.MaxVnd).WithMessage("Số tiền chuyển vượt giới hạn.");
 
         RuleFor(x => x.TxDate)
             .Must(ValidationLimits.IsValidOptionalDate)
-            .WithMessage("Ngày chuyển quỹ không hợp lệ.");
+            .WithMessage("Ngày chuyển tiền không hợp lệ.");
     }
 }

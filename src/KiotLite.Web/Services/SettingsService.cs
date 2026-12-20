@@ -91,7 +91,7 @@ public sealed class SettingsService(IDbContextFactory<AppDbContext> dbFactory)
 
         var cleanBin = NullIfEmpty(dto.VietQrBankBin);
         if (cleanBin is not null && (cleanBin.Length < 6 || cleanBin.Length > 20 || !cleanBin.All(char.IsDigit)))
-            return DomainResult<StoreSettingDto>.Fail(DomainErrorCodes.ValidationError, "Mã BIN ngân hàng VietQR phải gồm 6–20 chữ số.");
+            return DomainResult<StoreSettingDto>.Fail(DomainErrorCodes.ValidationError, "Mã ngân hàng VietQR phải gồm 6–20 chữ số.");
 
         var cleanAccNo = NullIfEmpty(dto.VietQrAccountNo);
         if (cleanAccNo is { Length: > 50 })
@@ -102,7 +102,7 @@ public sealed class SettingsService(IDbContextFactory<AppDbContext> dbFactory)
             return DomainResult<StoreSettingDto>.Fail(DomainErrorCodes.ValidationError, "Tên chủ tài khoản VietQR tối đa 120 ký tự.");
 
         if (dto.ApDueSoonDays < 0 || dto.ApDueSoonDays > 30)
-            return DomainResult<StoreSettingDto>.Fail(DomainErrorCodes.ValidationError, "Số ngày nhắc trả nợ NCC phải từ 0 đến 30.");
+            return DomainResult<StoreSettingDto>.Fail(DomainErrorCodes.ValidationError, "Số ngày nhắc trả nợ Nhà cung cấp phải từ 0 đến 30.");
 
         var printSize = dto.DefaultPrintSize is PrintSizes.A4 or PrintSizes.A5 or PrintSizes.K80
             ? dto.DefaultPrintSize
@@ -198,7 +198,7 @@ public sealed class SettingsService(IDbContextFactory<AppDbContext> dbFactory)
             return DomainResult<FundAccountDto>.Fail(DomainErrorCodes.ValidationError, "Số tài khoản/SĐT ví tối đa 60 ký tự.");
 
         if (Math.Abs(req.OpeningBalance) > ValidationLimits.MaxVnd)
-            return DomainResult<FundAccountDto>.Fail(DomainErrorCodes.ValidationError, "Số dư đầu kỳ vượt quá giới hạn cho phép.");
+            return DomainResult<FundAccountDto>.Fail(DomainErrorCodes.ValidationError, "Số dư ban đầu vượt quá giới hạn cho phép.");
 
         var opening = MoneyMath.RoundVnd(req.OpeningBalance);
 
@@ -367,6 +367,7 @@ public sealed class SettingsService(IDbContextFactory<AppDbContext> dbFactory)
             return DomainResult<bool>.Fail(DomainErrorCodes.ValidationError, "Tên mục không được để trống.");
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
+        string? renamedOldLocation = null;
 
         switch (key)
         {
@@ -401,6 +402,8 @@ public sealed class SettingsService(IDbContextFactory<AppDbContext> dbFactory)
                 {
                     var e = await db.StorageLocations.FirstOrDefaultAsync(x => x.Id == item.Id, ct);
                     if (e is null) return DomainResult<bool>.Fail(DomainErrorCodes.NotFound, "Không tìm thấy vị trí kệ.");
+                    if (!string.Equals(e.Name, name, StringComparison.Ordinal))
+                        renamedOldLocation = e.Name;
                     e.Name = name;
                     e.Zone = cleanZone;
                 }
@@ -413,18 +416,18 @@ public sealed class SettingsService(IDbContextFactory<AppDbContext> dbFactory)
             case "uomTemplates":
             {
                 if (name.Length > 50)
-                    return DomainResult<bool>.Fail(DomainErrorCodes.ValidationError, "Tên đơn vị tính mẫu tối đa 50 ký tự.");
+                    return DomainResult<bool>.Fail(DomainErrorCodes.ValidationError, "Tên đơn vị mẫu tối đa 50 ký tự.");
                 if (item.Numeric1 > ValidationLimits.MaxQty)
-                    return DomainResult<bool>.Fail(DomainErrorCodes.ValidationError, "Hệ số quy đổi vượt giới hạn cho phép.");
+                    return DomainResult<bool>.Fail(DomainErrorCodes.ValidationError, "Số quy đổi vượt giới hạn cho phép.");
                 var factor = MoneyMath.RoundQty(item.Numeric1);
                 if (factor <= 0m)
-                    return DomainResult<bool>.Fail(DomainErrorCodes.ValidationError, "Hệ số quy đổi phải lớn hơn 0.");
+                    return DomainResult<bool>.Fail(DomainErrorCodes.ValidationError, "Số quy đổi phải lớn hơn 0.");
                 var dup = await db.UomTemplates.AnyAsync(x => x.Name.ToLower() == name.ToLower() && x.Id != item.Id, ct);
-                if (dup) return DomainResult<bool>.Fail(DomainErrorCodes.Conflict, $"ĐVT \"{name}\" đã tồn tại.");
+                if (dup) return DomainResult<bool>.Fail(DomainErrorCodes.Conflict, $"Đơn vị \"{name}\" đã tồn tại.");
                 if (item.Id > 0)
                 {
                     var e = await db.UomTemplates.FirstOrDefaultAsync(x => x.Id == item.Id, ct);
-                    if (e is null) return DomainResult<bool>.Fail(DomainErrorCodes.NotFound, "Không tìm thấy ĐVT mẫu.");
+                    if (e is null) return DomainResult<bool>.Fail(DomainErrorCodes.NotFound, "Không tìm thấy đơn vị mẫu.");
                     e.Name = name;
                     e.DefaultFactor = factor;
                 }
@@ -450,7 +453,7 @@ public sealed class SettingsService(IDbContextFactory<AppDbContext> dbFactory)
                     if (e.IsSystem)
                     {
                         if (!string.Equals(e.Name, name, StringComparison.Ordinal) || e.DefaultIncludeInPnl != item.Bool1)
-                            return DomainResult<bool>.Fail(DomainErrorCodes.Conflict, "Không thể đổi tên hoặc thiết lập P&L của danh mục hệ thống.");
+                            return DomainResult<bool>.Fail(DomainErrorCodes.Conflict, "Không thể đổi tên hoặc cách tính Lãi/Lỗ của mục mặc định.");
                     }
                     else
                     {
@@ -499,7 +502,7 @@ public sealed class SettingsService(IDbContextFactory<AppDbContext> dbFactory)
                 if (name.Length > 100)
                     return DomainResult<bool>.Fail(DomainErrorCodes.ValidationError, "Tên nhóm khách hàng tối đa 100 ký tự.");
                 if (item.Numeric1 < 0 || item.Numeric1 > ValidationLimits.MaxVnd || item.Int1 < 0 || item.Int1 > ValidationLimits.MaxPaymentDays)
-                    return DomainResult<bool>.Fail(DomainErrorCodes.ValidationError, "Hạn mức hoặc kỳ hạn nợ nằm ngoài giới hạn hợp lệ (0–3650 ngày).");
+                    return DomainResult<bool>.Fail(DomainErrorCodes.ValidationError, "Giới hạn nợ hoặc số ngày cho nợ nằm ngoài giới hạn hợp lệ (0–3650 ngày).");
                 var e = await db.CustomerGroups.FirstOrDefaultAsync(x => x.Id == item.Id, ct);
                 if (e is null) return DomainResult<bool>.Fail(DomainErrorCodes.NotFound, "Không tìm thấy nhóm khách hàng.");
                 e.Name = name;
@@ -512,13 +515,13 @@ public sealed class SettingsService(IDbContextFactory<AppDbContext> dbFactory)
                 var shortName = item.Extra1?.Trim().ToUpperInvariant() ?? string.Empty;
                 var bin = item.Extra2?.Trim() ?? string.Empty;
                 if (string.IsNullOrWhiteSpace(shortName) || string.IsNullOrWhiteSpace(bin))
-                    return DomainResult<bool>.Fail(DomainErrorCodes.ValidationError, "Vui lòng nhập đầy đủ Tên viết tắt và Mã BIN.");
+                    return DomainResult<bool>.Fail(DomainErrorCodes.ValidationError, "Vui lòng nhập đầy đủ Tên viết tắt và Mã ngân hàng.");
                 if (shortName.Length > 30 || name.Length > 150)
                     return DomainResult<bool>.Fail(DomainErrorCodes.ValidationError, "Tên ngân hàng vượt quá độ dài tối đa.");
                 if (bin.Length < 6 || bin.Length > 20 || !bin.All(char.IsDigit))
-                    return DomainResult<bool>.Fail(DomainErrorCodes.ValidationError, "Mã BIN ngân hàng phải gồm 6–20 chữ số.");
+                    return DomainResult<bool>.Fail(DomainErrorCodes.ValidationError, "Mã ngân hàng phải gồm 6–20 chữ số.");
                 var dup = await db.VietQrBanks.AnyAsync(x => (x.Bin == bin || x.ShortName == shortName) && x.Id != item.Id, ct);
-                if (dup) return DomainResult<bool>.Fail(DomainErrorCodes.Conflict, "Mã BIN hoặc tên viết tắt ngân hàng đã tồn tại.");
+                if (dup) return DomainResult<bool>.Fail(DomainErrorCodes.Conflict, "Mã ngân hàng hoặc tên viết tắt đã tồn tại.");
                 if (item.Id > 0)
                 {
                     var e = await db.VietQrBanks.FirstOrDefaultAsync(x => x.Id == item.Id, ct);
@@ -539,7 +542,19 @@ public sealed class SettingsService(IDbContextFactory<AppDbContext> dbFactory)
 
         try
         {
-            await db.SaveChangesAsync(ct);
+            if (renamedOldLocation is not null)
+            {
+                await using var tx = await db.Database.BeginTransactionAsync(ct);
+                await db.SaveChangesAsync(ct);
+                await db.Products
+                    .Where(p => p.StorageLocation == renamedOldLocation)
+                    .ExecuteUpdateAsync(s => s.SetProperty(p => p.StorageLocation, name), ct);
+                await tx.CommitAsync(ct);
+            }
+            else
+            {
+                await db.SaveChangesAsync(ct);
+            }
             return DomainResult<bool>.Ok(true);
         }
         catch (DbUpdateException ex)

@@ -167,12 +167,9 @@ public sealed class CashbookService(
             baseQuery = db.CashTransactions.FromSqlInterpolated($"""
                 SELECT t.*
                 FROM cash_transactions t
-                JOIN fund_accounts f ON f.id = t.fund_account_id
-                LEFT JOIN expense_categories ec ON ec.id = t.expense_category_id
                 WHERE (
                     public.normalize_search_text({escaped}) <> ''
-                    AND public.normalize_search_text(t.code, COALESCE(t.note, ''), COALESCE(t.ref_code, ''), f.name, COALESCE(ec.name, ''))
-                        LIKE '%' || public.normalize_search_text({escaped}) || '%' ESCAPE '!'
+                    AND t.search_text LIKE '%' || public.normalize_search_text({escaped}) || '%' ESCAPE '!'
                 )
                 """);
         }
@@ -222,7 +219,7 @@ public sealed class CashbookService(
             txQuery = txQuery.Where(t => t.TxDate < toExclusiveUtc);
         }
 
-        var maxRows = Math.Clamp(filter.MaxRows, 1, 5000);
+        var maxRows = Math.Clamp(filter.MaxRows, 1, 50_000);
         var rows = await txQuery
             .OrderByDescending(t => t.TxDate)
             .ThenByDescending(t => t.Id)
@@ -451,21 +448,21 @@ public sealed class CashbookService(
         {
             return DomainResult<CashVoucherResultDto>.Fail(
                 DomainErrorCodes.ImmutableDocument,
-                $"Phiếu {orig.Code} là giao dịch tự động hoặc phiếu đảo ngược, không thể đảo ngược trực tiếp.");
+                $"Phiếu {orig.Code} là phiếu tự động hoặc phiếu bù hủy, không thể hủy trực tiếp.");
         }
 
         if (orig.IsReversed)
         {
             return DomainResult<CashVoucherResultDto>.Fail(
                 DomainErrorCodes.ImmutableDocument,
-                $"Phiếu {orig.Code} đã được tạo phiếu đảo ngược trước đó.");
+                $"Phiếu {orig.Code} đã được hủy bằng phiếu bù trước đó.");
         }
 
         if (orig.TxType is not (CashTxTypes.Income or CashTxTypes.Expense))
         {
             return DomainResult<CashVoucherResultDto>.Fail(
                 DomainErrorCodes.ImmutableDocument,
-                "Chỉ hỗ trợ đảo ngược phiếu Thu / Chi thủ công.");
+                "Chỉ hỗ trợ hủy phiếu Thu / Chi ghi tay.");
         }
 
         var wallets = await DbTransactionHelpers.LockFundAccountsAscAsync(db, [orig.FundAccountId], ct);

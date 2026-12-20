@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using ClosedXML.Excel;
 using ClosedXML.Graphics;
+using KiotLite.Web.Components.Shared;
 using KiotLite.Web.Domain.Common;
 using KiotLite.Web.Domain.Enums;
 using QuestPDF.Drawing;
@@ -126,7 +127,7 @@ public sealed class PrintExportService(
                             left.Item().Text(data.StoreName).FontSize(isA4 ? 14 : 12).Bold().FontColor("#15803d");
                             var contactParts = new List<string>(2);
                             if (!string.IsNullOrWhiteSpace(data.StorePhone))
-                                contactParts.Add($"ĐT: {data.StorePhone}");
+                                contactParts.Add($"SĐT: {data.StorePhone}");
                             if (!string.IsNullOrWhiteSpace(data.StoreAddress))
                                 contactParts.Add(data.StoreAddress);
                             if (contactParts.Count > 0)
@@ -159,7 +160,7 @@ public sealed class PrintExportService(
                             });
                             var custMeta = new List<string>(2);
                             if (!string.IsNullOrWhiteSpace(data.CustomerPhone))
-                                custMeta.Add($"ĐT: {data.CustomerPhone}");
+                                custMeta.Add($"SĐT: {data.CustomerPhone}");
                             if (!string.IsNullOrWhiteSpace(data.CustomerAddress))
                                 custMeta.Add(data.CustomerAddress);
                             if (custMeta.Count > 0)
@@ -198,10 +199,10 @@ public sealed class PrintExportService(
 
                             HeaderCell("#", alignCenter: true);
                             HeaderCell("Tên hàng hóa");
-                            HeaderCell("ĐVT", alignCenter: true);
-                            HeaderCell("SL", alignRight: true);
+                            HeaderCell("Đơn vị", alignCenter: true);
+                            HeaderCell("Số lượng", alignRight: true);
                             HeaderCell("Đơn giá", alignRight: true);
-                            HeaderCell("CK dòng", alignRight: true);
+                            HeaderCell("Giảm giá", alignRight: true);
                             HeaderCell("Thành tiền", alignRight: true);
                         });
 
@@ -242,9 +243,12 @@ public sealed class PrintExportService(
                             {
                                 left.Item().PaddingTop(3).Text(t =>
                                 {
+                                    var debtLabel = data.Status == DocumentStatuses.Completed
+                                        ? "  •  Tổng nợ hiện tại: "
+                                        : "  •  Dự kiến sau đơn: ";
                                     t.Span("Nợ cũ: ").FontColor("#475569");
                                     t.Span(FormatHelpers.Vnd(data.OldDebtSnapshot)).Bold();
-                                    t.Span("  •  Tổng nợ hiện tại: ").FontColor("#475569");
+                                    t.Span(debtLabel).FontColor("#475569");
                                     t.Span(FormatHelpers.Vnd(data.TotalDebtNow)).Bold().FontColor("#dc2626");
                                 });
                             }
@@ -270,12 +274,12 @@ public sealed class PrintExportService(
 
                             SummaryLine("Tổng tiền hàng:", FormatHelpers.Vnd(data.SubtotalAmount));
                             if (data.OrderDiscountAmount > 0m)
-                                SummaryLine("Chiết khấu đơn:", "-" + FormatHelpers.Vnd(data.OrderDiscountAmount));
+                                SummaryLine("Giảm giá đơn:", "-" + FormatHelpers.Vnd(data.OrderDiscountAmount));
 
                             if (data.CreditUsedAmount > 0m)
                             {
                                 SummaryLine("Tổng tiền đơn:", FormatHelpers.Vnd(data.OrderTotal), bold: true);
-                                SummaryLine("Cấn trừ trả hàng:", "-" + FormatHelpers.Vnd(data.CreditUsedAmount), color: "#15803d");
+                                SummaryLine("Trừ tiền hàng trả:", "-" + FormatHelpers.Vnd(data.CreditUsedAmount), color: "#15803d");
                                 var payableAfterCredit = Math.Max(0m, data.OrderTotal - data.CreditUsedAmount);
                                 right.Item().PaddingVertical(2).Row(r =>
                                 {
@@ -313,6 +317,150 @@ public sealed class PrintExportService(
                         sign.RelativeItem().AlignCenter().Text("Người mua hàng").FontSize(baseFontSize - 1f).SemiBold().FontColor("#475569");
                         sign.RelativeItem().AlignCenter().Text("Người bán hàng").FontSize(baseFontSize - 1f).SemiBold().FontColor("#475569");
                     });
+                });
+            });
+        });
+
+        return doc.GeneratePdf();
+    }
+
+    public GeneratedPdfResult GenerateUserGuidePdf()
+    {
+        var bytes = BuildUserGuidePdfBytes(env.WebRootPath, env.ContentRootPath);
+        return new GeneratedPdfResult(bytes, "Huong_Dan_Su_Dung_Kiot.pdf");
+    }
+
+    public static byte[] BuildUserGuidePdfBytes(string? webRootPath, string? contentRootPath = null)
+    {
+        QuestPDF.Settings.License = LicenseType.Community;
+        var fontFamily = EnsureVietnameseFontRegistered(contentRootPath);
+
+        var resolvedWebRoot = !string.IsNullOrWhiteSpace(webRootPath) && Directory.Exists(webRootPath)
+            ? webRootPath
+            : !string.IsNullOrWhiteSpace(contentRootPath)
+                ? Path.Combine(contentRootPath, "wwwroot")
+                : Path.Combine(AppContext.BaseDirectory, "wwwroot");
+
+        var doc = Document.Create(container =>
+        {
+            container.Page(page =>
+            {
+                page.Size(PageSizes.A4);
+                page.Margin(24, Unit.Point);
+                page.DefaultTextStyle(x => x.FontFamily(fontFamily).FontSize(9.5f).FontColor("#0f172a"));
+
+                page.Header().PaddingBottom(8).BorderBottom(1.5f).BorderColor("#16a34a").Row(row =>
+                {
+                    row.RelativeItem().Text("HƯỚNG DẪN SỬ DỤNG HỆ THỐNG KIOT")
+                        .FontSize(13).Bold().FontColor("#15803d");
+                    row.AutoItem().AlignBottom().Text($"Ngày xuất: {VietnamClock.TodayDate():dd/MM/yyyy}")
+                        .FontSize(8.5f).FontColor("#64748b");
+                });
+
+                page.Content().PaddingTop(10).Column(col =>
+                {
+                    col.Item().Text("Muốn làm gì → Vào đâu? (Tra cứu nhanh)")
+                        .FontSize(11.5f).Bold().FontColor("#15803d");
+
+                    col.Item().PaddingTop(6).PaddingBottom(12).Table(table =>
+                    {
+                        table.ColumnsDefinition(c =>
+                        {
+                            c.RelativeColumn(1.45f);
+                            c.RelativeColumn(1f);
+                        });
+
+                        table.Header(h =>
+                        {
+                            h.Cell().Background("#f0fdf4").BorderBottom(1).BorderColor("#bbf7d0").Padding(5)
+                                .Text("Việc cần làm").FontSize(8.5f).Bold().FontColor("#15803d");
+                            h.Cell().Background("#f0fdf4").BorderBottom(1).BorderColor("#bbf7d0").Padding(5)
+                                .Text("Vào menu").FontSize(8.5f).Bold().FontColor("#15803d");
+                        });
+
+                        foreach (var q in UserGuideData.QuickLookups)
+                        {
+                            table.Cell().BorderBottom(0.5f).BorderColor("#e2e8f0").Padding(4.5f)
+                                .Text(q.Need).FontSize(8.5f);
+                            table.Cell().BorderBottom(0.5f).BorderColor("#e2e8f0").Padding(4.5f)
+                                .Text(q.MenuPath).FontSize(8.5f).SemiBold().FontColor("#15803d");
+                        }
+                    });
+
+                    foreach (var sec in UserGuideData.Sections)
+                    {
+                        col.Item().PaddingTop(10).Border(0.75f).BorderColor("#cbd5e1").Padding(10).Column(secCol =>
+                        {
+                            secCol.Item().Text(sec.Title).FontSize(11.5f).Bold().FontColor("#15803d");
+                            secCol.Item().PaddingTop(2).Text(t =>
+                            {
+                                t.Span("Vào: ").Bold().FontSize(8.5f).FontColor("#475569");
+                                t.Span(sec.WhereToGo).FontSize(8.5f).FontColor("#475569");
+                            });
+                            secCol.Item().PaddingTop(4).PaddingBottom(6).Text(sec.Summary).FontSize(9f);
+
+                            foreach (var step in sec.Steps)
+                            {
+                                secCol.Item().PaddingBottom(3).Row(sr =>
+                                {
+                                    sr.ConstantItem(16).AlignTop().PaddingTop(1).Container()
+                                        .Width(13).Height(13).Background("#16a34a").AlignCenter().AlignMiddle()
+                                        .Text(step.Number.ToString(CultureInfo.InvariantCulture))
+                                        .FontSize(7.5f).Bold().FontColor("#ffffff");
+
+                                    sr.RelativeItem().PaddingLeft(4).Text(t =>
+                                    {
+                                        t.Span($"{step.Action}: ").Bold().FontSize(9f);
+                                        t.Span(step.Detail).FontSize(9f);
+                                    });
+                                });
+                            }
+
+                            if (!string.IsNullOrWhiteSpace(sec.Example))
+                            {
+                                secCol.Item().PaddingTop(4).Background("#f0fdf4").Border(0.5f).BorderColor("#bbf7d0").Padding(6)
+                                    .Text(t =>
+                                    {
+                                        t.Span("Ví dụ: ").Bold().FontSize(8.5f).FontColor("#166534");
+                                        t.Span(sec.Example).FontSize(8.5f);
+                                    });
+                            }
+
+                            if (!string.IsNullOrWhiteSpace(sec.Tip))
+                            {
+                                secCol.Item().PaddingTop(4).Background("#fffbeb").Border(0.5f).BorderColor("#fde68a").Padding(6)
+                                    .Text(t =>
+                                    {
+                                        t.Span("Lưu ý: ").Bold().FontSize(8.5f).FontColor("#b45309");
+                                        t.Span(sec.Tip).FontSize(8.5f).FontColor("#475569");
+                                    });
+                            }
+
+                            foreach (var shot in sec.Screenshots)
+                            {
+                                var rel = shot.ImageUrl.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
+                                var imgPath = Path.Combine(resolvedWebRoot, rel);
+                                if (!File.Exists(imgPath))
+                                    continue;
+
+                                var imgBytes = File.ReadAllBytes(imgPath);
+                                secCol.Item().ShowEntire().PaddingTop(8).Column(imgCol =>
+                                {
+                                    imgCol.Item().Border(0.5f).BorderColor("#cbd5e1").Image(imgBytes).FitWidth();
+                                    imgCol.Item().PaddingTop(2).Text(shot.Caption)
+                                        .FontSize(8f).Italic().FontColor("#475569");
+                                });
+                            }
+                        });
+                    }
+                });
+
+                page.Footer().AlignRight().Text(x =>
+                {
+                    x.Span("Trang ").FontSize(8f).FontColor("#64748b");
+                    x.CurrentPageNumber().FontSize(8f).FontColor("#64748b");
+                    x.Span(" / ").FontSize(8f).FontColor("#64748b");
+                    x.TotalPages().FontSize(8f).FontColor("#64748b");
                 });
             });
         });
@@ -451,9 +599,9 @@ public sealed class PrintExportService(
         var items = await inventoryService.SearchProductsAsync(filter, ct);
         var headers = new[]
         {
-            "Mã SKU", "Tên sản phẩm", "Nhóm hàng", "Vị trí kệ", "ĐVT cơ sở",
-            "Giá vốn BQ", "Giá bán lẻ", "Giá Thợ/Gara", "Giá Đại lý C1",
-            "Tồn thực tế", "Giữ chỗ", "Khả dụng", "Trạng thái"
+            "Mã hàng", "Tên sản phẩm", "Nhóm hàng", "Vị trí kệ", "Đơn vị nhỏ nhất",
+            "Giá vốn trung bình", "Giá bán lẻ", "Giá Thợ/Gara", "Giá Đại lý cấp 1",
+            "Đang có", "Đang giữ", "Còn bán được", "Trạng thái"
         };
 
         var rows = items.Select(p => new object?[]
@@ -500,8 +648,8 @@ public sealed class PrintExportService(
         var headers = new[]
         {
             "Mã phiếu", "Thời gian", "Ví tiền", "Loại", "Nguồn",
-            "Danh mục chi phí", "Phân khúc P&L", "Tính Lãi/Lỗ", "Chứng từ gốc",
-            "Nội dung / Ghi chú", "Số tiền", "Số dư sau GD"
+            "Danh mục chi phí", "Nhóm tính Lãi/Lỗ", "Tính Lãi/Lỗ", "Phiếu liên quan",
+            "Nội dung / Ghi chú", "Số tiền", "Còn lại trong ví"
         };
 
         var rows = summary.Transactions.Select(t => new object?[]
@@ -509,10 +657,10 @@ public sealed class PrintExportService(
             t.Code,
             VietnamClock.FormatDateTime(t.TxDate),
             t.FundAccountName,
-            t.TxType,
-            t.SourceType,
+            UiTextHelpers.CashTxTypeLabel(t.TxType),
+            UiTextHelpers.CashSourceTypeLabel(t.SourceType),
             t.ExpenseCategoryName ?? "—",
-            t.SegmentScope,
+            UiTextHelpers.SegmentScopeLabel(t.SegmentScope),
             t.IncludeInPnl ? "Có" : "Không",
             t.RefCode ?? "—",
             t.Note ?? string.Empty,
@@ -548,22 +696,22 @@ public sealed class PrintExportService(
         var pnl = await reportService.GetPnlAsync(fromDate, toDate, includeStockAdj, ct);
         var headers = new[]
         {
-            "Chỉ tiêu Tài chính",
-            "Khách lẻ (B2C)",
+            "Mục",
+            "Khách lẻ",
             "Khách buôn (Tổng)",
-            "Toàn cửa hàng"
+            "Cả cửa hàng"
         };
 
         var rows = new List<object?[]>
         {
-            new object?[] { "Doanh thu thuần", pnl.RetailNetRevenue, pnl.WholesaleNetRevenue, pnl.NetRevenueTotal },
-            new object?[] { "(-) Tiền vốn hàng bán (COGS)", -pnl.RetailCogs, -pnl.WholesaleCogs, -pnl.CogsTotal },
-            new object?[] { "(=) Lãi gộp", pnl.RetailGrossProfit, pnl.WholesaleGrossProfit, pnl.GrossProfitTotal },
-            new object?[] { "(-) Chi phí trực tiếp phân khúc", -pnl.DirectRetailExpense, -pnl.DirectWholesaleExpense, -(pnl.DirectRetailExpense + pnl.DirectWholesaleExpense) },
-            new object?[] { "(-) Chi phí cố định dùng chung (chia theo DT)", -pnl.SharedRetailAllocated, -pnl.SharedWholesaleAllocated, -pnl.SharedExpenseTotal },
-            new object?[] { "(+/-) Chênh lệch kiểm kho & trả NCC", pnl.StockAdjRetailAllocated, pnl.StockAdjWholesaleAllocated, pnl.EffectiveStockAdj },
-            new object?[] { "(+) Thu nhập khác tính vào Lãi/Lỗ", 0m, 0m, pnl.OtherPnlIncome },
-            new object?[] { "(=) LÃI RÒNG THỰC TẾ", pnl.RetailNetProfit, pnl.WholesaleNetProfit, pnl.NetProfitTotal }
+            new object?[] { "Tiền bán thực tế", pnl.RetailNetRevenue, pnl.WholesaleNetRevenue, pnl.NetRevenueTotal },
+            new object?[] { "(-) Tiền vốn hàng bán", -pnl.RetailCogs, -pnl.WholesaleCogs, -pnl.CogsTotal },
+            new object?[] { "(=) Tiền lời bán hàng", pnl.RetailGrossProfit, pnl.WholesaleGrossProfit, pnl.GrossProfitTotal },
+            new object?[] { "(-) Chi phí riêng từng nhóm", -pnl.DirectRetailExpense, -pnl.DirectWholesaleExpense, -(pnl.DirectRetailExpense + pnl.DirectWholesaleExpense) },
+            new object?[] { "(-) Chi phí chung (chia theo tiền bán)", -pnl.SharedRetailAllocated, -pnl.SharedWholesaleAllocated, -pnl.SharedExpenseTotal },
+            new object?[] { "(+/-) Hao hụt kiểm kho & trả hàng", pnl.StockAdjRetailAllocated, pnl.StockAdjWholesaleAllocated, pnl.EffectiveStockAdj },
+            new object?[] { "(+) Thu nhập khác", 0m, 0m, pnl.OtherPnlIncome },
+            new object?[] { "(=) LÃI THỰC CÒN LẠI", pnl.RetailNetProfit, pnl.WholesaleNetProfit, pnl.NetProfitTotal }
         };
 
         var isCsv = string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase);
@@ -572,8 +720,8 @@ public sealed class PrintExportService(
             return new GeneratedExportResult(BuildCsvBytes(headers, rows), $"BaoCao_LaiLo_{rangeTag}.csv", true);
 
         var bytes = BuildExcelBytes(
-            sheetName: "LaiLo_BuonVsLe",
-            reportTitle: "BÁO CÁO LÃI / LỖ THỰC TẾ — KHÁCH BUÔN VS KHÁCH LẺ",
+            sheetName: "LaiLo_BuonVaLe",
+            reportTitle: "BÁO CÁO LÃI / LỖ THỰC TẾ — KHÁCH BUÔN VÀ KHÁCH LẺ",
             subtitle: $"Kỳ báo cáo: {pnl.FromDate:dd/MM/yyyy} đến {pnl.ToDate:dd/MM/yyyy} • {(includeStockAdj ? "Có tính hao hụt kiểm kho" : "Không tính kiểm kho")}",
             headers: headers,
             rows: rows,
@@ -596,9 +744,9 @@ public sealed class PrintExportService(
         var inv = await reportService.GetInventoryReportAsync(fromDate, toDate, categoryId, location, ct);
         var headers = new[]
         {
-            "Mã hàng", "Tên sản phẩm", "Nhóm hàng", "Vị trí kệ", "ĐVT cơ sở",
-            "Tồn đầu kỳ", "Nhập trong kỳ", "Xuất trong kỳ", "Điều chỉnh kiểm kho",
-            "Tồn cuối kỳ", "Giá vốn BQ", "Giá trị tồn kho"
+            "Mã hàng", "Tên sản phẩm", "Nhóm hàng", "Vị trí kệ", "Đơn vị nhỏ nhất",
+            "Tồn đầu", "Đã nhập", "Đã xuất", "Kiểm kho",
+            "Tồn cuối", "Giá vốn trung bình", "Tiền hàng tồn"
         };
 
         var rows = inv.Rows.Select(r => new object?[]
@@ -641,7 +789,7 @@ public sealed class PrintExportService(
         CancellationToken ct = default)
     {
         var aging = await reportService.GetDebtAgingAsync(partyType, ct);
-        var partyLabel = aging.PartyType == "AP" ? "Nhà cung cấp (A/P)" : "Khách hàng (A/R)";
+        var partyLabel = aging.PartyType == "AP" ? "Nhà cung cấp" : "Khách hàng";
         var headers = new[]
         {
             "Mã đối tác", "Tên đối tác", "Số điện thoại",
@@ -667,7 +815,7 @@ public sealed class PrintExportService(
 
         var bytes = BuildExcelBytes(
             sheetName: $"TuoiNo_{aging.PartyType}",
-            reportTitle: $"BÁO CÁO TUỔI NỢ — {partyLabel.ToUpperInvariant()}",
+            reportTitle: $"THEO DÕI THỜI GIAN NỢ — {partyLabel.ToUpperInvariant()}",
             subtitle: $"Tính đến ngày {aging.AsOfDate:dd/MM/yyyy} • Tổng nợ: {FormatHelpers.Vnd(aging.GrandTotalDebt)}",
             headers: headers,
             rows: rows,

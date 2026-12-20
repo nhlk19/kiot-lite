@@ -192,4 +192,42 @@ public sealed class ExportAndBackupTests
         Assert.True(a5Bytes.Length > 1000);
         Assert.NotEqual(a4Bytes, a5Bytes);
     }
+
+    [Fact]
+    public void BackupService_FilterRestoreTocLines_RemovesExtensionCommentsAndPublicSchemaOnly()
+    {
+        const string rawToc = """
+            ;
+            ; Archive created at 2026-12-18
+            4; 2615 2200 SCHEMA - public pg_database_owner
+            2; 3079 16400 EXTENSION - unaccent
+            3920; 0 0 COMMENT - EXTENSION unaccent
+            3921; 0 0 COMMENT - EXTENSION pg_trgm
+            245; 1255 16500 FUNCTION public normalize_search_text(text[]) kiot
+            280; 1259 16510 TABLE public products kiot
+            3500; 0 16510 TABLE DATA public products kiot
+            """;
+
+        var filtered = BackupService.FilterRestoreTocLines(rawToc);
+
+        Assert.DoesNotContain("SCHEMA - public", filtered);
+        Assert.DoesNotContain("COMMENT - EXTENSION", filtered);
+        Assert.Contains("EXTENSION - unaccent", filtered);
+        Assert.Contains("FUNCTION public normalize_search_text", filtered);
+        Assert.Contains("TABLE public products", filtered);
+        Assert.Contains("TABLE DATA public products", filtered);
+    }
+
+    [Theory]
+    [InlineData(18, 16, "pg_restore: error: could not execute query: ERROR:  unrecognized configuration parameter \"transaction_timeout\"\nCommand was: SET transaction_timeout = 0;\npg_restore: warning: errors ignored on restore: 1", true)]
+    [InlineData(18, 16, "pg_restore: error: could not execute query: ERROR:  unrecognized configuration parameter \"transaction_timeout\"\nCommand was: SET transaction_timeout = 0;\npg_restore: error: could not execute query: ERROR:  relation \"users\" does not exist\npg_restore: warning: errors ignored on restore: 2", false)]
+    [InlineData(16, 16, "pg_restore: error: could not execute query: ERROR:  unrecognized configuration parameter \"transaction_timeout\"\nCommand was: SET transaction_timeout = 0;\npg_restore: warning: errors ignored on restore: 1", false)]
+    public void BackupService_IsOnlyToleratedCrossVersionRestoreError_EnforcesStrictGuard(
+        int clientMajor,
+        int serverMajor,
+        string stderr,
+        bool expected)
+    {
+        Assert.Equal(expected, BackupService.IsOnlyToleratedCrossVersionRestoreError(stderr, clientMajor, serverMajor));
+    }
 }

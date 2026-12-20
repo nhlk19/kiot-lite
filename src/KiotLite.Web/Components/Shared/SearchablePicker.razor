@@ -1,0 +1,209 @@
+@typeparam TItem
+@implements IDisposable
+@inject ShellStateNotifier ShellNotifier
+
+<div class="kiot-picker">
+    <input type="search"
+           autocomplete="off"
+           id="@InputId"
+           class="@InputClass"
+           style="@InputStyle"
+           placeholder="@Placeholder"
+           disabled="@Disabled"
+           value="@DisplayInputValue"
+           @onfocus="OnFocusAsync"
+           @onblur="OnBlurAsync"
+           @oninput="OnInputAsync" />
+
+    @if (_open && !Disabled)
+    {
+        <div class="kiot-picker-dropdown" @onmousedown:preventDefault="true">
+            @if (_loading && _items.Count == 0)
+            {
+                <div class="text-xs text-muted text-center" style="padding:12px;">Đang tìm...</div>
+            }
+            else if (_items.Count == 0)
+            {
+                <div class="text-xs text-muted text-center" style="padding:12px;">@EmptyMessage</div>
+            }
+            else
+            {
+                @foreach (var item in _items)
+                {
+                    var subtitle = SubtitleSelector?.Invoke(item);
+                    var rightText = RightTextSelector?.Invoke(item);
+                    <button type="button"
+                            class="kiot-picker-item"
+                            @onclick="() => PickAsync(item)">
+                        <div style="min-width:0;flex:1;">
+                            <div class="font-semibold text-sm" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                                @TitleSelector(item)
+                            </div>
+                            @if (!string.IsNullOrWhiteSpace(subtitle))
+                            {
+                                <div class="text-xs text-muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                                    @subtitle
+                                </div>
+                            }
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(rightText))
+                        {
+                            <span class="text-xs font-bold text-green" style="flex-shrink:0;">@rightText</span>
+                        }
+                    </button>
+                }
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public string? InputId { get; set; }
+    [Parameter] public string? SelectedText { get; set; }
+    [Parameter] public string Placeholder { get; set; } = "Gõ tên hoặc mã hàng để tìm...";
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public bool ClearOnSelect { get; set; } = true;
+    [Parameter] public string InputClass { get; set; } = "input";
+    [Parameter] public string InputStyle { get; set; } = "min-height:36px;";
+    [Parameter, EditorRequired] public Func<string?, CancellationToken, Task<IReadOnlyList<TItem>>> SearchAsync { get; set; } = default!;
+    [Parameter, EditorRequired] public Func<TItem, string> TitleSelector { get; set; } = default!;
+    [Parameter] public Func<TItem, string?>? SubtitleSelector { get; set; }
+    [Parameter] public Func<TItem, string?>? RightTextSelector { get; set; }
+    [Parameter] public EventCallback<TItem> OnSelect { get; set; }
+    [Parameter] public string EmptyMessage { get; set; } = "Không tìm thấy sản phẩm phù hợp.";
+
+    private readonly SearchDebouncer _debouncer = new(250);
+    private CancellationTokenSource? _blurCts;
+    private IReadOnlyList<TItem> _items = [];
+    private string _query = string.Empty;
+    private bool _open;
+    private bool _editing;
+    private bool _loading;
+    private bool _disposed;
+
+    private string DisplayInputValue => _editing
+        ? _query
+        : (ClearOnSelect ? _query : (SelectedText ?? string.Empty));
+
+    protected override void OnInitialized()
+    {
+        ShellNotifier.EscapePressed += OnEscapePressed;
+    }
+
+    private void CancelPendingBlur()
+    {
+        var prev = Interlocked.Exchange(ref _blurCts, null);
+        if (prev is not null)
+        {
+            try { prev.Cancel(); } catch (ObjectDisposedException) { }
+            prev.Dispose();
+        }
+    }
+
+    private void OnEscapePressed()
+    {
+        if (_disposed || !_open) return;
+        CancelPendingBlur();
+        _open = false;
+        _editing = false;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private async Task OnFocusAsync()
+    {
+        if (Disabled) return;
+        CancelPendingBlur();
+        _editing = true;
+        _query = string.Empty;
+        _open = true;
+        await RunImmediateSearchAsync(null);
+    }
+
+    private async Task OnBlurAsync()
+    {
+        CancelPendingBlur();
+        var cts = new CancellationTokenSource();
+        _blurCts = cts;
+        try
+        {
+            // Small grace window so mobile touch taps complete click before the dropdown unmounts
+            await Task.Delay(160, cts.Token);
+            if (!cts.IsCancellationRequested && !_disposed)
+            {
+                _open = false;
+                _editing = false;
+                if (ClearOnSelect)
+                    _query = string.Empty;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancelled by focus or item pick
+        }
+    }
+
+    private async Task OnInputAsync(ChangeEventArgs e)
+    {
+        if (Disabled) return;
+        _editing = true;
+        _query = e.Value?.ToString() ?? string.Empty;
+        _open = true;
+        var q = _query;
+
+        await _debouncer.DebounceAsync(async (seq, ct) =>
+        {
+            await ExecuteSearchAsync(q, seq, ct);
+        });
+    }
+
+    private async Task RunImmediateSearchAsync(string? q)
+    {
+        var ct = _debouncer.BeginImmediate(out var seq);
+        await ExecuteSearchAsync(q, seq, ct);
+    }
+
+    private async Task ExecuteSearchAsync(string? q, long seq, CancellationToken ct)
+    {
+        _loading = true;
+        try
+        {
+            var results = await SearchAsync(q, ct);
+            if (_debouncer.IsCurrent(seq) && !_disposed)
+            {
+                _items = results;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by newer search
+        }
+        catch (Exception ex)
+        {
+            if (_debouncer.IsCurrent(seq) && !_disposed)
+                ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể tìm sản phẩm."), "error");
+        }
+        finally
+        {
+            if (_debouncer.IsCurrent(seq) && !_disposed)
+                _loading = false;
+        }
+    }
+
+    private async Task PickAsync(TItem item)
+    {
+        CancelPendingBlur();
+        _debouncer.CancelPending();
+        _open = false;
+        _editing = false;
+        _query = string.Empty;
+        await OnSelect.InvokeAsync(item);
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        CancelPendingBlur();
+        ShellNotifier.EscapePressed -= OnEscapePressed;
+        _debouncer.Dispose();
+    }
+}

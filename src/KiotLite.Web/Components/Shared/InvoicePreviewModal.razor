@@ -15,9 +15,9 @@
     var (statusLabel, statusColor) = _data.Status switch
     {
         DocumentStatuses.Draft => ("ĐƠN NHÁP", "#64748b"),
-        DocumentStatuses.Confirmed => ("ĐƠN GIỮ HÀNG", "#b45309"),
+        DocumentStatuses.Confirmed => ("GIỮ HÀNG", "#b45309"),
         DocumentStatuses.Cancelled => ("ĐÃ HỦY", "#dc2626"),
-        _ when _data.RemainingDebt > 0m => ("CÒN CÔNG NỢ", "#dc2626"),
+        _ when _data.RemainingDebt > 0m => ("CÒN NỢ", "#dc2626"),
         _ => ("ĐÃ THANH TOÁN", "#15803d")
     };
     var pdfSize = _size == PrintSizes.A4 ? PrintSizes.A4 : PrintSizes.A5;
@@ -57,18 +57,18 @@
 
                 <div id="invoice-print-sheet"
                      style="margin:0 auto;max-width:@sheetMaxWidth;background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;padding:22px;color:#0f172a;font-family:Arial,'Segoe UI',Tahoma,sans-serif;font-size:@(isK80 ? "12px" : "13px");box-shadow:0 4px 16px rgba(15,23,42,.08);">
-                    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;border-bottom:2px solid #16a34a;padding-bottom:10px;margin-bottom:10px;">
-                        <div style="display:flex;align-items:flex-start;gap:10px;">
+                    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;border-bottom:2px solid #16a34a;padding-bottom:10px;margin-bottom:10px;@(isK80 ? "flex-direction:column;" : "")">
+                        <div style="display:flex;align-items:flex-start;gap:10px;min-width:0;flex:1;">
                             @if (!string.IsNullOrWhiteSpace(_data.StoreLogoKey))
                             {
                                 <img src="/api/files/@_data.StoreLogoKey" alt="Logo" style="width:44px;height:44px;object-fit:cover;border-radius:8px;border:1px solid #cbd5e1;flex-shrink:0;" />
                             }
-                            <div>
-                                <div style="font-size:16px;font-weight:700;color:#15803d;">@_data.StoreName</div>
-                                <div style="font-size:12px;color:#475569;">
+                            <div style="min-width:0;">
+                                <div style="font-size:16px;font-weight:700;color:#15803d;line-height:1.25;">@_data.StoreName</div>
+                                <div style="font-size:12px;color:#475569;margin-top:2px;">
                                     @if (!string.IsNullOrWhiteSpace(_data.StorePhone))
                                     {
-                                        <span>ĐT: @_data.StorePhone</span>
+                                        <span>SĐT: @_data.StorePhone</span>
                                     }
                                     @if (!string.IsNullOrWhiteSpace(_data.StorePhone) && !string.IsNullOrWhiteSpace(_data.StoreAddress))
                                     {
@@ -81,9 +81,9 @@
                                 </div>
                             </div>
                         </div>
-                        <div style="text-align:right;">
-                            <div style="font-weight:700;font-size:14px;">HÓA ĐƠN BÁN HÀNG</div>
-                            <div style="font-size:12px;">Mã: <strong>@_data.Code</strong></div>
+                        <div style="@(isK80 ? "text-align:left;width:100%;padding-top:6px;border-top:1px dashed #e2e8f0;" : "text-align:right;flex-shrink:0;")">
+                            <div style="font-weight:700;font-size:14px;white-space:nowrap;">HÓA ĐƠN BÁN HÀNG</div>
+                            <div style="font-size:12px;margin-top:2px;">Mã: <strong>@_data.Code</strong></div>
                             <div style="font-size:11px;color:#64748b;">@VietnamClock.FormatDateTime(_data.OrderDate)</div>
                         </div>
                     </div>
@@ -94,7 +94,7 @@
                             @if (!string.IsNullOrWhiteSpace(_data.CustomerPhone) || !string.IsNullOrWhiteSpace(_data.CustomerAddress))
                             {
                                 <div style="font-size:11.5px;color:#475569;">
-                                    @string.Join(" • ", new[] { string.IsNullOrWhiteSpace(_data.CustomerPhone) ? null : $"ĐT: {_data.CustomerPhone}", _data.CustomerAddress }.Where(s => !string.IsNullOrWhiteSpace(s)))
+                                    @string.Join(" • ", new[] { string.IsNullOrWhiteSpace(_data.CustomerPhone) ? null : $"SĐT: {_data.CustomerPhone}", _data.CustomerAddress }.Where(s => !string.IsNullOrWhiteSpace(s)))
                                 </div>
                             }
                         </div>
@@ -110,8 +110,8 @@
                                 <th style="padding:7px 4px;text-align:left;">Hàng hóa</th>
                                 @if (!isK80)
                                 {
-                                    <th style="padding:7px 4px;text-align:center;">ĐVT</th>
-                                    <th style="padding:7px 4px;text-align:right;">SL</th>
+                                    <th style="padding:7px 4px;text-align:center;">Đơn vị</th>
+                                    <th style="padding:7px 4px;text-align:right;">Số lượng</th>
                                     <th style="padding:7px 4px;text-align:right;">Đơn giá</th>
                                 }
                                 <th style="padding:7px 4px;text-align:right;">Thành tiền</th>
@@ -130,7 +130,7 @@
                                                 @FormatHelpers.Qty(it.Qty) @it.UomName × @FormatHelpers.Vnd(it.UnitPrice)
                                                 @if (it.LineDiscountAmount > 0m)
                                                 {
-                                                    <span> (CK -@FormatHelpers.Vnd(it.LineDiscountAmount))</span>
+                                                    <span> (Giảm -@FormatHelpers.Vnd(it.LineDiscountAmount))</span>
                                                 }
                                             </div>
                                         }
@@ -139,7 +139,13 @@
                                     {
                                         <td style="padding:6px 4px;border-bottom:1px solid #e2e8f0;text-align:center;">@it.UomName</td>
                                         <td style="padding:6px 4px;border-bottom:1px solid #e2e8f0;text-align:right;">@FormatHelpers.Qty(it.Qty)</td>
-                                        <td style="padding:6px 4px;border-bottom:1px solid #e2e8f0;text-align:right;">@FormatHelpers.VndNumber(it.UnitPrice)</td>
+                                        <td style="padding:6px 4px;border-bottom:1px solid #e2e8f0;text-align:right;">
+                                            <div>@FormatHelpers.VndNumber(it.UnitPrice)</div>
+                                            @if (it.LineDiscountAmount > 0m)
+                                            {
+                                                <div style="font-size:10.5px;color:#64748b;">Giảm -@FormatHelpers.VndNumber(it.LineDiscountAmount)</div>
+                                            }
+                                        </td>
                                     }
                                     <td style="padding:6px 4px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:600;">@FormatHelpers.VndNumber(it.LineTotal)</td>
                                 </tr>
@@ -147,13 +153,13 @@
                         </tbody>
                     </table>
 
-                    <div style="display:flex;justify-content:space-between;gap:14px;align-items:flex-start;flex-wrap:wrap;border-top:1px dashed #cbd5e1;padding-top:10px;">
-                        <div style="flex:1;min-width:150px;font-size:12px;color:#475569;">
+                    <div style="display:flex;justify-content:space-between;gap:14px;align-items:flex-start;@(isK80 ? "flex-direction:column;" : "flex-wrap:wrap;")border-top:1px dashed #cbd5e1;padding-top:12px;">
+                        <div style="flex:1;min-width:170px;font-size:12px;color:#475569;@(isK80 ? "width:100%;" : "")">
                             <div>
-                                <strong>Thanh toán:</strong>
+                                <strong>Thanh toán: </strong>
                                 @if (_data.Payments.Count > 0)
                                 {
-                                    @string.Join(" | ", _data.Payments.Select(p => $"{p.FundAccountName}: {FormatHelpers.Vnd(p.Amount)}"))
+                                    <span>@string.Join(" | ", _data.Payments.Select(p => $"{p.FundAccountName}: {FormatHelpers.Vnd(p.Amount)}"))</span>
                                 }
                                 else
                                 {
@@ -162,9 +168,10 @@
                             </div>
                             @if (_showDebtHistory && !_data.IsRetail)
                             {
+                                var debtLabel = _data.Status == DocumentStatuses.Completed ? "Tổng nợ hiện tại:" : "Dự kiến sau đơn:";
                                 <div style="margin-top:4px;">
                                     Nợ cũ: <strong>@FormatHelpers.Vnd(_data.OldDebtSnapshot)</strong> •
-                                    Tổng nợ hiện tại: <strong style="color:#dc2626;">@FormatHelpers.Vnd(_data.TotalDebtNow)</strong>
+                                    @debtLabel <strong style="color:#dc2626;">@FormatHelpers.Vnd(_data.TotalDebtNow)</strong>
                                 </div>
                             }
                             @if (!string.IsNullOrWhiteSpace(_data.FooterNote))
@@ -173,46 +180,48 @@
                             }
                         </div>
 
-                        <div style="text-align:right;min-width:165px;">
-                            @if (_data.OrderDiscountAmount > 0m || _data.CreditUsedAmount > 0m)
-                            {
-                                <div style="font-size:12px;">Tổng tiền hàng: @FormatHelpers.Vnd(_data.SubtotalAmount)</div>
-                            }
-                            @if (_data.OrderDiscountAmount > 0m)
-                            {
-                                <div style="font-size:12px;">Chiết khấu đơn: -@FormatHelpers.Vnd(_data.OrderDiscountAmount)</div>
-                            }
-                            @if (_data.CreditUsedAmount > 0m)
-                            {
-                                <div style="font-size:12px;">Tổng tiền đơn: <strong>@FormatHelpers.Vnd(_data.OrderTotal)</strong></div>
-                                <div style="font-size:12px;color:#15803d;">Cấn trừ trả hàng: -@FormatHelpers.Vnd(_data.CreditUsedAmount)</div>
-                                <div style="font-size:14.5px;font-weight:700;color:#15803d;margin:3px 0;">
-                                    Phải thanh toán: @FormatHelpers.Vnd(Math.Max(0m, _data.OrderTotal - _data.CreditUsedAmount))
+                        <div style="display:flex;align-items:flex-start;gap:14px;flex-shrink:0;@(isK80 ? "width:100%;flex-direction:column;align-items:stretch;" : "margin-left:auto;")">
+                            <div style="text-align:right;min-width:165px;">
+                                @if (_data.OrderDiscountAmount > 0m || _data.CreditUsedAmount > 0m)
+                                {
+                                    <div style="font-size:12px;">Tổng tiền hàng: @FormatHelpers.Vnd(_data.SubtotalAmount)</div>
+                                }
+                                @if (_data.OrderDiscountAmount > 0m)
+                                {
+                                    <div style="font-size:12px;">Giảm giá đơn: -@FormatHelpers.Vnd(_data.OrderDiscountAmount)</div>
+                                }
+                                @if (_data.CreditUsedAmount > 0m)
+                                {
+                                    <div style="font-size:12px;">Tổng tiền đơn: <strong>@FormatHelpers.Vnd(_data.OrderTotal)</strong></div>
+                                    <div style="font-size:12px;color:#15803d;">Trừ tiền hàng trả: -@FormatHelpers.Vnd(_data.CreditUsedAmount)</div>
+                                    <div style="font-size:14.5px;font-weight:700;color:#15803d;margin:3px 0;">
+                                        Phải thanh toán: @FormatHelpers.Vnd(Math.Max(0m, _data.OrderTotal - _data.CreditUsedAmount))
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div style="font-size:14.5px;font-weight:700;color:#15803d;margin:3px 0;">
+                                        Tổng thanh toán: @FormatHelpers.Vnd(_data.OrderTotal)
+                                    </div>
+                                }
+                                <div style="font-size:12.5px;">Đã thu: <strong>@FormatHelpers.Vnd(_data.PaidAmount)</strong></div>
+                                <div style="font-size:12.5px;color:@(_data.RemainingDebt > 0m ? "#dc2626" : "#475569");">
+                                    Còn nợ: <strong>@FormatHelpers.Vnd(_data.RemainingDebt)</strong>
                                 </div>
-                            }
-                            else
-                            {
-                                <div style="font-size:14.5px;font-weight:700;color:#15803d;margin:3px 0;">
-                                    Tổng thanh toán: @FormatHelpers.Vnd(_data.OrderTotal)
-                                </div>
-                            }
-                            <div style="font-size:12.5px;">Đã thu: <strong>@FormatHelpers.Vnd(_data.PaidAmount)</strong></div>
-                            <div style="font-size:12.5px;color:@(_data.RemainingDebt > 0m ? "#dc2626" : "#475569");">
-                                Còn lại: <strong>@FormatHelpers.Vnd(_data.RemainingDebt)</strong>
                             </div>
-                        </div>
 
-                        @if (_showVietQr && !string.IsNullOrEmpty(qrSvg))
-                        {
-                            <div style="text-align:center;min-width:86px;flex-shrink:0;">
-                                <div style="width:76px;height:76px;margin:0 auto;border:1px solid #cbd5e1;border-radius:6px;background:#fff;padding:3px;">
-                                    @((MarkupString)qrSvg)
+                            @if (_showVietQr && !string.IsNullOrEmpty(qrSvg))
+                            {
+                                <div style="text-align:center;width:@(isK80 ? "100%" : "94px");flex-shrink:0;">
+                                    <div class="inv-qr-box">
+                                        @((MarkupString)qrSvg)
+                                    </div>
+                                    <div style="font-size:10.5px;color:#475569;margin-top:4px;line-height:1.25;">
+                                        VietQR @(!string.IsNullOrWhiteSpace(_data.VietQrBankName) ? $"• {_data.VietQrBankName}" : "")
+                                    </div>
                                 </div>
-                                <div style="font-size:10.5px;color:#475569;margin-top:3px;">
-                                    VietQR @(!string.IsNullOrWhiteSpace(_data.VietQrBankName) ? $"• {_data.VietQrBankName}" : "")
-                                </div>
-                            </div>
-                        }
+                            }
+                        </div>
                     </div>
                 </div>
             </div>
@@ -235,7 +244,7 @@
                    target="_blank"
                    download>
                     <KiotIcon Name="download" Size="16" />
-                    Tải file PDF (Gửi Zalo)
+                    Tải PDF (Gửi Zalo)
                 </a>
                 <button type="button" class="btn btn-primary" id="inv-print-now" @onclick="PrintNowAsync">
                     <KiotIcon Name="printer" Size="16" />
@@ -288,7 +297,7 @@
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            ShellNotifier.ShowToast($"Không thể mở hóa đơn: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể mở hóa đơn, vui lòng thử lại."), "error");
         }
     }
 

@@ -55,7 +55,7 @@ public sealed class InventoryAndSettingsTests(PostgresTestFixture fixture)
 
         // Restore store_settings default name
         await settings.SaveStoreSettingsAsync(new StoreSettingDto(
-            "Cửa hàng Kiot-Lite", "", "", null, PrintSizes.A5, 2, "Cảm ơn Quý khách đã ủng hộ!", null, null, null));
+            "Kiot", "", "", null, PrintSizes.A5, 2, "Cảm ơn Quý khách đã ủng hộ!", null, null, null));
     }
 
     [Fact]
@@ -213,5 +213,85 @@ public sealed class InventoryAndSettingsTests(PostgresTestFixture fixture)
         var savedImages = await db.ProductImages.AsNoTracking().Where(im => im.ProductId == productId).ToListAsync();
         Assert.Equal(2, savedImages.Count);
         Assert.Equal(1, savedImages.Count(im => im.IsPrimary));
+    }
+
+    [Fact]
+    public async Task BulkCreateProducts_ValidatesAndCreatesMultipleProductsAtomically()
+    {
+        var minio = new MinioClient().WithEndpoint("localhost:9000").WithCredentials("k", "s").Build();
+        var cfg = new ConfigurationBuilder().Build();
+        var media = new MediaService(minio, cfg);
+        var inv = new InventoryService(fixture.DbFactory, new SaveProductValidator(), media);
+
+        // 1. Empty list fails ValidationError
+        var emptyRes = await inv.BulkCreateProductsAsync([]);
+        Assert.False(emptyRes.Success);
+        Assert.Equal(DomainErrorCodes.ValidationError, emptyRes.Error!.Code);
+
+        // 2. RetailPrice <= 0 fails ValidationError atomically (neither item is inserted)
+        var zeroPriceRes = await inv.BulkCreateProductsAsync(
+        [
+            new BulkCreateProductItemInput("BULK-ZERO-01", "Hàng giá hợp lệ", null, null, "Cái", 50000m, null, null, null, 2m),
+            new BulkCreateProductItemInput("BULK-ZERO-02", "Hàng giá 0đ", null, null, "Cái", 0m, null, null, null, 2m)
+        ]);
+        Assert.False(zeroPriceRes.Success);
+        Assert.Equal(DomainErrorCodes.ValidationError, zeroPriceRes.Error!.Code);
+
+        var negPriceRes = await inv.BulkCreateProductsAsync(
+        [
+            new BulkCreateProductItemInput("BULK-NEG-01", "Hàng giá âm", null, null, "Cái", -1000m, null, null, null, 2m)
+        ]);
+        Assert.False(negPriceRes.Success);
+        Assert.Equal(DomainErrorCodes.ValidationError, negPriceRes.Error!.Code);
+
+        await using (var verifyZeroDb = await fixture.DbFactory.CreateDbContextAsync())
+        {
+            Assert.False(await verifyZeroDb.Products.AnyAsync(p => p.Sku == "BULK-ZERO-01" || p.Sku == "BULK-ZERO-02" || p.Sku == "BULK-NEG-01"));
+        }
+
+        // 3. Duplicate SKU inside batch fails atomically (neither item is inserted)
+        var dupBatchRes = await inv.BulkCreateProductsAsync(
+        [
+            new BulkCreateProductItemInput("BULK-DUP-01", "Hàng thử 1", null, null, "Cái", 50000m, null, null, null, 2m),
+            new BulkCreateProductItemInput("bulk-dup-01", "Hàng thử 2", null, null, "Cái", 60000m, null, null, null, 2m)
+        ]);
+        Assert.False(dupBatchRes.Success);
+        Assert.Equal(DomainErrorCodes.ValidationError, dupBatchRes.Error!.Code);
+
+        await using (var verifyDb = await fixture.DbFactory.CreateDbContextAsync())
+        {
+            Assert.False(await verifyDb.Products.AnyAsync(p => p.Sku == "BULK-DUP-01"));
+        }
+
+        // 4. Valid multi-row insert: auto SKU + explicit SKU, OnHandQty = 0, omitted group prices default to RetailPrice
+        var okRes = await inv.BulkCreateProductsAsync(
+        [
+            new BulkCreateProductItemInput(null, "Bugi NGK IRIDIUM", null, "Kệ B2", "Cái", 180000m, 160000m, null, null, 5m),
+            new BulkCreateProductItemInput("BULK-OK-02", "Lọc gió Honda Wave", null, "Kệ B3", "Cái", 45000m, null, 38000m, 35000m, 10m)
+        ]);
+        Assert.True(okRes.Success, okRes.Error?.Message);
+        Assert.Equal(2, okRes.Data!.CreatedCount);
+        Assert.Equal(2, okRes.Data.CreatedIds.Count);
+
+        var p1 = await inv.GetProductDetailAsync(okRes.Data.CreatedIds[0]);
+        var p2 = await inv.GetProductDetailAsync(okRes.Data.CreatedIds[1]);
+        Assert.NotNull(p1);
+        Assert.NotNull(p2);
+        Assert.StartsWith("SP-", p1!.Sku);
+        Assert.Equal("BULK-OK-02", p2!.Sku);
+        Assert.Equal(0m, p1.OnHandQty);
+        Assert.Equal(0m, p2.OnHandQty);
+
+        // Verify group prices on p1: omitted Dealer/Wholesale prices fall back to RetailPrice (180,000), Mechanic = 160,000
+        await using var db = await fixture.DbFactory.CreateDbContextAsync();
+        var groups = await db.CustomerGroups.AsNoTracking().ToDictionaryAsync(g => g.Code, g => g.Id);
+        var p1Prices = await db.ProductGroupPrices.AsNoTracking()
+            .Where(gp => gp.ProductId == p1.Id)
+            .ToDictionaryAsync(gp => gp.CustomerGroupId, gp => gp.Price);
+
+        Assert.Equal(180000m, p1Prices[groups["RETAIL"]]);
+        Assert.Equal(160000m, p1Prices[groups["MECHANIC_GARAGE"]]);
+        Assert.Equal(180000m, p1Prices[groups["DEALER_L1"]]);
+        Assert.Equal(180000m, p1Prices[groups["WHOLESALE_BULK"]]);
     }
 }

@@ -167,11 +167,18 @@ public sealed class ReportService(
         return f <= t ? (f, t) : (t, f);
     }
 
+    internal sealed record DailySegmentAggRow(DateOnly VnDate, bool IsRetail, decimal Revenue, decimal Cogs);
+    internal sealed record DailyPnlExpenseRow(DateOnly VnDate, decimal ExpenseDelta);
+    internal sealed record PnlGroupAggRow(string GroupCode, int OrderCount, decimal AmountTotal, decimal CogsTotal);
+    internal sealed record PnlCashAggRow(string SegmentScope, decimal ExpenseDelta, decimal OtherIncomeDelta);
+    internal sealed record PnlGroupDef(string Code, string Name);
+
     public async Task<DashboardDto> GetDashboardAsync(string period = "7d", CancellationToken ct = default)
     {
         var vnToday = VietnamClock.TodayDate();
         var yesterday = vnToday.AddDays(-1);
-        var (periodFrom, periodTo) = ResolvePeriodRange(period is "month" or "quarter" ? period : "7d");
+        var normalizedPeriod = period is "month" or "quarter" ? period : "7d";
+        var (periodFrom, periodTo) = ResolvePeriodRange(normalizedPeriod);
 
         var minDate = yesterday < periodFrom ? yesterday : periodFrom;
         var minUtc = VietnamClock.ToUtcDayStart(minDate);
@@ -196,65 +203,155 @@ public sealed class ReportService(
             .Where(s => s.CurrentDebt > 0m)
             .SumAsync(s => s.CurrentDebt, ct);
 
-        var orders = await db.SalesOrders
-            .AsNoTracking()
-            .Include(o => o.CustomerGroupSnapshot)
-            .Include(o => o.Items)
-            .Where(o => o.Status == DocumentStatuses.Completed
-                        && o.OrderDate >= minUtc
-                        && o.OrderDate < maxUtcExclusive)
+        var orderAggs = await db.Database
+            .SqlQuery<DailySegmentAggRow>($"""
+                SELECT
+                    (COALESCE(o.completed_at, o.order_date) AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS "VnDate",
+                    (cg.code = 'RETAIL') AS "IsRetail",
+                    COALESCE(SUM(o.order_total), 0)::numeric(18,0) AS "Revenue",
+                    COALESCE(SUM(ic.order_cogs), 0)::numeric(18,0) AS "Cogs"
+                FROM sales_orders o
+                JOIN customer_groups cg ON cg.id = o.customer_group_id_snapshot
+                LEFT JOIN LATERAL (
+                    SELECT COALESCE(SUM(ROUND(i.base_qty * i.cost_price_snapshot, 0)), 0) AS order_cogs
+                    FROM sales_order_items i
+                    WHERE i.sales_order_id = o.id
+                ) ic ON TRUE
+                WHERE o.status = 'COMPLETED'
+                  AND COALESCE(o.completed_at, o.order_date) >= {minUtc}
+                  AND COALESCE(o.completed_at, o.order_date) < {maxUtcExclusive}
+                GROUP BY 1, 2
+                """)
             .ToListAsync(ct);
 
-        var returns = await db.SalesReturns
-            .AsNoTracking()
-            .Include(r => r.SalesOrder).ThenInclude(o => o.CustomerGroupSnapshot)
-            .Include(r => r.Items)
-            .Where(r => r.Status == DocumentStatuses.Completed
-                        && r.ReturnDate >= minUtc
-                        && r.ReturnDate < maxUtcExclusive)
+        var returnAggs = await db.Database
+            .SqlQuery<DailySegmentAggRow>($"""
+                SELECT
+                    (r.return_date AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS "VnDate",
+                    (cg.code = 'RETAIL') AS "IsRetail",
+                    COALESCE(SUM(r.total_return_amount), 0)::numeric(18,0) AS "Revenue",
+                    COALESCE(SUM(rc.ret_cogs), 0)::numeric(18,0) AS "Cogs"
+                FROM sales_returns r
+                JOIN sales_orders o ON o.id = r.sales_order_id
+                JOIN customer_groups cg ON cg.id = o.customer_group_id_snapshot
+                LEFT JOIN LATERAL (
+                    SELECT COALESCE(SUM(ROUND(ri.base_qty * ri.orig_cost_snapshot, 0)), 0) AS ret_cogs
+                    FROM sales_return_items ri
+                    WHERE ri.sales_return_id = r.id
+                ) rc ON TRUE
+                WHERE r.status = 'COMPLETED'
+                  AND r.return_date >= {minUtc}
+                  AND r.return_date < {maxUtcExclusive}
+                GROUP BY 1, 2
+                """)
             .ToListAsync(ct);
 
-        var pnlCash = await db.CashTransactions
-            .AsNoTracking()
-            .Include(t => t.PairTx)
-            .Where(t => t.IncludeInPnl
-                        && t.TxDate >= minUtc
-                        && t.TxDate < maxUtcExclusive)
+        var cashAggs = await db.Database
+            .SqlQuery<DailyPnlExpenseRow>($"""
+                SELECT
+                    (t.tx_date AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS "VnDate",
+                    COALESCE(SUM(
+                        CASE
+                            WHEN t.tx_type = 'EXPENSE' AND NOT (t.source_type = 'REVERSAL' AND COALESCE(pair.tx_type = 'INCOME', FALSE)) THEN t.amount
+                            WHEN t.tx_type = 'INCOME' AND t.source_type = 'REVERSAL' THEN -t.amount
+                            ELSE 0
+                        END
+                    ), 0)::numeric(18,0) AS "ExpenseDelta"
+                FROM cash_transactions t
+                LEFT JOIN cash_transactions pair ON pair.id = t.pair_tx_id
+                WHERE t.include_in_pnl = TRUE
+                  AND t.tx_date >= {minUtc}
+                  AND t.tx_date < {maxUtcExclusive}
+                GROUP BY 1
+                """)
             .ToListAsync(ct);
 
-        // Today & Yesterday KPIs
+        var alerts = await alertService.GetAlertsAsync(ct);
+
+        return BuildDashboardFromAggregates(
+            normalizedPeriod,
+            vnToday,
+            periodFrom,
+            periodTo,
+            totalAr,
+            totalAp,
+            wallets,
+            orderAggs,
+            returnAggs,
+            cashAggs,
+            alerts);
+    }
+
+    internal static DashboardDto BuildDashboardFromAggregates(
+        string period,
+        DateOnly vnToday,
+        DateOnly periodFrom,
+        DateOnly periodTo,
+        decimal totalAr,
+        decimal totalAp,
+        IReadOnlyList<DashboardWalletCardDto> wallets,
+        IReadOnlyList<DailySegmentAggRow> orderAggs,
+        IReadOnlyList<DailySegmentAggRow> returnAggs,
+        IReadOnlyList<DailyPnlExpenseRow> cashAggs,
+        StoreAlertsDto alerts)
+    {
+        var yesterday = vnToday.AddDays(-1);
         decimal todayRetailRev = 0m, todayWholesaleRev = 0m, todayCogs = 0m, yesterdayNetRev = 0m;
-        foreach (var o in orders)
+        decimal segRetailRev = 0m, segWholesaleRev = 0m, segRetailCogs = 0m, segWholesaleCogs = 0m;
+
+        foreach (var o in orderAggs)
         {
-            var d = VietnamClock.ToVietnamDateOnly(o.OrderDate);
-            var isRetail = o.CustomerGroupSnapshot.Code == "RETAIL";
-            var orderCogs = o.Items.Sum(i => MoneyMath.RoundVnd(i.BaseQty * i.CostPriceSnapshot));
-            if (d == vnToday)
+            if (o.VnDate == vnToday)
             {
-                if (isRetail) todayRetailRev += o.OrderTotal;
-                else todayWholesaleRev += o.OrderTotal;
-                todayCogs += orderCogs;
+                if (o.IsRetail) todayRetailRev += o.Revenue;
+                else todayWholesaleRev += o.Revenue;
+                todayCogs += o.Cogs;
             }
-            else if (d == yesterday)
+            else if (o.VnDate == yesterday)
             {
-                yesterdayNetRev += o.OrderTotal;
+                yesterdayNetRev += o.Revenue;
+            }
+
+            if (o.VnDate >= periodFrom && o.VnDate <= periodTo)
+            {
+                if (o.IsRetail)
+                {
+                    segRetailRev += o.Revenue;
+                    segRetailCogs += o.Cogs;
+                }
+                else
+                {
+                    segWholesaleRev += o.Revenue;
+                    segWholesaleCogs += o.Cogs;
+                }
             }
         }
 
-        foreach (var r in returns)
+        foreach (var r in returnAggs)
         {
-            var d = VietnamClock.ToVietnamDateOnly(r.ReturnDate);
-            var isRetail = r.SalesOrder.CustomerGroupSnapshot.Code == "RETAIL";
-            var retCogs = r.Items.Sum(i => MoneyMath.RoundVnd(i.BaseQty * i.OrigCostSnapshot));
-            if (d == vnToday)
+            if (r.VnDate == vnToday)
             {
-                if (isRetail) todayRetailRev -= r.TotalReturnAmount;
-                else todayWholesaleRev -= r.TotalReturnAmount;
-                todayCogs -= retCogs;
+                if (r.IsRetail) todayRetailRev -= r.Revenue;
+                else todayWholesaleRev -= r.Revenue;
+                todayCogs -= r.Cogs;
             }
-            else if (d == yesterday)
+            else if (r.VnDate == yesterday)
             {
-                yesterdayNetRev -= r.TotalReturnAmount;
+                yesterdayNetRev -= r.Revenue;
+            }
+
+            if (r.VnDate >= periodFrom && r.VnDate <= periodTo)
+            {
+                if (r.IsRetail)
+                {
+                    segRetailRev -= r.Revenue;
+                    segRetailCogs -= r.Cogs;
+                }
+                else
+                {
+                    segWholesaleRev -= r.Revenue;
+                    segWholesaleCogs -= r.Cogs;
+                }
             }
         }
 
@@ -267,43 +364,7 @@ public sealed class ReportService(
             ? Math.Round(((todayNetRev - yesterdayNetRev) / yesterdayNetRev) * 100m, 1, MidpointRounding.AwayFromZero)
             : (todayNetRev > 0m ? 100m : 0m);
 
-        // Bar Chart & Segment Chart for requested period
-        var buckets = BuildChartBuckets(period is "month" or "quarter" ? period : "7d", periodFrom, periodTo, orders, returns, pnlCash);
-
-        decimal segRetailRev = 0m, segWholesaleRev = 0m, segRetailCogs = 0m, segWholesaleCogs = 0m;
-        foreach (var o in orders)
-        {
-            var d = VietnamClock.ToVietnamDateOnly(o.OrderDate);
-            if (d < periodFrom || d > periodTo) continue;
-            var cogs = o.Items.Sum(i => MoneyMath.RoundVnd(i.BaseQty * i.CostPriceSnapshot));
-            if (o.CustomerGroupSnapshot.Code == "RETAIL")
-            {
-                segRetailRev += o.OrderTotal;
-                segRetailCogs += cogs;
-            }
-            else
-            {
-                segWholesaleRev += o.OrderTotal;
-                segWholesaleCogs += cogs;
-            }
-        }
-
-        foreach (var r in returns)
-        {
-            var d = VietnamClock.ToVietnamDateOnly(r.ReturnDate);
-            if (d < periodFrom || d > periodTo) continue;
-            var retCogs = r.Items.Sum(i => MoneyMath.RoundVnd(i.BaseQty * i.OrigCostSnapshot));
-            if (r.SalesOrder.CustomerGroupSnapshot.Code == "RETAIL")
-            {
-                segRetailRev -= r.TotalReturnAmount;
-                segRetailCogs -= retCogs;
-            }
-            else
-            {
-                segWholesaleRev -= r.TotalReturnAmount;
-                segWholesaleCogs -= retCogs;
-            }
-        }
+        var buckets = BuildChartBucketsFromAgg(period, periodFrom, periodTo, orderAggs, returnAggs, cashAggs);
 
         var periodTitle = period switch
         {
@@ -314,11 +375,9 @@ public sealed class ReportService(
 
         var segBars = new List<SegmentComparisonBarDto>
         {
-            new($"Doanh thu thuần ({periodTitle})", segRetailRev, segWholesaleRev),
-            new($"Lãi gộp ước tính ({periodTitle})", segRetailRev - segRetailCogs, segWholesaleRev - segWholesaleCogs)
+            new($"Tiền bán thực tế ({periodTitle})", segRetailRev, segWholesaleRev),
+            new($"Tiền lời bán hàng ({periodTitle})", segRetailRev - segRetailCogs, segWholesaleRev - segWholesaleCogs)
         };
-
-        var alerts = await alertService.GetAlertsAsync(ct);
 
         return new DashboardDto(
             todayNetRev,
@@ -354,102 +413,163 @@ public sealed class ReportService(
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
-        var orders = await db.SalesOrders
-            .AsNoTracking()
-            .Include(o => o.CustomerGroupSnapshot)
-            .Include(o => o.Items)
-            .Where(o => o.Status == DocumentStatuses.Completed
-                        && o.OrderDate >= fromUtc
-                        && o.OrderDate < toUtcExclusive)
+        var orderAggs = await db.Database
+            .SqlQuery<PnlGroupAggRow>($"""
+                SELECT
+                    cg.code AS "GroupCode",
+                    COUNT(*)::int AS "OrderCount",
+                    COALESCE(SUM(o.order_total), 0)::numeric(18,0) AS "AmountTotal",
+                    COALESCE(SUM(ic.order_cogs), 0)::numeric(18,0) AS "CogsTotal"
+                FROM sales_orders o
+                JOIN customer_groups cg ON cg.id = o.customer_group_id_snapshot
+                LEFT JOIN LATERAL (
+                    SELECT COALESCE(SUM(ROUND(i.base_qty * i.cost_price_snapshot, 0)), 0) AS order_cogs
+                    FROM sales_order_items i
+                    WHERE i.sales_order_id = o.id
+                ) ic ON TRUE
+                WHERE o.status = 'COMPLETED'
+                  AND COALESCE(o.completed_at, o.order_date) >= {fromUtc}
+                  AND COALESCE(o.completed_at, o.order_date) < {toUtcExclusive}
+                GROUP BY cg.code
+                """)
             .ToListAsync(ct);
 
-        var returns = await db.SalesReturns
-            .AsNoTracking()
-            .Include(r => r.SalesOrder).ThenInclude(o => o.CustomerGroupSnapshot)
-            .Include(r => r.Items)
-            .Where(r => r.Status == DocumentStatuses.Completed
-                        && r.ReturnDate >= fromUtc
-                        && r.ReturnDate < toUtcExclusive)
+        var returnAggs = await db.Database
+            .SqlQuery<PnlGroupAggRow>($"""
+                SELECT
+                    cg.code AS "GroupCode",
+                    COUNT(*)::int AS "OrderCount",
+                    COALESCE(SUM(r.total_return_amount), 0)::numeric(18,0) AS "AmountTotal",
+                    COALESCE(SUM(rc.ret_cogs), 0)::numeric(18,0) AS "CogsTotal"
+                FROM sales_returns r
+                JOIN sales_orders o ON o.id = r.sales_order_id
+                JOIN customer_groups cg ON cg.id = o.customer_group_id_snapshot
+                LEFT JOIN LATERAL (
+                    SELECT COALESCE(SUM(ROUND(ri.base_qty * ri.orig_cost_snapshot, 0)), 0) AS ret_cogs
+                    FROM sales_return_items ri
+                    WHERE ri.sales_return_id = r.id
+                ) rc ON TRUE
+                WHERE r.status = 'COMPLETED'
+                  AND r.return_date >= {fromUtc}
+                  AND r.return_date < {toUtcExclusive}
+                GROUP BY cg.code
+                """)
             .ToListAsync(ct);
 
-        var pnlCash = await db.CashTransactions
-            .AsNoTracking()
-            .Include(t => t.PairTx)
-            .Where(t => t.IncludeInPnl
-                        && t.TxDate >= fromUtc
-                        && t.TxDate < toUtcExclusive)
+        var cashAggs = await db.Database
+            .SqlQuery<PnlCashAggRow>($"""
+                SELECT
+                    t.segment_scope AS "SegmentScope",
+                    COALESCE(SUM(
+                        CASE
+                            WHEN t.tx_type = 'EXPENSE' AND NOT (t.source_type = 'REVERSAL' AND COALESCE(pair.tx_type = 'INCOME', FALSE)) THEN t.amount
+                            WHEN t.tx_type = 'INCOME' AND t.source_type = 'REVERSAL' THEN -t.amount
+                            ELSE 0
+                        END
+                    ), 0)::numeric(18,0) AS "ExpenseDelta",
+                    COALESCE(SUM(
+                        CASE
+                            WHEN t.tx_type = 'EXPENSE' AND t.source_type = 'REVERSAL' AND COALESCE(pair.tx_type = 'INCOME', FALSE) THEN -t.amount
+                            WHEN t.tx_type = 'INCOME' AND t.source_type <> 'REVERSAL' THEN t.amount
+                            ELSE 0
+                        END
+                    ), 0)::numeric(18,0) AS "OtherIncomeDelta"
+                FROM cash_transactions t
+                LEFT JOIN cash_transactions pair ON pair.id = t.pair_tx_id
+                WHERE t.include_in_pnl = TRUE
+                  AND t.tx_date >= {fromUtc}
+                  AND t.tx_date < {toUtcExclusive}
+                GROUP BY t.segment_scope
+                """)
             .ToListAsync(ct);
 
-        var balancedTakes = await db.StockTakes
+        var stockTakeDiffTotal = await db.StockTakeItems
             .AsNoTracking()
-            .Include(st => st.Items)
-            .Where(st => st.Status == DocumentStatuses.Balanced
-                         && st.TakeDate >= fromUtc
-                         && st.TakeDate < toUtcExclusive)
-            .ToListAsync(ct);
+            .Where(i => i.StockTake.Status == DocumentStatuses.Balanced
+                        && i.StockTake.TakeDate >= fromUtc
+                        && i.StockTake.TakeDate < toUtcExclusive)
+            .SumAsync(i => (decimal?)i.DiffValue, ct) ?? 0m;
 
-        var purchaseReturns = await db.PurchaseReturns
+        var purchaseReturnVarTotal = await db.PurchaseReturns
             .AsNoTracking()
             .Where(pr => pr.Status == DocumentStatuses.Completed
                          && pr.ReturnDate >= fromUtc
                          && pr.ReturnDate < toUtcExclusive)
-            .ToListAsync(ct);
+            .SumAsync(pr => (decimal?)pr.ReturnVariance, ct) ?? 0m;
 
         var allGroups = await db.CustomerGroups
             .AsNoTracking()
             .Where(g => g.Code != "RETAIL")
             .OrderBy(g => g.SortOrder)
             .ThenBy(g => g.Id)
+            .Select(g => new PnlGroupDef(g.Code, g.Name))
             .ToListAsync(ct);
 
+        return BuildPnlFromAggregates(
+            fromDate,
+            toDate,
+            includeStockAdj,
+            orderAggs,
+            returnAggs,
+            cashAggs,
+            stockTakeDiffTotal,
+            purchaseReturnVarTotal,
+            allGroups);
+    }
+
+    internal static PnlReportDto BuildPnlFromAggregates(
+        DateOnly fromDate,
+        DateOnly toDate,
+        bool includeStockAdj,
+        IReadOnlyList<PnlGroupAggRow> orderAggs,
+        IReadOnlyList<PnlGroupAggRow> returnAggs,
+        IReadOnlyList<PnlCashAggRow> cashAggs,
+        decimal stockTakeDiffTotal,
+        decimal purchaseReturnVarTotal,
+        IReadOnlyList<PnlGroupDef> wholesaleGroups)
+    {
         decimal grossSalesTotal = 0m, returnsTotal = 0m;
         decimal retailGrossSales = 0m, retailReturns = 0m, retailGrossCogs = 0m, retailReturnedCogs = 0m;
         decimal wholesaleGrossSales = 0m, wholesaleReturns = 0m, wholesaleGrossCogs = 0m, wholesaleReturnedCogs = 0m;
 
-        var subgroupStats = allGroups.ToDictionary(
+        var subgroupStats = wholesaleGroups.ToDictionary(
             g => g.Code,
             g => (GroupName: g.Name, OrderCount: 0, NetRev: 0m, NetCogs: 0m));
 
-        foreach (var o in orders)
+        foreach (var o in orderAggs)
         {
-            var gCode = o.CustomerGroupSnapshot.Code;
-            var orderCogs = o.Items.Sum(i => MoneyMath.RoundVnd(i.BaseQty * i.CostPriceSnapshot));
-            grossSalesTotal += o.OrderTotal;
-
-            if (gCode == "RETAIL")
+            grossSalesTotal += o.AmountTotal;
+            if (o.GroupCode == "RETAIL")
             {
-                retailGrossSales += o.OrderTotal;
-                retailGrossCogs += orderCogs;
+                retailGrossSales += o.AmountTotal;
+                retailGrossCogs += o.CogsTotal;
             }
             else
             {
-                wholesaleGrossSales += o.OrderTotal;
-                wholesaleGrossCogs += orderCogs;
-                if (subgroupStats.TryGetValue(gCode, out var cur))
+                wholesaleGrossSales += o.AmountTotal;
+                wholesaleGrossCogs += o.CogsTotal;
+                if (subgroupStats.TryGetValue(o.GroupCode, out var cur))
                 {
-                    subgroupStats[gCode] = (cur.GroupName, cur.OrderCount + 1, cur.NetRev + o.OrderTotal, cur.NetCogs + orderCogs);
+                    subgroupStats[o.GroupCode] = (cur.GroupName, cur.OrderCount + o.OrderCount, cur.NetRev + o.AmountTotal, cur.NetCogs + o.CogsTotal);
                 }
             }
         }
 
-        foreach (var r in returns)
+        foreach (var r in returnAggs)
         {
-            var gCode = r.SalesOrder.CustomerGroupSnapshot.Code;
-            var retCogs = r.Items.Sum(i => MoneyMath.RoundVnd(i.BaseQty * i.OrigCostSnapshot));
-            returnsTotal += r.TotalReturnAmount;
-
-            if (gCode == "RETAIL")
+            returnsTotal += r.AmountTotal;
+            if (r.GroupCode == "RETAIL")
             {
-                retailReturns += r.TotalReturnAmount;
-                retailReturnedCogs += retCogs;
+                retailReturns += r.AmountTotal;
+                retailReturnedCogs += r.CogsTotal;
             }
             else
             {
-                wholesaleReturns += r.TotalReturnAmount;
-                wholesaleReturnedCogs += retCogs;
-                if (subgroupStats.TryGetValue(gCode, out var cur))
+                wholesaleReturns += r.AmountTotal;
+                wholesaleReturnedCogs += r.CogsTotal;
+                if (subgroupStats.TryGetValue(r.GroupCode, out var cur))
                 {
-                    subgroupStats[gCode] = (cur.GroupName, cur.OrderCount, cur.NetRev - r.TotalReturnAmount, cur.NetCogs - retCogs);
+                    subgroupStats[r.GroupCode] = (cur.GroupName, cur.OrderCount, cur.NetRev - r.AmountTotal, cur.NetCogs - r.CogsTotal);
                 }
             }
         }
@@ -467,27 +587,23 @@ public sealed class ReportService(
         var gpTotal = netRevTotal - cogsTotal;
 
         decimal directRetail = 0m, directWholesale = 0m, sharedExp = 0m, otherPnlIncome = 0m;
-
-        foreach (var tx in pnlCash)
+        foreach (var tx in cashAggs)
         {
-            var deltaExp = ComputePnlExpenseDelta(tx, out var deltaOtherIncome);
-            otherPnlIncome += deltaOtherIncome;
+            otherPnlIncome += tx.OtherIncomeDelta;
             switch (tx.SegmentScope)
             {
                 case SegmentScopes.Retail:
-                    directRetail += deltaExp;
+                    directRetail += tx.ExpenseDelta;
                     break;
                 case SegmentScopes.Wholesale:
-                    directWholesale += deltaExp;
+                    directWholesale += tx.ExpenseDelta;
                     break;
                 default:
-                    sharedExp += deltaExp;
+                    sharedExp += tx.ExpenseDelta;
                     break;
             }
         }
 
-        var stockTakeDiffTotal = balancedTakes.Sum(st => st.Items.Sum(i => i.DiffValue));
-        var purchaseReturnVarTotal = purchaseReturns.Sum(pr => pr.ReturnVariance);
         var rawStockAdj = stockTakeDiffTotal + purchaseReturnVarTotal;
         var effectiveStockAdj = includeStockAdj ? rawStockAdj : 0m;
 
@@ -518,7 +634,7 @@ public sealed class ReportService(
         var wholesaleNetProfit = wholesaleGp - directWholesale - sharedWholesale + stockAdjWholesale;
         var netProfitTotal = retailNetProfit + wholesaleNetProfit + otherPnlIncome;
 
-        var subgroupList = allGroups.Select(g =>
+        var subgroupList = wholesaleGroups.Select(g =>
         {
             var st = subgroupStats[g.Code];
             var gp = st.NetRev - st.NetCogs;
@@ -584,9 +700,9 @@ public sealed class ReportService(
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
-        IQueryable<Domain.Entities.Product> prodQuery = db.Products
+        var prodQuery = db.Products
             .AsNoTracking()
-            .Include(p => p.Category);
+            .AsQueryable();
 
         if (categoryId.HasValue)
             prodQuery = prodQuery.Where(p => p.CategoryId == categoryId.Value);
@@ -594,64 +710,59 @@ public sealed class ReportService(
         if (!string.IsNullOrWhiteSpace(location) && location != "ALL")
             prodQuery = prodQuery.Where(p => p.StorageLocation == location);
 
-        var products = await prodQuery.OrderBy(p => p.Id).ToListAsync(ct);
+        var products = await prodQuery
+            .OrderBy(p => p.Id)
+            .Select(p => new
+            {
+                p.Id,
+                p.Sku,
+                p.Name,
+                CategoryName = p.Category != null ? p.Category.Name : "—",
+                StorageLocation = p.StorageLocation ?? "—",
+                p.BaseUomName,
+                p.OnHandQty,
+                p.AvgCostPrice,
+                p.IsActive
+            })
+            .ToListAsync(ct);
+
         var productIds = products.Select(p => p.Id).ToArray();
 
-        var ledgerEntries = productIds.Length == 0
-            ? []
+        var ledgerAggByProduct = productIds.Length == 0
+            ? new Dictionary<long, (decimal Opening, decimal InQty, decimal OutQty, decimal AdjQty)>()
             : await db.InventoryLedger
                 .AsNoTracking()
                 .Where(l => productIds.Contains(l.ProductId) && l.CreatedAt < toUtcExclusive)
-                .Select(l => new { l.ProductId, l.ChangeType, l.QtyDelta, l.CreatedAt })
-                .ToListAsync(ct);
-
-        var byProduct = ledgerEntries.GroupBy(l => l.ProductId).ToDictionary(g => g.Key, g => g.ToList());
+                .GroupBy(l => l.ProductId)
+                .Select(g => new
+                {
+                    ProductId = g.Key,
+                    Opening = g.Sum(l => l.CreatedAt < fromUtc ? l.QtyDelta : 0m),
+                    InQty = g.Sum(l => l.CreatedAt >= fromUtc && (l.ChangeType == InventoryChangeTypes.PurchaseIn || l.ChangeType == InventoryChangeTypes.ReturnIn) ? l.QtyDelta : 0m),
+                    OutQty = g.Sum(l => l.CreatedAt >= fromUtc && (l.ChangeType == InventoryChangeTypes.SalesOut || l.ChangeType == InventoryChangeTypes.PurchaseReturnOut) ? -l.QtyDelta : 0m),
+                    AdjQty = g.Sum(l => l.CreatedAt >= fromUtc && (l.ChangeType == InventoryChangeTypes.AdjustIn || l.ChangeType == InventoryChangeTypes.AdjustOut) ? l.QtyDelta : 0m)
+                })
+                .ToDictionaryAsync(
+                    x => x.ProductId,
+                    x => (x.Opening, x.InQty, x.OutQty, x.AdjQty),
+                    ct);
 
         var rows = new List<InventoryXntRowDto>(products.Count);
         foreach (var p in products)
         {
-            var hasLedger = byProduct.TryGetValue(p.Id, out var entries);
+            var hasLedger = ledgerAggByProduct.TryGetValue(p.Id, out var agg);
             if (!p.IsActive && !hasLedger && p.OnHandQty == 0m)
                 continue;
 
-            decimal opening = 0m, inQty = 0m, outQty = 0m, adjQty = 0m;
-            if (hasLedger && entries is not null)
-            {
-                foreach (var e in entries)
-                {
-                    if (e.CreatedAt < fromUtc)
-                    {
-                        opening += e.QtyDelta;
-                    }
-                    else
-                    {
-                        switch (e.ChangeType)
-                        {
-                            case InventoryChangeTypes.PurchaseIn:
-                            case InventoryChangeTypes.ReturnIn:
-                                inQty += e.QtyDelta;
-                                break;
-                            case InventoryChangeTypes.SalesOut:
-                            case InventoryChangeTypes.PurchaseReturnOut:
-                                outQty += -e.QtyDelta;
-                                break;
-                            case InventoryChangeTypes.AdjustIn:
-                            case InventoryChangeTypes.AdjustOut:
-                                adjQty += e.QtyDelta;
-                                break;
-                        }
-                    }
-                }
-            }
-
+            var (opening, inQty, outQty, adjQty) = hasLedger ? agg : (0m, 0m, 0m, 0m);
             var closing = opening + inQty - outQty + adjQty;
             var value = MoneyMath.RoundVnd(closing * p.AvgCostPrice);
             rows.Add(new InventoryXntRowDto(
                 p.Id,
                 p.Sku,
                 p.Name,
-                p.Category?.Name ?? "—",
-                p.StorageLocation ?? "—",
+                p.CategoryName,
+                p.StorageLocation,
                 p.BaseUomName,
                 opening,
                 inQty,
@@ -677,13 +788,21 @@ public sealed class ReportService(
         {
             var openOrders = await db.SalesOrders
                 .AsNoTracking()
-                .Include(o => o.Customer)
                 .Where(o => o.Status == DocumentStatuses.Completed && o.RemainingDebt > 0m)
+                .Select(o => new
+                {
+                    o.CustomerId,
+                    o.Customer.Code,
+                    o.Customer.Name,
+                    o.Customer.Phone,
+                    o.DueDate,
+                    o.RemainingDebt
+                })
                 .ToListAsync(ct);
 
             foreach (var grp in openOrders.GroupBy(o => o.CustomerId))
             {
-                var cust = grp.First().Customer;
+                var first = grp.First();
                 decimal inTerm = 0m, d15 = 0m, d30 = 0m, dOver = 0m;
 
                 foreach (var o in grp)
@@ -700,20 +819,28 @@ public sealed class ReportService(
 
                 var tot = inTerm + d15 + d30 + dOver;
                 if (tot > 0m)
-                    rows.Add(new DebtAgingRowDto(cust.Id, cust.Code, cust.Name, cust.Phone, inTerm, d15, d30, dOver, tot));
+                    rows.Add(new DebtAgingRowDto(first.CustomerId, first.Code, first.Name, first.Phone, inTerm, d15, d30, dOver, tot));
             }
         }
         else
         {
             var openPos = await db.PurchaseOrders
                 .AsNoTracking()
-                .Include(p => p.Supplier)
                 .Where(p => p.Status == DocumentStatuses.Completed && p.RemainingDebt > 0m)
+                .Select(p => new
+                {
+                    p.SupplierId,
+                    p.Supplier.Code,
+                    p.Supplier.Name,
+                    p.Supplier.Phone,
+                    p.DueDate,
+                    p.RemainingDebt
+                })
                 .ToListAsync(ct);
 
             foreach (var grp in openPos.GroupBy(p => p.SupplierId))
             {
-                var sup = grp.First().Supplier;
+                var first = grp.First();
                 decimal inTerm = 0m, d15 = 0m, d30 = 0m, dOver = 0m;
 
                 foreach (var p in grp)
@@ -730,7 +857,7 @@ public sealed class ReportService(
 
                 var tot = inTerm + d15 + d30 + dOver;
                 if (tot > 0m)
-                    rows.Add(new DebtAgingRowDto(sup.Id, sup.Code, sup.Name, sup.Phone, inTerm, d15, d30, dOver, tot));
+                    rows.Add(new DebtAgingRowDto(first.SupplierId, first.Code, first.Name, first.Phone, inTerm, d15, d30, dOver, tot));
             }
         }
 
@@ -747,42 +874,13 @@ public sealed class ReportService(
             rows.Sum(r => r.TotalDebt));
     }
 
-    private static decimal ComputePnlExpenseDelta(
-        Domain.Entities.CashTransaction tx,
-        out decimal deltaOtherIncome)
-    {
-        deltaOtherIncome = 0m;
-        if (!tx.IncludeInPnl)
-            return 0m;
-
-        if (tx.TxType == CashTxTypes.Expense)
-        {
-            if (tx.SourceType == CashSourceTypes.Reversal && tx.PairTx?.TxType == CashTxTypes.Income)
-            {
-                deltaOtherIncome = -tx.Amount;
-                return 0m;
-            }
-            return tx.Amount;
-        }
-
-        if (tx.TxType == CashTxTypes.Income)
-        {
-            if (tx.SourceType == CashSourceTypes.Reversal)
-                return -tx.Amount;
-
-            deltaOtherIncome = tx.Amount;
-        }
-
-        return 0m;
-    }
-
-    private static List<ChartBucketDto> BuildChartBuckets(
+    internal static List<ChartBucketDto> BuildChartBucketsFromAgg(
         string period,
         DateOnly from,
         DateOnly to,
-        IReadOnlyList<Domain.Entities.SalesOrder> orders,
-        IReadOnlyList<Domain.Entities.SalesReturn> returns,
-        IReadOnlyList<Domain.Entities.CashTransaction> pnlCash)
+        IReadOnlyList<DailySegmentAggRow> orderAggs,
+        IReadOnlyList<DailySegmentAggRow> returnAggs,
+        IReadOnlyList<DailyPnlExpenseRow> cashAggs)
     {
         var specs = new List<(string Label, DateOnly Start, DateOnly End)>();
 
@@ -823,27 +921,24 @@ public sealed class ReportService(
         foreach (var (lbl, start, end) in specs)
         {
             decimal rev = 0m, cogs = 0m, exp = 0m;
-            foreach (var o in orders)
+            foreach (var o in orderAggs)
             {
-                var d = VietnamClock.ToVietnamDateOnly(o.OrderDate);
-                if (d < start || d > end) continue;
-                rev += o.OrderTotal;
-                cogs += o.Items.Sum(i => MoneyMath.RoundVnd(i.BaseQty * i.CostPriceSnapshot));
+                if (o.VnDate < start || o.VnDate > end) continue;
+                rev += o.Revenue;
+                cogs += o.Cogs;
             }
 
-            foreach (var r in returns)
+            foreach (var r in returnAggs)
             {
-                var d = VietnamClock.ToVietnamDateOnly(r.ReturnDate);
-                if (d < start || d > end) continue;
-                rev -= r.TotalReturnAmount;
-                cogs -= r.Items.Sum(i => MoneyMath.RoundVnd(i.BaseQty * i.OrigCostSnapshot));
+                if (r.VnDate < start || r.VnDate > end) continue;
+                rev -= r.Revenue;
+                cogs -= r.Cogs;
             }
 
-            foreach (var t in pnlCash)
+            foreach (var t in cashAggs)
             {
-                var d = VietnamClock.ToVietnamDateOnly(t.TxDate);
-                if (d < start || d > end) continue;
-                exp += ComputePnlExpenseDelta(t, out _);
+                if (t.VnDate < start || t.VnDate > end) continue;
+                exp += t.ExpenseDelta;
             }
 
             result.Add(new ChartBucketDto(lbl, rev, rev - cogs, Math.Max(0m, exp)));

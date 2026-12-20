@@ -18,16 +18,16 @@ public sealed class SaveSalesOrderValidator : AbstractValidator<SaveSalesOrderRe
 
         RuleFor(x => x.OrderDiscountType)
             .Must(t => t is DiscountTypes.Amount or DiscountTypes.Percent)
-            .WithMessage("Loại chiết khấu đơn không hợp lệ.");
+            .WithMessage("Kiểu giảm giá đơn không hợp lệ.");
 
         RuleFor(x => x.OrderDiscountValue)
-            .GreaterThanOrEqualTo(0m).WithMessage("Chiết khấu đơn không được âm.")
-            .LessThanOrEqualTo(ValidationLimits.MaxVnd).WithMessage("Chiết khấu đơn vượt giới hạn.");
+            .GreaterThanOrEqualTo(0m).WithMessage("Giảm giá đơn không được âm.")
+            .LessThanOrEqualTo(ValidationLimits.MaxVnd).WithMessage("Giảm giá đơn vượt giới hạn.");
 
         RuleFor(x => x.OrderDiscountValue)
             .LessThanOrEqualTo(100m)
             .When(x => x.OrderDiscountType == DiscountTypes.Percent)
-            .WithMessage("Chiết khấu phần trăm đơn không được vượt quá 100%.");
+            .WithMessage("Giảm giá phần trăm đơn không được vượt quá 100%.");
 
         RuleFor(x => x.Items)
             .Cascade(CascadeMode.Stop)
@@ -37,7 +37,7 @@ public sealed class SaveSalesOrderValidator : AbstractValidator<SaveSalesOrderRe
         RuleForEach(x => x.Items).ChildRules(item =>
         {
             item.RuleFor(i => i.ProductId).GreaterThan(0).WithMessage("Sản phẩm không hợp lệ.");
-            item.RuleFor(i => i.UomId).GreaterThan(0).WithMessage("Đơn vị tính không hợp lệ.");
+            item.RuleFor(i => i.UomId).GreaterThan(0).WithMessage("Đơn vị không hợp lệ.");
             item.RuleFor(i => i.Qty)
                 .Must(q => MoneyMath.RoundQty(q) > 0m).WithMessage("Số lượng bán phải lớn hơn 0.")
                 .LessThanOrEqualTo(ValidationLimits.MaxQty).WithMessage("Số lượng bán vượt giới hạn.");
@@ -46,14 +46,14 @@ public sealed class SaveSalesOrderValidator : AbstractValidator<SaveSalesOrderRe
                 .LessThanOrEqualTo(ValidationLimits.MaxVnd).WithMessage("Đơn giá vượt giới hạn.");
             item.RuleFor(i => i.LineDiscountType)
                 .Must(t => t is DiscountTypes.Amount or DiscountTypes.Percent)
-                .WithMessage("Loại chiết khấu dòng không hợp lệ.");
+                .WithMessage("Kiểu giảm giá từng món không hợp lệ.");
             item.RuleFor(i => i.LineDiscountValue)
-                .GreaterThanOrEqualTo(0m).WithMessage("Chiết khấu dòng không được âm.")
-                .LessThanOrEqualTo(ValidationLimits.MaxVnd).WithMessage("Chiết khấu dòng vượt giới hạn.");
+                .GreaterThanOrEqualTo(0m).WithMessage("Giảm giá từng món không được âm.")
+                .LessThanOrEqualTo(ValidationLimits.MaxVnd).WithMessage("Giảm giá từng món vượt giới hạn.");
             item.RuleFor(i => i.LineDiscountValue)
                 .LessThanOrEqualTo(100m)
                 .When(i => i.LineDiscountType == DiscountTypes.Percent)
-                .WithMessage("Chiết khấu phần trăm dòng không được vượt quá 100%.");
+                .WithMessage("Giảm giá phần trăm từng món tối đa 100%.");
         });
 
         RuleForEach(x => x.Payments).ChildRules(pay =>
@@ -107,13 +107,13 @@ public sealed class CompleteSalesReturnValidator : AbstractValidator<CompleteSal
         RuleForEach(x => x.Items).ChildRules(item =>
         {
             item.RuleFor(i => i.SalesOrderItemId).GreaterThan(0).WithMessage("Dòng hàng gốc không hợp lệ.");
-            item.RuleFor(i => i.UomId).GreaterThan(0).WithMessage("Đơn vị tính trả không hợp lệ.");
+            item.RuleFor(i => i.UomId).GreaterThan(0).WithMessage("Đơn vị trả không hợp lệ.");
             item.RuleFor(i => i.Qty)
                 .Must(q => MoneyMath.RoundQty(q) > 0m).WithMessage("Số lượng trả phải lớn hơn 0.")
                 .LessThanOrEqualTo(ValidationLimits.MaxQty).WithMessage("Số lượng trả vượt giới hạn.");
             item.RuleFor(i => i.ReturnUnitPrice)
-                .GreaterThanOrEqualTo(0m).WithMessage("Đơn giá hoàn không được âm.")
-                .LessThanOrEqualTo(ValidationLimits.MaxVnd).WithMessage("Đơn giá hoàn vượt giới hạn.");
+                .GreaterThanOrEqualTo(0m).WithMessage("Giá hoàn lại không được âm.")
+                .LessThanOrEqualTo(ValidationLimits.MaxVnd).WithMessage("Giá hoàn lại vượt giới hạn.");
         });
 
         RuleForEach(x => x.Payments).ChildRules(pay =>

@@ -8,14 +8,14 @@
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 
-<PageTitle>Nhập hàng &amp; Trả hàng NCC — kiot</PageTitle>
+<PageTitle>Nhập hàng &amp; Trả Nhà cung cấp — Kiot</PageTitle>
 
 <div class="page-header">
     <div class="page-title-wrap">
-        <h1>Nhập hàng &amp; Trả hàng NCC</h1>
+        <h1>Nhập hàng &amp; Trả Nhà cung cấp</h1>
     </div>
     <div class="page-actions">
-        <a class="btn btn-outline hide-mobile" href="/suppliers">Công nợ Nhà cung cấp</a>
+        <a class="btn btn-outline hide-mobile" href="/suppliers">Sổ nợ Nhà cung cấp</a>
     </div>
 </div>
 
@@ -56,13 +56,16 @@
         <button type="button"
                 class="tab-btn @(_activeTab == "return" ? "active" : "")"
                 @onclick='() => SwitchTab("return")'>
-            2. Trả hàng cho NCC
+            2. Trả hàng Nhà cung cấp
         </button>
     </div>
 
     <!-- TAB 1: PURCHASE IMPORT -->
+    @{
+        var poCalc = _activeTab == "import" ? CurrentPoCalc : null;
+    }
     <div class="card-body tab-panel @(_activeTab == "import" ? "active" : "")" id="panel-import">
-        @if (_suppliers.Count == 0 || _products.Count == 0)
+        @if (_suppliers.Count == 0 || !_hasAnyProducts)
         {
             <div class="alert alert-amber mb-4">
                 <div>
@@ -70,7 +73,7 @@
                     {
                         <div>Chưa có Nhà cung cấp nào đang hoạt động. Vui lòng tạo Nhà cung cấp tại <a href="/suppliers" style="text-decoration:underline;font-weight:700;">Nhà cung cấp &amp; Trả nợ</a> trước khi lập phiếu nhập.</div>
                     }
-                    @if (_products.Count == 0)
+                    @if (!_hasAnyProducts)
                     {
                         <div>Chưa có Sản phẩm nào đang bán. Vui lòng thêm sản phẩm tại <a href="/products/create" style="text-decoration:underline;font-weight:700;">Thêm Sản phẩm</a>.</div>
                     }
@@ -122,18 +125,30 @@
 
         <div class="flex items-center justify-between mb-2">
             <h3 style="margin:0;font-size:15px;">
-                Bảng hàng hóa nhập kho &amp; Giá vốn cuối cùng
+                Bảng hàng nhập kho &amp; Giá vốn trung bình mới
                 @if (!string.IsNullOrWhiteSpace(_editingDraftCode))
                 {
                     <span class="badge badge-amber" style="margin-left:8px;">Đang sửa nháp: @_editingDraftCode</span>
                 }
             </h3>
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-2 flex-wrap">
+                <div style="width:260px;">
+                    <SearchablePicker TItem="PurchaseProductOptionDto"
+                                      InputId="po-quick-add-picker"
+                                      ClearOnSelect="true"
+                                      Disabled="@(!_hasAnyProducts)"
+                                      Placeholder="+ Tìm nhanh sản phẩm thêm dòng..."
+                                      InputStyle="min-height:34px;"
+                                      SearchAsync="(q, ct) => PurchasingService.SearchActiveProductsForPurchaseAsync(q, 25, ct)"
+                                      TitleSelector="p => p.Name"
+                                      SubtitleSelector='p => $"{p.Sku} • Tồn: {FormatHelpers.Qty(p.OnHandQty)} {p.BaseUomName}"'
+                                      OnSelect="AddSpecificPurchaseProduct" />
+                </div>
                 @if (_editingDraftId.HasValue)
                 {
                     <button type="button" class="btn btn-ghost btn-sm" @onclick="ResetImportForm">Tạo phiếu mới</button>
                 }
-                <button type="button" class="btn btn-soft btn-sm" id="po-add-row-btn" @onclick="AddPurchaseRow" disabled="@(_products.Count == 0)">
+                <button type="button" class="btn btn-soft btn-sm" id="po-add-row-btn" @onclick="AddPurchaseRow" disabled="@(!_hasAnyProducts)">
                     + Thêm dòng hàng
                 </button>
             </div>
@@ -144,13 +159,13 @@
                 <thead>
                     <tr>
                         <th>Sản phẩm</th>
-                        <th>ĐVT nhập</th>
-                        <th class="text-right">SL</th>
-                        <th class="text-right">Giá NCC</th>
-                        <th class="text-right">CK dòng</th>
-                        <th class="text-right hide-mobile">SL cơ sở</th>
-                        <th class="text-right hide-mobile">Phân bổ Ship</th>
-                        <th class="text-right">Giá vốn cuối cùng</th>
+                        <th>Đơn vị nhập</th>
+                        <th class="text-right">Số lượng</th>
+                        <th class="text-right">Giá nhập</th>
+                        <th class="text-right">Giảm từng món</th>
+                        <th class="text-right hide-mobile">Tổng số lẻ</th>
+                        <th class="text-right hide-mobile">Chia tiền xe</th>
+                        <th class="text-right">Giá vốn trung bình</th>
                         <th></th>
                     </tr>
                 </thead>
@@ -165,7 +180,7 @@
                     }
                     else
                     {
-                        var calc = CurrentPoCalc;
+                        var calc = poCalc ?? new PurchaseCalcResult([], 0m, 0m, 0m, 0m, 0m, 0m);
                         @for (var idx = 0; idx < _poRows.Count; idx++)
                         {
                             var rowIndex = idx;
@@ -174,15 +189,21 @@
                             var lineCalc = rowIndex < calc.Lines.Count ? calc.Lines[rowIndex] : null;
                             <tr data-row-idx="@rowIndex">
                                 <td>
-                                    <select class="select"
-                                            style="min-width:170px;min-height:34px;"
-                                            value="@row.ProductId"
-                                            @onchange="e => OnPoRowProductChanged(rowIndex, e)">
-                                        @foreach (var p in _products)
-                                        {
-                                            <option value="@p.Id">@p.Name</option>
-                                        }
-                                    </select>
+                                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:190px;">
+                                        <div style="min-width:0;">
+                                            <div class="font-semibold">@(prod?.Name ?? "Chọn sản phẩm")</div>
+                                            @if (prod is not null)
+                                            {
+                                                <div class="text-xs text-muted">@prod.Sku</div>
+                                            }
+                                        </div>
+                                        <button type="button"
+                                                class="btn btn-outline btn-sm"
+                                                style="min-height:28px;padding:2px 8px;font-size:12px;flex-shrink:0;"
+                                                @onclick='() => OpenRowProductPickerAsync("po", rowIndex)'>
+                                            Đổi
+                                        </button>
+                                    </div>
                                 </td>
                                 <td>
                                     <select class="select"
@@ -271,7 +292,7 @@
             <div style="display:flex;flex-direction:column;gap:14px;">
                 <div class="card card-body" style="background:#f8fafc;padding:14px;">
                     <div class="flex items-center justify-between gap-2 mb-2">
-                        <span class="font-bold text-sm">Chiết khấu tổng phiếu</span>
+                        <span class="font-bold text-sm">Giảm giá cả phiếu</span>
                         <div class="flex gap-1 items-center">
                             <input type="number"
                                    min="0"
@@ -340,7 +361,7 @@
                                         value="@cost.PaidTo"
                                         @onchange="e => OnCostPaidToChanged(costIndex, e)">
                                     <option value="@PurchaseCostPaidTo.Carrier">Trả riêng nhà xe</option>
-                                    <option value="@PurchaseCostPaidTo.Supplier">Trả cùng NCC</option>
+                                    <option value="@PurchaseCostPaidTo.Supplier">Trả cùng Nhà cung cấp</option>
                                 </select>
                                 @if (cost.PaidTo == PurchaseCostPaidTo.Carrier)
                                 {
@@ -363,7 +384,7 @@
                                 }
                                 else
                                 {
-                                    <span class="badge badge-green">Cộng vào nợ NCC</span>
+                                    <span class="badge badge-green">Cộng vào nợ Nhà cung cấp</span>
                                 }
                                 <button type="button"
                                         class="btn btn-ghost btn-sm text-red"
@@ -379,7 +400,7 @@
 
             <!-- Right: Payment to Supplier -->
             @{
-                var summaryCalc = CurrentPoCalc;
+                var summaryCalc = poCalc ?? new PurchaseCalcResult([], 0m, 0m, 0m, 0m, 0m, 0m);
                 var supCosts = _poCosts.Where(c => c.PaidTo == PurchaseCostPaidTo.Supplier).ToList();
                 var supTypeNames = supCosts.Select(c => c.CostType).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct().ToList();
                 var totalPaidNow = _poPayments.Sum(p => Math.Max(0m, p.Amount));
@@ -388,7 +409,7 @@
             <div class="card card-body" style="background:#f0fdf4;border-color:#bbf7d0;display:flex;flex-direction:column;gap:10px;">
                 <h3 style="margin:0;font-size:15px;color:#15803d;">Tổng kết &amp; Thanh toán Nhà cung cấp</h3>
                 <div class="flex justify-between text-sm">
-                    <span>Tiền hàng thuần (sau CK dòng &amp; phiếu):</span>
+                    <span>Tiền hàng sau giảm giá:</span>
                     <strong id="po-net-goods">@FormatHelpers.Vnd(summaryCalc.NetGoodsTotal)</strong>
                 </div>
                 @if (supCosts.Count > 0)
@@ -396,8 +417,8 @@
                     <div class="flex justify-between text-sm text-green" id="po-sup-diff-row">
                         <span id="po-sup-diff-label">
                             @(supTypeNames.Count > 0
-                                ? $"Phí chênh lệch ({string.Join(", ", supTypeNames)} — trả cùng NCC):"
-                                : "Phí chênh lệch (trả cùng NCC):")
+                                ? $"Phí gửi hàng ({string.Join(", ", supTypeNames)} — trả cùng Nhà cung cấp):"
+                                : "Phí gửi hàng (trả cùng Nhà cung cấp):")
                         </span>
                         <strong id="po-sup-cost">+@FormatHelpers.Vnd(summaryCalc.SupplierCostTotal)</strong>
                     </div>
@@ -407,7 +428,7 @@
                     <strong id="po-car-cost">@FormatHelpers.Vnd(summaryCalc.CarrierCostTotal)</strong>
                 </div>
                 <div style="border-top:1px dashed #86efac;padding-top:8px;display:flex;justify-content:space-between;font-size:16px;">
-                    <strong>Tổng phải trả NCC:</strong>
+                    <strong>Tổng phải trả Nhà cung cấp:</strong>
                     <strong id="po-total-payable" class="text-green">@FormatHelpers.Vnd(summaryCalc.TotalPayable)</strong>
                 </div>
 
@@ -417,7 +438,7 @@
                     var pay = _poPayments[payIndex];
                     <div class="grid-2" style="gap:10px;margin-top:4px;align-items:end;">
                         <div class="form-group">
-                            <label class="form-label">@(payIndex == 0 ? "Ví trả ngay NCC" : $"Ví trả #{payIndex + 1}")</label>
+                            <label class="form-label">@(payIndex == 0 ? "Ví trả ngay" : $"Ví trả #{payIndex + 1}")</label>
                             <select class="select"
                                     id="@(payIndex == 0 ? "po-pay-wallet" : null)"
                                     value="@pay.FundAccountId"
@@ -430,7 +451,7 @@
                         </div>
                         <div class="form-group">
                             <div class="flex justify-between items-center">
-                                <label class="form-label">@(payIndex == 0 ? "Số tiền trả ngay NCC" : $"Số tiền #{payIndex + 1}")</label>
+                                <label class="form-label">@(payIndex == 0 ? "Số tiền trả ngay" : $"Số tiền #{payIndex + 1}")</label>
                                 @if (payIndex == 0)
                                 {
                                     <button type="button" class="btn btn-ghost btn-sm" style="min-height:22px;padding:0 6px;font-size:11.5px;" @onclick="AddPaymentWalletRow">
@@ -463,7 +484,7 @@
                     <button type="button" class="btn btn-outline" id="po-save-draft" disabled="@_isBusy" @onclick="SaveDraftAsync">
                         Lưu nháp
                     </button>
-                    <button type="button" class="btn btn-primary" id="po-complete-btn" disabled="@_isBusy" @onclick="CompletePurchaseAsync">
+                    <button type="button" class="btn btn-primary" id="po-complete-btn" disabled="@_isBusy" @onclick="RequestCompletePurchaseAsync">
                         Hoàn thành nhập kho
                     </button>
                 </div>
@@ -492,13 +513,13 @@
                 @if (_vPr.Has("pr-supplier")) { <div class="field-error">@_vPr.Get("pr-supplier")</div> }
             </div>
             <div class="form-group">
-                <label class="form-label">Đối chiếu phiếu nhập gốc (nếu có)</label>
+                <label class="form-label">Chọn theo phiếu đã nhập (nếu có)</label>
                 <select class="select" id="pr-po-ref" value="@(_prPurchaseOrderId?.ToString() ?? "")" @onchange="OnPrPoChanged">
                     @foreach (var po in _prReturnablePos)
                     {
                         <option value="@po.Id">@po.Code (Còn nợ @FormatHelpers.Vnd(po.RemainingDebt))</option>
                     }
-                    <option value="">Trả hàng tự do theo NCC</option>
+                    <option value="">Trả hàng lẻ (không theo phiếu cũ)</option>
                 </select>
             </div>
             <div class="form-group">
@@ -522,7 +543,7 @@
         @if (needsExcessWallet)
         {
             <div id="pr-wallet-wrap" class="form-group mb-4" style="max-width:340px;">
-                <label class="form-label">Ví nhận tiền hoàn từ NCC</label>
+                <label class="form-label">Ví nhận tiền hoàn lại</label>
                 <select class="select"
                         id="pr-wallet"
                         value="@_prWalletId"
@@ -539,10 +560,10 @@
             <span class="text-xs text-muted">
                 @if (prSupObj is not null)
                 {
-                    <span>Nợ NCC hiện tại: <strong>@FormatHelpers.Vnd(prSupObj.CurrentDebt)</strong></span>
+                    <span>Nợ Nhà cung cấp hiện tại: <strong>@FormatHelpers.Vnd(prSupObj.CurrentDebt)</strong></span>
                 }
             </span>
-            @if (!_prPurchaseOrderId.HasValue && _products.Count > 0)
+            @if (!_prPurchaseOrderId.HasValue && _hasAnyProducts)
             {
                 <button type="button" class="btn btn-soft btn-sm" @onclick="AddFreeReturnRow">+ Thêm dòng trả</button>
             }
@@ -553,10 +574,10 @@
                 <thead>
                     <tr>
                         <th>Sản phẩm</th>
-                        <th>ĐVT trả</th>
-                        <th class="text-right">Tồn khả dụng</th>
-                        <th class="text-right">SL trả *</th>
-                        <th class="text-right">Đơn giá NCC nhận lại</th>
+                        <th>Đơn vị trả</th>
+                        <th class="text-right">Còn bán được</th>
+                        <th class="text-right">Số lượng trả *</th>
+                        <th class="text-right">Giá trả lại</th>
                         <th class="text-right">Thành tiền hoàn</th>
                         <th></th>
                     </tr>
@@ -566,7 +587,7 @@
                     {
                         <tr>
                             <td colspan="7" class="text-center text-muted" style="padding:20px;">
-                                Không có dòng hàng nào để trả. Chọn phiếu nhập gốc hoặc chuyển sang Trả hàng tự do.
+                                Không có dòng hàng nào để trả. Chọn phiếu nhập cũ hoặc chuyển sang Trả hàng lẻ.
                             </td>
                         </tr>
                     }
@@ -594,15 +615,21 @@
                                     }
                                     else
                                     {
-                                        <select class="select"
-                                                style="min-width:170px;min-height:34px;"
-                                                value="@row.ProductId"
-                                                @onchange="e => OnPrRowProductChanged(rowIndex, e)">
-                                            @foreach (var p in _products)
-                                            {
-                                                <option value="@p.Id">@p.Name</option>
-                                            }
-                                        </select>
+                                        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:190px;">
+                                            <div style="min-width:0;">
+                                                <div class="font-semibold">@(prod?.Name ?? "Chọn sản phẩm")</div>
+                                                @if (prod is not null)
+                                                {
+                                                    <div class="text-xs text-muted">@prod.Sku</div>
+                                                }
+                                            </div>
+                                            <button type="button"
+                                                    class="btn btn-outline btn-sm"
+                                                    style="min-height:28px;padding:2px 8px;font-size:12px;flex-shrink:0;"
+                                                    @onclick='() => OpenRowProductPickerAsync("pr", rowIndex)'>
+                                                Đổi
+                                            </button>
+                                        </div>
                                     }
                                 </td>
                                 <td>
@@ -659,10 +686,10 @@
 
         <div class="flex justify-between items-center">
             <div class="text-sm">
-                Tổng giá trị trả NCC: <strong class="text-green" style="font-size:16px;">@FormatHelpers.Vnd(prTotalReturn)</strong>
+                Tổng giá trị trả lại: <strong class="text-green" style="font-size:16px;">@FormatHelpers.Vnd(prTotalReturn)</strong>
             </div>
-            <button type="button" class="btn btn-primary" id="pr-complete-btn" disabled="@_isBusy" @onclick="CompletePurchaseReturnAsync">
-                Hoàn thành Trả hàng NCC
+            <button type="button" class="btn btn-primary" id="pr-complete-btn" disabled="@_isBusy" @onclick="RequestCompletePurchaseReturnAsync">
+                Hoàn thành Trả hàng
             </button>
         </div>
     </div>
@@ -679,7 +706,7 @@
                     <th>Mã phiếu &amp; Ngày</th>
                     <th>Nhà cung cấp</th>
                     <th>Trạng thái</th>
-                    <th class="text-right">Tổng phải trả NCC</th>
+                    <th class="text-right">Tổng phải trả</th>
                     <th class="text-right hide-mobile">Đã trả</th>
                     <th class="text-right">Còn nợ</th>
                     <th class="hide-mobile">Hạn trả</th>
@@ -738,7 +765,7 @@
                                     }
                                     else if (h.Status == DocumentStatuses.Completed)
                                     {
-                                        <button type="button" class="btn btn-soft btn-sm" @onclick="() => JumpToReturnForPoAsync(h)">Trả hàng NCC</button>
+                                        <button type="button" class="btn btn-soft btn-sm" @onclick="() => JumpToReturnForPoAsync(h)">Trả hàng</button>
                                         <a class="btn btn-ghost btn-sm hide-mobile" href="/suppliers">Sổ nợ →</a>
                                     }
                                 </div>
@@ -760,6 +787,59 @@
               OnConfirm="ConfirmDeleteDraftAsync"
               OnCancel="() => { if (!_isBusy) _draftToDelete = null; }" />
 
+<ConfirmModal Visible="@_actionConfirmVisible"
+              Title="@_actionConfirmTitle"
+              Message="@_actionConfirmMessage"
+              ConfirmText="@_actionConfirmText"
+              IsBusy="@_isBusy"
+              OnConfirm="ExecutePendingActionAsync"
+              OnCancel="() => { if (!_isBusy) _actionConfirmVisible = false; }" />
+
+@if (_pickerModalOpen)
+{
+    <div class="modal-backdrop open" id="modal-purchase-product-picker" @onclick="CloseRowProductPicker">
+        <div class="modal" style="max-width:540px;" @onclick:stopPropagation="true">
+            <div class="modal-header">
+                <h3 class="modal-title">Chọn sản phẩm</h3>
+                <button type="button" class="btn btn-ghost btn-sm" @onclick="CloseRowProductPicker">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="filter-search mb-3">
+                    <span><KiotIcon Name="search" Size="16" /></span>
+                    <input type="search"
+                           class="input"
+                           id="po-picker-search"
+                           placeholder="Gõ tên hàng, mã hàng hoặc mã vạch..."
+                           value="@_pickerSearchQuery"
+                           @oninput="OnPickerSearchInputAsync" />
+                </div>
+                <div style="max-height:340px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;">
+                    @if (_pickerResults.Count == 0)
+                    {
+                        <div class="text-center text-muted text-sm" style="padding:20px;">Không tìm thấy sản phẩm phù hợp.</div>
+                    }
+                    else
+                    {
+                        @foreach (var p in _pickerResults)
+                        {
+                            <button type="button"
+                                    class="kiot-picker-item"
+                                    style="border:1px solid #f1f5f9;"
+                                    @onclick="() => SelectPickedRowProduct(p)">
+                                <div style="min-width:0;flex:1;">
+                                    <div class="font-semibold text-sm">@p.Name</div>
+                                    <div class="text-xs text-muted">@p.Sku • Tồn: @FormatHelpers.Qty(p.OnHandQty) @p.BaseUomName</div>
+                                </div>
+                                <span class="text-xs font-bold text-green">Vốn TB: @FormatHelpers.Vnd(p.AvgCostPrice)</span>
+                            </button>
+                        }
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 @code {
     [SupplyParameterFromQuery(Name = "tab")] public string? TabParam { get; set; }
     [SupplyParameterFromQuery(Name = "productId")] public long? ProductIdParam { get; set; }
@@ -777,11 +857,19 @@
     private List<(string Label, string Href, bool Primary)> _actionLinks = [];
 
     private List<PurchaseSupplierOptionDto> _suppliers = [];
-    private List<PurchaseProductOptionDto> _products = [];
+    private List<PurchaseProductOptionDto> _seedProducts = [];
     private Dictionary<long, PurchaseProductOptionDto> _productsById = [];
+    private bool _hasAnyProducts;
     private List<PurchaseCostTypeOptionDto> _costTypes = [];
     private List<FundAccountDto> _activeWallets = [];
     private List<PurchaseOrderHistoryDto> _history = [];
+
+    private bool _pickerModalOpen;
+    private string _pickerTargetMode = "po";
+    private int _pickerRowIndex;
+    private string _pickerSearchQuery = string.Empty;
+    private IReadOnlyList<PurchaseProductOptionDto> _pickerResults = [];
+    private readonly SearchDebouncer _pickerDebouncer = new(250);
 
     private long _defaultCashWalletId;
     private long _defaultPayWalletId;
@@ -815,6 +903,11 @@
     private bool _disposed;
 
     private PurchaseOrderHistoryDto? _draftToDelete;
+    private bool _actionConfirmVisible;
+    private string _actionConfirmTitle = string.Empty;
+    private string _actionConfirmMessage = string.Empty;
+    private string _actionConfirmText = "Xác nhận";
+    private Func<Task>? _pendingAction;
     private readonly FormValidationState _vPo = new();
     private readonly FormValidationState _vPr = new();
 
@@ -875,31 +968,44 @@
 
     protected override async Task OnInitializedAsync()
     {
+        using var _ = ShellNotifier.TrackPageLoad();
         ShellNotifier.EscapePressed += OnEscapePressed;
         try
         {
+            _productsById.Clear();
             await LoadReferenceDataAsync();
             InitializeImportDefaults();
             await InitializeReturnDefaultsAsync();
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Không thể tải dữ liệu nhập hàng: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể tải trang nhập hàng."), "error");
         }
     }
 
     public void Dispose()
     {
         _disposed = true;
+        _pickerDebouncer.Dispose();
         ShellNotifier.EscapePressed -= OnEscapePressed;
     }
 
     private void OnEscapePressed()
     {
         if (_disposed || _isBusy) return;
-        if (_draftToDelete is not null)
+        if (_pickerModalOpen)
+        {
+            _pickerModalOpen = false;
+            _ = InvokeAsync(StateHasChanged);
+        }
+        else if (_draftToDelete is not null)
         {
             _draftToDelete = null;
+            _ = InvokeAsync(StateHasChanged);
+        }
+        else if (_actionConfirmVisible)
+        {
+            _actionConfirmVisible = false;
             _ = InvokeAsync(StateHasChanged);
         }
     }
@@ -919,11 +1025,15 @@
             if (_lastProductIdParam != ProductIdParam)
             {
                 _lastProductIdParam = ProductIdParam;
-                if (ProductIdParam.HasValue && _productsById.TryGetValue(ProductIdParam.Value, out var qpProd))
+                if (ProductIdParam.HasValue)
                 {
-                    if (!string.Equals(TabParam, "return", StringComparison.OrdinalIgnoreCase))
-                        _activeTab = "import";
-                    _poRows = [CreateDefaultRowForProduct(qpProd)];
+                    await EnsureProductsCachedAsync([ProductIdParam.Value]);
+                    if (_productsById.TryGetValue(ProductIdParam.Value, out var qpProd))
+                    {
+                        if (!string.Equals(TabParam, "return", StringComparison.OrdinalIgnoreCase))
+                            _activeTab = "import";
+                        _poRows = [CreateDefaultRowForProduct(qpProd)];
+                    }
                 }
             }
 
@@ -962,15 +1072,17 @@
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Lỗi đọc tham số phiếu nhập: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể mở phiếu nhập."), "error");
         }
     }
 
     private async Task LoadReferenceDataAsync()
     {
         _suppliers = (await PurchasingService.GetActiveSuppliersAsync()).ToList();
-        _products = (await PurchasingService.GetActiveProductsForPurchaseAsync()).ToList();
-        _productsById = _products.ToDictionary(p => p.Id);
+        _seedProducts = (await PurchasingService.SearchActiveProductsForPurchaseAsync(null, 20)).ToList();
+        _hasAnyProducts = _seedProducts.Count > 0;
+        foreach (var p in _seedProducts)
+            _productsById[p.Id] = p;
         _costTypes = (await PurchasingService.GetActiveCostTypesAsync()).ToList();
         _activeWallets = (await SettingsService.GetFundAccountsAsync()).Where(w => w.IsActive).ToList();
         _history = (await PurchasingService.GetPurchaseHistoryAsync()).ToList();
@@ -980,6 +1092,17 @@
                                ?? 0L;
         _defaultPayWalletId = _activeWallets.FirstOrDefault(w => w.AccountType == FundAccountTypes.BusinessBank)?.Id
                               ?? _defaultCashWalletId;
+    }
+
+    private async Task EnsureProductsCachedAsync(IEnumerable<long> productIds)
+    {
+        var missing = productIds.Where(id => id > 0 && !_productsById.ContainsKey(id)).Distinct().ToList();
+        if (missing.Count == 0)
+            return;
+
+        var fetched = await PurchasingService.GetProductsForPurchaseByIdsAsync(missing);
+        foreach (var p in fetched)
+            _productsById[p.Id] = p;
     }
 
     private void InitializeImportDefaults()
@@ -999,7 +1122,7 @@
         _poRows = [];
         var targetProd = ProductIdParam.HasValue && _productsById.TryGetValue(ProductIdParam.Value, out var qpProd)
             ? qpProd
-            : _products.FirstOrDefault();
+            : _seedProducts.FirstOrDefault();
 
         if (targetProd is not null)
             _poRows.Add(CreateDefaultRowForProduct(targetProd));
@@ -1109,11 +1232,73 @@
 
     private void AddPurchaseRow()
     {
-        if (_products.Count == 0) return;
+        if (_seedProducts.Count == 0) return;
         var usedIds = _poRows.Select(r => r.ProductId).ToHashSet();
-        var nextProd = _products.FirstOrDefault(p => !usedIds.Contains(p.Id)) ?? _products[0];
+        var nextProd = _seedProducts.FirstOrDefault(p => !usedIds.Contains(p.Id)) ?? _seedProducts[0];
+        _productsById[nextProd.Id] = nextProd;
         _poRows.Add(CreateDefaultRowForProduct(nextProd));
         ShellNotifier.ShowToast($"Đã thêm dòng \"{nextProd.Name}\" vào phiếu nhập.", "success");
+    }
+
+    private void AddSpecificPurchaseProduct(PurchaseProductOptionDto prod)
+    {
+        _productsById[prod.Id] = prod;
+        _poRows.Add(CreateDefaultRowForProduct(prod));
+        ShellNotifier.ShowToast($"Đã thêm dòng \"{prod.Name}\" vào phiếu nhập.", "success");
+    }
+
+    private async Task OpenRowProductPickerAsync(string mode, int rowIndex)
+    {
+        _pickerTargetMode = mode;
+        _pickerRowIndex = rowIndex;
+        _pickerSearchQuery = string.Empty;
+        _pickerResults = _seedProducts;
+        _pickerModalOpen = true;
+        var ct = _pickerDebouncer.BeginImmediate(out var seq);
+        try
+        {
+            var res = await PurchasingService.SearchActiveProductsForPurchaseAsync(null, 25, ct);
+            if (_pickerDebouncer.IsCurrent(seq) && !_disposed)
+                _pickerResults = res;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            if (_pickerDebouncer.IsCurrent(seq) && !_disposed)
+                ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể tải danh sách sản phẩm."), "error");
+        }
+    }
+
+    private void CloseRowProductPicker() => _pickerModalOpen = false;
+
+    private async Task OnPickerSearchInputAsync(ChangeEventArgs e)
+    {
+        _pickerSearchQuery = e.Value?.ToString() ?? string.Empty;
+        var q = _pickerSearchQuery;
+        await _pickerDebouncer.DebounceAsync(async (seq, ct) =>
+        {
+            try
+            {
+                var res = await PurchasingService.SearchActiveProductsForPurchaseAsync(q, 25, ct);
+                if (_pickerDebouncer.IsCurrent(seq) && !_disposed)
+                    _pickerResults = res;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                if (_pickerDebouncer.IsCurrent(seq) && !_disposed)
+                    ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể tìm kiếm sản phẩm."), "error");
+            }
+        });
+    }
+
+    private void SelectPickedRowProduct(PurchaseProductOptionDto prod)
+    {
+        _pickerModalOpen = false;
+        _productsById[prod.Id] = prod;
+        if (_pickerTargetMode == "po")
+            ApplyPoRowProduct(_pickerRowIndex, prod);
+        else
+            ApplyPrRowProduct(_pickerRowIndex, prod);
     }
 
     private void RemovePurchaseRow(int index)
@@ -1125,11 +1310,9 @@
         ShellNotifier.ShowToast($"Đã bỏ \"{prodName}\" khỏi phiếu nhập.", "warning");
     }
 
-    private void OnPoRowProductChanged(int index, ChangeEventArgs e)
+    private void ApplyPoRowProduct(int index, PurchaseProductOptionDto prod)
     {
         if (index < 0 || index >= _poRows.Count) return;
-        var prodId = ParseLong(e.Value, 0L);
-        if (!_productsById.TryGetValue(prodId, out var prod)) return;
         var defUom = prod.Uoms.FirstOrDefault(u => u.IsDefaultPurchase)
                      ?? prod.Uoms.OrderByDescending(u => u.Factor).FirstOrDefault();
         _poRows[index].ProductId = prod.Id;
@@ -1310,13 +1493,38 @@
         }
         catch (Exception ex)
         {
-            _errorMessage = ex.Message;
-            ShellNotifier.ShowToast($"Lỗi lưu nháp: {ex.Message}", "error");
+            _errorMessage = UiTextHelpers.FriendlyError(ex, "Không thể lưu phiếu nháp.");
+            ShellNotifier.ShowToast(_errorMessage, "error");
         }
         finally
         {
             _isBusy = false;
         }
+    }
+
+    private async Task RequestCompletePurchaseAsync()
+    {
+        if (_isBusy) return;
+        _errorMessage = null;
+        if (!await ValidatePoAsync()) return;
+
+        var calc = CurrentPoCalc;
+        var paidNow = _poPayments.Where(p => p.FundAccountId > 0 && p.Amount > 0m).Sum(p => MoneyMath.RoundVnd(p.Amount));
+        var remainDebt = Math.Max(0m, calc.TotalPayable - paidNow);
+        var supName = _suppliers.FirstOrDefault(s => s.Id == _poSupplierId)?.Name ?? "Nhà cung cấp";
+        _actionConfirmTitle = "Xác nhận hoàn thành nhập kho?";
+        _actionConfirmMessage = $"Nhà cung cấp: {supName}\nTổng phải trả NCC: {FormatHelpers.Vnd(calc.TotalPayable)} • Trả ngay: {FormatHelpers.Vnd(paidNow)} • Còn nợ: {FormatHelpers.Vnd(remainDebt)}.\nBạn có chắc chắn muốn cộng tồn kho và chốt phiếu nhập này?";
+        _actionConfirmText = "Hoàn thành nhập kho";
+        _pendingAction = CompletePurchaseAsync;
+        _actionConfirmVisible = true;
+    }
+
+    private async Task ExecutePendingActionAsync()
+    {
+        if (_isBusy) return;
+        _actionConfirmVisible = false;
+        if (_pendingAction is not null)
+            await _pendingAction();
     }
 
     private async Task CompletePurchaseAsync()
@@ -1339,14 +1547,15 @@
             _flashCode = data.Code;
             _actionTone = "green";
             _actionTitle = $"Hoàn thành nhập kho phiếu {data.Code} ({data.SupplierName})!";
-            _actionDetail = $"Đã cộng tồn kho, cập nhật Giá vốn BQ mới{(data.RemainingDebt > 0m ? $", ghi nợ NCC {FormatHelpers.Vnd(data.RemainingDebt)}" : "")} & cập nhật Sổ quỹ.";
+            _actionDetail = $"Đã cộng tồn kho, cập nhật Giá vốn trung bình mới{(data.RemainingDebt > 0m ? $", ghi nợ Nhà cung cấp {FormatHelpers.Vnd(data.RemainingDebt)}" : "")} & cập nhật Sổ quỹ.";
             _actionLinks =
             [
                 ("Xem Tồn kho & Giá vốn mới", "/products", true),
-                ("Xem Công nợ NCC", "/suppliers", false),
+                ("Xem Sổ nợ Nhà cung cấp", "/suppliers", false),
                 ("Xem Sổ quỹ", "/cashbook", false)
             ];
 
+            _productsById.Clear();
             await LoadReferenceDataAsync();
             InitializeImportDefaults();
             await InitializeReturnDefaultsAsync();
@@ -1355,8 +1564,8 @@
         }
         catch (Exception ex)
         {
-            _errorMessage = ex.Message;
-            ShellNotifier.ShowToast($"Lỗi nhập kho: {ex.Message}", "error");
+            _errorMessage = UiTextHelpers.FriendlyError(ex, "Không thể hoàn thành nhập kho.");
+            ShellNotifier.ShowToast(_errorMessage, "error");
         }
         finally
         {
@@ -1372,6 +1581,8 @@
             var detail = await PurchasingService.GetDetailAsync(poId);
             if (detail is null || detail.Status != DocumentStatuses.Draft)
                 return;
+
+            await EnsureProductsCachedAsync(detail.Items.Select(i => i.ProductId));
 
             _errorMessage = null;
             _activeTab = "import";
@@ -1406,7 +1617,7 @@
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Không thể mở phiếu nháp: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể mở phiếu nháp."), "error");
         }
     }
 
@@ -1435,7 +1646,7 @@
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Lỗi xóa phiếu nháp: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể xóa phiếu nháp."), "error");
         }
         finally
         {
@@ -1456,7 +1667,7 @@
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Không thể mở phiếu trả hàng NCC: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể mở phiếu trả hàng."), "error");
         }
     }
 
@@ -1510,6 +1721,7 @@
     private async Task LoadReturnRowsForPoAsync(long poId)
     {
         var items = await ReturnService.GetReturnableItemsForPurchaseOrderAsync(poId);
+        await EnsureProductsCachedAsync(items.Select(i => i.ProductId));
         _prRows = items
             .Where(i => i.RemainingReturnableBaseQty > 0m)
             .Select(i => new PrRowState
@@ -1527,13 +1739,14 @@
 
     private void ResetFreeReturnRow()
     {
-        var prod = _products.FirstOrDefault(p => p.OnHandQty - p.ReservedQty > 0m) ?? _products.FirstOrDefault();
+        var prod = _seedProducts.FirstOrDefault(p => p.OnHandQty - p.ReservedQty > 0m) ?? _seedProducts.FirstOrDefault();
         if (prod is null)
         {
             _prRows = [];
             return;
         }
 
+        _productsById[prod.Id] = prod;
         var defUom = prod.Uoms.FirstOrDefault(u => u.IsDefaultPurchase) ?? prod.Uoms.FirstOrDefault();
         var factor = defUom?.Factor ?? 1m;
         _prRows =
@@ -1551,9 +1764,10 @@
 
     private void AddFreeReturnRow()
     {
-        if (_products.Count == 0) return;
+        if (_seedProducts.Count == 0) return;
         var used = _prRows.Select(r => r.ProductId).ToHashSet();
-        var prod = _products.FirstOrDefault(p => !used.Contains(p.Id)) ?? _products[0];
+        var prod = _seedProducts.FirstOrDefault(p => !used.Contains(p.Id)) ?? _seedProducts[0];
+        _productsById[prod.Id] = prod;
         var defUom = prod.Uoms.FirstOrDefault(u => u.IsDefaultPurchase) ?? prod.Uoms.FirstOrDefault();
         var factor = defUom?.Factor ?? 1m;
         _prRows.Add(new PrRowState
@@ -1566,11 +1780,9 @@
         });
     }
 
-    private void OnPrRowProductChanged(int index, ChangeEventArgs e)
+    private void ApplyPrRowProduct(int index, PurchaseProductOptionDto prod)
     {
         if (index < 0 || index >= _prRows.Count) return;
-        var prodId = ParseLong(e.Value, 0L);
-        if (!_productsById.TryGetValue(prodId, out var prod)) return;
         var defUom = prod.Uoms.FirstOrDefault(u => u.IsDefaultPurchase) ?? prod.Uoms.FirstOrDefault();
         var factor = defUom?.Factor ?? 1m;
         _prRows[index].ProductId = prod.Id;
@@ -1593,6 +1805,45 @@
             if (uom is not null)
                 row.ReturnUnitPrice = MoneyMath.RoundVnd(row.BaseSuggestedPrice * uom.Factor);
         }
+    }
+
+    private async Task RequestCompletePurchaseReturnAsync()
+    {
+        if (_isBusy) return;
+        _errorMessage = null;
+        _vPr.Clear();
+        if (_prSupplierId <= 0)
+            _vPr.Set("pr-supplier", "Vui lòng chọn Nhà cung cấp.");
+
+        var returnItems = _prRows
+            .Where(r => r.Qty > 0m)
+            .Select(r => new PurchaseReturnItemInput(
+                r.PurchaseOrderItemId,
+                r.ProductId,
+                r.UomId,
+                r.Qty,
+                r.ReturnUnitPrice))
+            .ToList();
+
+        if (returnItems.Count == 0 && _prRows.Count > 0)
+            _vPr.Set("pr-qty-0", "Nhập số lượng trả (> 0).");
+
+        if (_vPr.HasErrors || returnItems.Count == 0)
+        {
+            _errorMessage = _vPr.FirstErrorMessage ?? "Vui lòng nhập số lượng trả (> 0) cho ít nhất 1 sản phẩm.";
+            await FocusFirstErrorAsync(_vPr);
+            ShellNotifier.ShowToast(_errorMessage, "error");
+            return;
+        }
+
+        var supName = _suppliers.FirstOrDefault(s => s.Id == _prSupplierId)?.Name ?? "Nhà cung cấp";
+        var totalReturn = _prRows.Where(r => r.Qty > 0m).Sum(r => MoneyMath.RoundVnd(r.Qty * r.ReturnUnitPrice));
+        var settleText = _prSettlementMode == PurchaseReturnSettlementModes.OffsetAp ? "Trừ nợ Nhà cung cấp" : "Thu tiền hoàn về ví";
+        _actionConfirmTitle = "Xác nhận hoàn thành trả hàng NCC?";
+        _actionConfirmMessage = $"Nhà cung cấp: {supName} • {returnItems.Count} dòng hàng • Tổng giá trị: {FormatHelpers.Vnd(totalReturn)} ({settleText}).\nBạn có chắc chắn muốn trừ tồn kho và hoàn tất phiếu trả này?";
+        _actionConfirmText = "Hoàn thành Trả hàng";
+        _pendingAction = CompletePurchaseReturnAsync;
+        _actionConfirmVisible = true;
     }
 
     private async Task CompletePurchaseReturnAsync()
@@ -1646,27 +1897,29 @@
 
             var data = res.Data!;
             _actionTone = "green";
-            _actionTitle = $"Hoàn thành Trả hàng NCC ({FormatHelpers.Vnd(data.TotalReturnAmount)}) cho {data.SupplierName}!";
+            _actionTitle = $"Hoàn thành Trả hàng Nhà cung cấp ({FormatHelpers.Vnd(data.TotalReturnAmount)}) cho {data.SupplierName}!";
             _actionDetail = data.ApOffsetAmount > 0m && data.CashRefundAmount > 0m
-                ? $"Đã trừ tồn kho, giảm nợ NCC {FormatHelpers.Vnd(data.ApOffsetAmount)} & hoàn vào ví {FormatHelpers.Vnd(data.CashRefundAmount)}."
+                ? $"Đã trừ tồn kho, giảm nợ Nhà cung cấp {FormatHelpers.Vnd(data.ApOffsetAmount)} & hoàn vào ví {FormatHelpers.Vnd(data.CashRefundAmount)}."
                 : _prSettlementMode == PurchaseReturnSettlementModes.OffsetAp
-                    ? "Đã trừ tồn kho & giảm trừ công nợ nhà cung cấp."
+                    ? "Đã trừ tồn kho & giảm nợ Nhà cung cấp."
                     : "Đã trừ tồn kho & thu tiền hoàn về Sổ quỹ.";
             _actionLinks =
             [
-                ("Xem Sổ nợ NCC", "/suppliers", true),
+                ("Xem Sổ nợ Nhà cung cấp", "/suppliers", true),
                 ("Xem Tồn kho", "/products", false)
             ];
 
+            _productsById.Clear();
             await LoadReferenceDataAsync();
+            await EnsureProductsCachedAsync(_poRows.Select(r => r.ProductId));
             await LoadReturnablePosForSupplierAsync();
             ShellNotifier.NotifyShellContextChanged();
-            ShellNotifier.ShowToast($"Đã hoàn thành phiếu Trả hàng NCC ({data.Code})!", "success");
+            ShellNotifier.ShowToast($"Đã hoàn thành phiếu Trả hàng ({data.Code})!", "success");
         }
         catch (Exception ex)
         {
-            _errorMessage = ex.Message;
-            ShellNotifier.ShowToast($"Lỗi trả hàng NCC: {ex.Message}", "error");
+            _errorMessage = UiTextHelpers.FriendlyError(ex, "Không thể hoàn thành trả hàng.");
+            ShellNotifier.ShowToast(_errorMessage, "error");
         }
         finally
         {

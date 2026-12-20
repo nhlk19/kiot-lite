@@ -294,7 +294,71 @@ public sealed class PurchasingService(
             .OrderBy(p => p.Name)
             .ToListAsync(ct);
 
-        return products.Select(p => new PurchaseProductOptionDto(
+        return MapPurchaseProductOptions(products);
+    }
+
+    public async Task<IReadOnlyList<PurchaseProductOptionDto>> SearchActiveProductsForPurchaseAsync(
+        string? query,
+        int limit = 25,
+        CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var safeLimit = Math.Clamp(limit, 1, 50);
+        var trimmed = query?.Trim();
+
+        IQueryable<Product> baseQuery;
+        if (!string.IsNullOrEmpty(trimmed))
+        {
+            var escaped = DbTransactionHelpers.EscapeLikePattern(trimmed);
+            baseQuery = db.Products.FromSqlInterpolated($"""
+                SELECT p.*
+                FROM products p
+                WHERE p.is_active = TRUE
+                  AND (
+                    (public.normalize_search_text({escaped}) <> ''
+                     AND p.search_text LIKE '%' || public.normalize_search_text({escaped}) || '%' ESCAPE '!')
+                    OR EXISTS (
+                        SELECT 1 FROM product_uoms u
+                        WHERE u.product_id = p.id AND u.barcode = {trimmed}
+                    )
+                  )
+                """);
+        }
+        else
+        {
+            baseQuery = db.Products.Where(p => p.IsActive);
+        }
+
+        var products = await baseQuery
+            .AsNoTracking()
+            .Include(p => p.Uoms)
+            .OrderBy(p => p.Name)
+            .Take(safeLimit)
+            .ToListAsync(ct);
+
+        return MapPurchaseProductOptions(products);
+    }
+
+    public async Task<IReadOnlyList<PurchaseProductOptionDto>> GetProductsForPurchaseByIdsAsync(
+        IReadOnlyList<long> productIds,
+        CancellationToken ct = default)
+    {
+        if (productIds.Count == 0)
+            return [];
+
+        var distinctIds = productIds.Distinct().ToArray();
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var products = await db.Products
+            .AsNoTracking()
+            .Where(p => distinctIds.Contains(p.Id))
+            .Include(p => p.Uoms)
+            .ToListAsync(ct);
+
+        return MapPurchaseProductOptions(products);
+    }
+
+    private static List<PurchaseProductOptionDto> MapPurchaseProductOptions(IReadOnlyList<Product> products) =>
+        products.Select(p => new PurchaseProductOptionDto(
             p.Id,
             p.Sku,
             p.Name,
@@ -308,7 +372,6 @@ public sealed class PurchasingService(
                 .Select(u => new PurchaseUomOptionDto(u.Id, u.UomName, u.Factor, u.IsBase, u.IsDefaultPurchase))
                 .ToList()))
             .ToList();
-    }
 
     public async Task<IReadOnlyList<PurchaseCostTypeOptionDto>> GetActiveCostTypesAsync(CancellationToken ct = default)
     {
@@ -447,7 +510,7 @@ public sealed class PurchasingService(
         {
             return DomainResult<PurchaseCompletionResultDto>.Fail(
                 DomainErrorCodes.ValidationError,
-                "Số lượng quy đổi cơ sở của từng dòng hàng phải lớn hơn 0.");
+                "Tổng số lẻ quy ra của từng dòng hàng phải lớn hơn 0.");
         }
 
         var orderDiscErr = ValidateOrderDiscount(req, calc.SubtotalAfterItemCk);
@@ -534,7 +597,7 @@ public sealed class PurchasingService(
             {
                 return DomainResult<PurchaseCompletionResultDto>.Fail(
                     DomainErrorCodes.ImmutableDocument,
-                    $"Phiếu nhập {po.Code} đã ở trạng thái {po.Status}, không thể hoàn thành lại.");
+                    $"Phiếu nhập {po.Code} đang ở trạng thái {UiTextHelpers.DocumentStatusLabel(po.Status)}, không thể hoàn thành lại.");
             }
         }
         else
@@ -562,7 +625,7 @@ public sealed class PurchasingService(
         foreach (var it in req.Items)
         {
             if (!uomsById.TryGetValue(it.UomId, out var uom) || uom.ProductId != it.ProductId)
-                return DomainResult<PurchaseCompletionResultDto>.Fail(DomainErrorCodes.ValidationError, "Đơn vị tính không hợp lệ cho sản phẩm đã chọn.");
+                return DomainResult<PurchaseCompletionResultDto>.Fail(DomainErrorCodes.ValidationError, "Đơn vị không hợp lệ cho sản phẩm đã chọn.");
         }
 
         var discountErr = ValidateItemDiscounts(req, uomsById);
@@ -602,7 +665,7 @@ public sealed class PurchasingService(
         {
             return DomainResult<PurchaseCompletionResultDto>.Fail(
                 DomainErrorCodes.ValidationError,
-                "Số lượng quy đổi cơ sở của từng dòng hàng phải lớn hơn 0.");
+                "Tổng số lẻ quy ra của từng dòng hàng phải lớn hơn 0.");
         }
 
         var orderDiscErr = ValidateOrderDiscount(req, calc.SubtotalAfterItemCk);
@@ -613,7 +676,7 @@ public sealed class PurchasingService(
         {
             return DomainResult<PurchaseCompletionResultDto>.Fail(
                 DomainErrorCodes.ValidationError,
-                $"Số tiền trả ngay NCC ({FormatHelpers.Vnd(totalPaidNow)}) không được vượt quá Tổng phải trả NCC ({FormatHelpers.Vnd(calc.TotalPayable)}).");
+                $"Số tiền trả ngay ({FormatHelpers.Vnd(totalPaidNow)}) không được vượt quá Tổng phải trả Nhà cung cấp ({FormatHelpers.Vnd(calc.TotalPayable)}).");
         }
 
         var remainingDebt = calc.TotalPayable - totalPaidNow;
@@ -697,7 +760,7 @@ public sealed class PurchasingService(
             return DomainResult<bool>.Fail(DomainErrorCodes.NotFound, "Không tìm thấy phiếu nhập.");
 
         if (po.Status != DocumentStatuses.Draft)
-            return DomainResult<bool>.Fail(DomainErrorCodes.ImmutableDocument, "Phiếu nhập đã hoàn thành không thể hủy; vui lòng lập Phiếu trả hàng NCC.");
+            return DomainResult<bool>.Fail(DomainErrorCodes.ImmutableDocument, "Phiếu nhập đã hoàn thành không thể hủy; vui lòng lập Phiếu trả hàng Nhà cung cấp.");
 
         try
         {

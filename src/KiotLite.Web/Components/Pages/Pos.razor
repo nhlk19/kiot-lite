@@ -9,7 +9,7 @@
 @inject IJSRuntime JS
 @inject NavigationManager Navigation
 
-<PageTitle>Bán hàng POS — kiot</PageTitle>
+<PageTitle>Bán hàng — Kiot</PageTitle>
 
 <div class="page-header compact-mobile" style="margin-bottom:12px;">
     <div class="page-title-wrap">
@@ -66,8 +66,8 @@
 <div class="pos-layout" @onclick="CloseDropdowns">
     <!-- LEFT COLUMN: Product Search & Cart Lines -->
     <section class="card @(_mobileTab == "pay" ? "pos-col-hidden-mobile" : "")" id="pos-col-cart">
-        <div class="card-header" style="gap:10px;">
-            <div class="pos-search-wrap" @onclick:stopPropagation="true">
+        <div class="card-header" style="gap:10px;flex-wrap:wrap;">
+            <div class="pos-search-wrap" style="min-width:200px;" @onclick:stopPropagation="true">
                 <div class="filter-search" style="min-width:0;width:100%;">
                     <span id="pos-search-icon"><KiotIcon Name="search" Size="16" /></span>
                     <input class="@_vPos.InputClass("cart")"
@@ -101,7 +101,7 @@
                                     <div class="thumb-box">
                                         @if (!string.IsNullOrEmpty(p.PrimaryThumbKey))
                                         {
-                                            <img src="/api/files/@p.PrimaryThumbKey" alt="@p.Name" style="width:44px;height:44px;object-fit:cover;" />
+                                            <img src="/api/files/@p.PrimaryThumbKey" alt="@p.Name" loading="lazy" style="width:44px;height:44px;object-fit:cover;" />
                                         }
                                         else
                                         {
@@ -114,11 +114,11 @@
                                             @p.Sku • <strong>@p.StorageLocation</strong> •
                                             @if (outStock)
                                             {
-                                                <span class="badge badge-red">Hết khả dụng</span>
+                                                <span class="badge badge-red">Hết hàng bán</span>
                                             }
                                             else
                                             {
-                                                <span>Khả dụng: <strong class="text-green">@FormatHelpers.Qty(p.AvailableQty) @p.BaseUomName</strong></span>
+                                                <span>Còn bán: <strong class="text-green">@FormatHelpers.Qty(p.AvailableQty) @p.BaseUomName</strong></span>
                                             }
                                         </div>
                                     </div>
@@ -132,24 +132,53 @@
                     }
                 </div>
             </div>
+            @if (_quickProducts.Count > 0)
+            {
+                <div style="position:relative;flex-shrink:0;" @onclick:stopPropagation="true">
+                    <button type="button"
+                            class="btn btn-soft btn-sm"
+                            id="pos-quick-chips-btn"
+                            style="height:42px;white-space:nowrap;"
+                            @onclick="ToggleQuickMenu">
+                        <span>Chọn nhanh (@_quickProducts.Count)</span>
+                        <KiotIcon Name="chevronDown" Size="14" />
+                    </button>
+                    <div class="pos-dropdown @(_quickMenuOpen ? "open" : "")"
+                         id="pos-quick-chips"
+                         style="left:auto;right:0;width:min(360px, 85vw);">
+                        @foreach (var qp in _quickProducts)
+                        {
+                            var outStock = qp.AvailableQty <= 0m;
+                            <div class="pos-pick-row @(outStock ? "out-stock" : "")"
+                                 @onclick="() => SelectQuickProductAsync(qp)">
+                                <div style="min-width:0;">
+                                    <div class="font-semibold text-sm" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">@qp.Name</div>
+                                    <div class="text-xs text-muted">
+                                        @qp.StorageLocation •
+                                        @if (outStock)
+                                        {
+                                            <span class="text-red font-semibold">Hết hàng bán</span>
+                                        }
+                                        else
+                                        {
+                                            <span>Còn: <strong class="text-green">@FormatHelpers.Qty(qp.AvailableQty) @qp.BaseUomName</strong></span>
+                                        }
+                                    </div>
+                                </div>
+                                <div class="text-right" style="flex-shrink:0;">
+                                    <div class="font-bold text-xs text-green">@FormatHelpers.Vnd(qp.ResolvedUnitPrice)</div>
+                                    <div class="text-xs text-muted">/@qp.BaseUomName</div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
             <label class="switch-wrap text-xs text-muted hide-mobile" title="Dùng khi có máy quét mã vạch">
                 <input type="checkbox" class="switch-input" id="pos-scanner-mode" @bind="_scannerMode" @bind:after="OnScannerToggleAsync" />
                 <span>Mã vạch</span>
             </label>
         </div>
-
-        @if (_quickProducts.Count > 0)
-        {
-            <div id="pos-quick-chips" class="pos-quick-chips-row" style="padding:10px 18px;background:#f0fdf4;border-bottom:1px solid #dcfce7;">
-                <span class="text-xs font-bold text-green hide-mobile">Chọn nhanh:</span>
-                @foreach (var qp in _quickProducts)
-                {
-                    <button type="button" class="btn btn-outline btn-sm" @onclick="() => AddProductToCartAsync(qp)">
-                        + @qp.Sku (@qp.StorageLocation)
-                    </button>
-                }
-            </div>
-        }
 
         <div class="table-wrap">
             <table class="data-table">
@@ -202,12 +231,12 @@
                                             <div class="font-semibold" style="max-width:210px;">@line.ProductName</div>
                                             <div class="text-xs text-muted">
                                                 @line.ProductSku • <strong>@line.StorageLocation</strong> •
-                                                Khả dụng: <strong class="@(overAvail ? "text-red" : "text-green")">@FormatHelpers.Qty(line.AvailableQty) @line.BaseUomName</strong>
+                                                Còn bán: <strong class="@(overAvail ? "text-red" : "text-green")">@FormatHelpers.Qty(line.AvailableQty) @line.BaseUomName</strong>
                                             </div>
                                             @if (overAvail)
                                             {
                                                 <div class="text-xs text-red font-bold">
-                                                    Vượt tồn khả dụng (@FormatHelpers.Qty(baseQty) &gt; @FormatHelpers.Qty(line.AvailableQty))!
+                                                    Quá số còn bán (@FormatHelpers.Qty(baseQty) &gt; @FormatHelpers.Qty(line.AvailableQty))!
                                                 </div>
                                             }
                                         </div>
@@ -254,7 +283,7 @@
                                                     class="text-xs text-green"
                                                     style="border:none;background:none;cursor:pointer;text-decoration:underline;margin-left:4px;"
                                                     @onclick="() => ResetLineAutoPriceAsync(rowIndex)">
-                                                Auto
+                                                Theo bảng giá
                                             </button>
                                         }
                                     </div>
@@ -323,7 +352,7 @@
                                id="pos-customer-search"
                                type="search"
                                autocomplete="off"
-                               placeholder="Tìm khách theo tên, SĐT, mã KH..."
+                               placeholder="Tìm khách theo tên, SĐT, mã khách..."
                                style="height:38px;"
                                value="@_customerQuery"
                                @oninput="OnCustomerSearchInputAsync"
@@ -396,18 +425,18 @@
                         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
                             <strong>@cust.Name <span class="badge badge-blue">@cust.GroupName</span></strong>
                             <span class="text-xs font-semibold">
-                                Nợ: @FormatHelpers.Vnd(cust.CurrentDebt) / Hạn mức: @(cust.CreditLimit > 0m ? FormatHelpers.Vnd(cust.CreditLimit) : "Không giới hạn")
+                                Nợ: @FormatHelpers.Vnd(cust.CurrentDebt) / Giới hạn: @(cust.CreditLimit > 0m ? FormatHelpers.Vnd(cust.CreditLimit) : "Không giới hạn")
                             </span>
                         </div>
                         @if (hasOverdue)
                         {
                             <div class="text-xs mt-2 font-bold">
-                                ⚠ Khách đang có nợ quá hạn @cust.OverdueDays ngày (@FormatHelpers.Vnd(cust.OverdueDebt)). Chốt nợ sẽ cần Chủ shop duyệt ngoại lệ!
+                                ⚠ Khách đang nợ quá hạn @cust.OverdueDays ngày (@FormatHelpers.Vnd(cust.OverdueDebt)). Muốn bán nợ tiếp cần chủ cửa hàng đồng ý!
                             </div>
                         }
                         else if (isOverLimit)
                         {
-                            <div class="text-xs mt-2 font-bold">⚠ Đang sát/chạm hạn mức nợ tối đa!</div>
+                            <div class="text-xs mt-2 font-bold">⚠ Đang sát giới hạn nợ tối đa!</div>
                         }
                     </div>
                 </div>
@@ -421,7 +450,7 @@
                                    checked="@_useCreditBalance"
                                    @onchange="OnUseCreditChangedAsync"
                                    style="accent-color:#16a34a;" />
-                            <span>Dùng tiền trả hàng cấn trừ đơn mới (Có sẵn: @FormatHelpers.Vnd(cust.CreditBalance))</span>
+                            <span>Dùng tiền hàng trả lại trừ vào đơn mới (Có sẵn: @FormatHelpers.Vnd(cust.CreditBalance))</span>
                         </label>
                     </div>
                 }
@@ -443,7 +472,7 @@
                     <strong id="pos-subtotal">@FormatHelpers.Vnd(totals.Subtotal)</strong>
                 </div>
                 <div class="flex items-center justify-between gap-2 text-sm">
-                    <span>Chiết khấu toàn đơn:</span>
+                    <span>Giảm giá cả đơn:</span>
                     <div style="display:flex;align-items:center;gap:6px;">
                         <input type="number"
                                min="0"
@@ -466,7 +495,7 @@
                 @if (totals.CreditUsed > 0m)
                 {
                     <div id="pos-credit-used-row" class="flex justify-between text-sm text-green">
-                        <span>Cấn trừ tiền trả hàng:</span>
+                        <span>Trừ tiền hàng trả:</span>
                         <strong id="pos-credit-used-val">-@FormatHelpers.Vnd(totals.CreditUsed)</strong>
                     </div>
                 }
@@ -570,7 +599,7 @@
                                    @oninput="e => { _cashTenderedDirty = true; _cashTendered = Math.Max(0m, ParseDecimal(e.Value, 0m)); }"
                                    @onchange="() => { if (_cashTenderedDirty && _cashTendered < cashPaid) { _cashTendered = cashPaid; } }" />
                             <span class="text-xs">
-                                Thối lại: <strong id="pos-change-amount" class="text-green">@FormatHelpers.Vnd(changeDue)</strong>
+                                Tiền thừa: <strong id="pos-change-amount" class="text-green">@FormatHelpers.Vnd(changeDue)</strong>
                             </span>
                         </div>
                     </div>
@@ -605,11 +634,11 @@
                 <button type="button" class="btn btn-outline" id="pos-btn-draft" disabled="@_isBusy" @onclick="SaveDraftAsync">
                     Lưu nháp
                 </button>
-                <button type="button" class="btn btn-soft" id="pos-btn-confirm" disabled="@_isBusy" @onclick="() => SubmitConfirmAsync(false)">
-                    Xác nhận giữ hàng (Cọc)
+                <button type="button" class="btn btn-soft" id="pos-btn-confirm" disabled="@_isBusy" @onclick="RequestConfirmHoldAsync">
+                    Giữ hàng (Đặt cọc)
                 </button>
             </div>
-            <button type="button" class="btn btn-primary btn-lg w-full" id="pos-btn-complete" disabled="@_isBusy" @onclick="() => SubmitCompleteAsync(false)">
+            <button type="button" class="btn btn-primary btn-lg w-full" id="pos-btn-complete" disabled="@_isBusy" @onclick="RequestConfirmCompleteAsync">
                 Hoàn thành &amp; Xuất Hóa đơn
             </button>
         </div>
@@ -631,7 +660,7 @@
     }
     else
     {
-        <button type="button" class="btn btn-primary" disabled="@_isBusy" @onclick="() => SubmitCompleteAsync(false)">Xuất hóa đơn ✓</button>
+        <button type="button" class="btn btn-primary" disabled="@_isBusy" @onclick="RequestConfirmCompleteAsync">Xuất hóa đơn ✓</button>
     }
 </div>
 
@@ -650,7 +679,7 @@
                     <input class="@_vQuickCust.InputClass("qcName")"
                            id="qc-name"
                            maxlength="255"
-                           placeholder="VD: Gara Thành Công"
+                           placeholder="Ví dụ: Gara Thành Công"
                            @bind="_qcName"
                            @bind:event="oninput"
                            @bind:after='() => _vQuickCust.Clear("qcName")' />
@@ -701,7 +730,7 @@
     <div class="modal-backdrop open" id="modal-credit-override" @onclick="() => _overrideModalOpen = false">
         <div class="modal" @onclick:stopPropagation="true">
             <div class="modal-header" style="background:#fef2f2;border-bottom-color:#fecaca;">
-                <h3 class="modal-title text-red">Cảnh báo Công nợ — Chặn mặc định</h3>
+                <h3 class="modal-title text-red">Cảnh báo vượt nợ</h3>
                 <button type="button" class="btn btn-ghost btn-sm" @onclick="() => _overrideModalOpen = false">✕</button>
             </div>
             <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
@@ -711,7 +740,7 @@
                         <div class="text-xs mt-1">
                             Nợ hiện tại: @FormatHelpers.Vnd(_creditViolation.CurrentDebt) •
                             Nợ thêm đơn này: @FormatHelpers.Vnd(_creditViolation.NewDebt) •
-                            Hạn mức: @(_creditViolation.CreditLimit > 0m ? FormatHelpers.Vnd(_creditViolation.CreditLimit) : "Không giới hạn")
+                            Giới hạn: @(_creditViolation.CreditLimit > 0m ? FormatHelpers.Vnd(_creditViolation.CreditLimit) : "Không giới hạn")
                         </div>
                     </div>
                 </div>
@@ -721,12 +750,12 @@
                                id="override-confirm-chk"
                                @bind="_overrideConfirmed"
                                style="margin-top:3px;accent-color:#dc2626;" />
-                        <span>Chủ shop đồng ý cho lấy tiếp (ghi nhận vết ngoại lệ lên đơn)</span>
+                        <span>Chủ cửa hàng đồng ý cho lấy tiếp</span>
                     </label>
                     <input class="input mt-2"
                            id="override-note"
                            maxlength="500"
-                           placeholder="Lý do ngoại lệ (VD: Khách hẹn chuyển khoản cuối tuần)..."
+                           placeholder="Ghi chú lý do (ví dụ: Khách hẹn chuyển khoản cuối tuần)..."
                            @bind="_overrideNote" />
                 </div>
             </div>
@@ -737,12 +766,20 @@
                         id="override-proceed-btn"
                         disabled="@(!_overrideConfirmed || _isBusy)"
                         @onclick="ProceedWithCreditOverrideAsync">
-                    Duyệt ngoại lệ &amp; Xuất đơn
+                    Đồng ý &amp; Xuất đơn
                 </button>
             </div>
         </div>
     </div>
 }
+
+<ConfirmModal Visible="_confirmVisible"
+              Title="@_confirmTitle"
+              Message="@_confirmMessage"
+              ConfirmText="@_confirmText"
+              IsBusy="@_isBusy"
+              OnConfirm="ExecuteConfirmAsync"
+              OnCancel="() => { if (!_isBusy) _confirmVisible = false; }" />
 
 <InvoicePreviewModal @ref="_invoiceModal" ShowOrdersLink="true" />
 
@@ -778,6 +815,8 @@
     private bool _disposed;
     private readonly FormValidationState _vQuickCust = new();
     private readonly FormValidationState _vPos = new();
+    private readonly SearchDebouncer _productSearchDebouncer = new(250);
+    private readonly SearchDebouncer _customerSearchDebouncer = new(250);
 
     protected override void OnInitialized()
     {
@@ -787,6 +826,8 @@
     public void Dispose()
     {
         _disposed = true;
+        _productSearchDebouncer.Dispose();
+        _customerSearchDebouncer.Dispose();
         ShellNotifier.EscapePressed -= OnEscapePressed;
     }
 
@@ -795,15 +836,18 @@
         if (_disposed) return;
         var changed = false;
         if (_productDropdownOpen) { _productDropdownOpen = false; changed = true; }
+        if (_quickMenuOpen) { _quickMenuOpen = false; changed = true; }
         if (_customerDropdownOpen) { _customerDropdownOpen = false; changed = true; }
         if (_quickCustModalOpen) { _quickCustModalOpen = false; changed = true; }
         if (_overrideModalOpen) { _overrideModalOpen = false; changed = true; }
+        if (_confirmVisible && !_isBusy) { _confirmVisible = false; changed = true; }
         if (changed) _ = InvokeAsync(StateHasChanged);
     }
 
     private string _mobileTab = "cart";
     private string _productQuery = string.Empty;
     private bool _productDropdownOpen;
+    private bool _quickMenuOpen;
     private bool _scannerMode;
     private string _customerQuery = string.Empty;
     private bool _customerDropdownOpen;
@@ -821,6 +865,12 @@
     private bool _overrideConfirmed;
     private string _overrideNote = string.Empty;
 
+    private bool _confirmVisible;
+    private string _confirmTitle = string.Empty;
+    private string _confirmMessage = string.Empty;
+    private string _confirmText = "Xác nhận";
+    private Func<Task>? _confirmAction;
+
     private string? _bannerTitle;
     private string? _bannerDetail;
     private string _bannerTone = "green";
@@ -834,6 +884,7 @@
         if (_loadedParamsInitialized && _loadedOrderIdParam == OrderId)
             return;
 
+        using var _ = ShellNotifier.TrackPageLoad();
         _loadedParamsInitialized = true;
         _loadedOrderIdParam = OrderId;
         try
@@ -842,7 +893,7 @@
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Không thể tải dữ liệu POS: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể tải trang bán hàng, vui lòng thử lại."), "error");
         }
     }
 
@@ -921,29 +972,46 @@
     private async Task OnProductSearchFocusAsync()
     {
         _customerDropdownOpen = false;
+        _quickMenuOpen = false;
+        var ct = _productSearchDebouncer.BeginImmediate(out var seq);
         try
         {
-            _productHits = (await SalesService.SearchPosProductsAsync(_productQuery, _selectedCustomerId, 20)).ToList();
-            _productDropdownOpen = true;
+            var hits = (await SalesService.SearchPosProductsAsync(_productQuery, _selectedCustomerId, 20, ct)).ToList();
+            if (_productSearchDebouncer.IsCurrent(seq) && !_disposed)
+            {
+                _productHits = hits;
+                _productDropdownOpen = true;
+            }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            ShellNotifier.ShowToast($"Lỗi tìm sản phẩm: {ex.Message}", "error");
+            if (_productSearchDebouncer.IsCurrent(seq) && !_disposed)
+                ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Lỗi tìm sản phẩm, vui lòng thử lại."), "error");
         }
     }
 
     private async Task OnProductSearchInputAsync(ChangeEventArgs e)
     {
         _productQuery = e.Value?.ToString() ?? string.Empty;
-        try
+        var q = _productQuery;
+        var custId = _selectedCustomerId;
+        await _productSearchDebouncer.DebounceAsync(async (seq, ct) =>
         {
-            _productHits = (await SalesService.SearchPosProductsAsync(_productQuery, _selectedCustomerId, 20)).ToList();
-            _productDropdownOpen = true;
-        }
-        catch (Exception ex)
-        {
-            ShellNotifier.ShowToast($"Lỗi tìm sản phẩm: {ex.Message}", "error");
-        }
+            try
+            {
+                var hits = (await SalesService.SearchPosProductsAsync(q, custId, 20, ct)).ToList();
+                if (_productSearchDebouncer.IsCurrent(seq) && !_disposed)
+                {
+                    _productHits = hits;
+                    _productDropdownOpen = true;
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                if (_productSearchDebouncer.IsCurrent(seq) && !_disposed)
+                    ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Lỗi tìm sản phẩm, vui lòng thử lại."), "error");
+            }
+        });
     }
 
     private async Task OnProductSearchKeyDownAsync(KeyboardEventArgs e)
@@ -951,6 +1019,7 @@
         if (e.Key != "Enter")
             return;
 
+        _productSearchDebouncer.CancelPending();
         var raw = _productQuery.Trim();
         if (string.IsNullOrEmpty(raw))
             return;
@@ -981,7 +1050,7 @@
 
         if (hit.AvailableQty <= 0m)
         {
-            ShellNotifier.ShowToast($"Sản phẩm \"{hit.Name}\" hiện đã hết tồn khả dụng!", "warning");
+            ShellNotifier.ShowToast($"Sản phẩm \"{hit.Name}\" đã hết hàng bán!", "warning");
             return;
         }
 
@@ -1120,29 +1189,44 @@
     private async Task OnCustomerSearchFocusAsync()
     {
         _productDropdownOpen = false;
+        var ct = _customerSearchDebouncer.BeginImmediate(out var seq);
         try
         {
-            _customerHits = (await SalesService.SearchPosCustomersAsync(_customerQuery)).ToList();
-            _customerDropdownOpen = true;
+            var hits = (await SalesService.SearchPosCustomersAsync(_customerQuery, ct)).ToList();
+            if (_customerSearchDebouncer.IsCurrent(seq) && !_disposed)
+            {
+                _customerHits = hits;
+                _customerDropdownOpen = true;
+            }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            ShellNotifier.ShowToast($"Lỗi tìm khách hàng: {ex.Message}", "error");
+            if (_customerSearchDebouncer.IsCurrent(seq) && !_disposed)
+                ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Lỗi tìm khách hàng, vui lòng thử lại."), "error");
         }
     }
 
     private async Task OnCustomerSearchInputAsync(ChangeEventArgs e)
     {
         _customerQuery = e.Value?.ToString() ?? string.Empty;
-        try
+        var q = _customerQuery;
+        await _customerSearchDebouncer.DebounceAsync(async (seq, ct) =>
         {
-            _customerHits = (await SalesService.SearchPosCustomersAsync(_customerQuery)).ToList();
-            _customerDropdownOpen = true;
-        }
-        catch (Exception ex)
-        {
-            ShellNotifier.ShowToast($"Lỗi tìm khách hàng: {ex.Message}", "error");
-        }
+            try
+            {
+                var hits = (await SalesService.SearchPosCustomersAsync(q, ct)).ToList();
+                if (_customerSearchDebouncer.IsCurrent(seq) && !_disposed)
+                {
+                    _customerHits = hits;
+                    _customerDropdownOpen = true;
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                if (_customerSearchDebouncer.IsCurrent(seq) && !_disposed)
+                    ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Lỗi tìm khách hàng, vui lòng thử lại."), "error");
+            }
+        });
     }
 
     private async Task OnCustomerSearchKeyDownAsync(KeyboardEventArgs e)
@@ -1368,7 +1452,7 @@
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Lỗi thêm khách hàng: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể thêm khách hàng, vui lòng thử lại."), "error");
         }
         finally
         {
@@ -1412,17 +1496,53 @@
             _lastSavedOrderCode = res.Data.Code;
             _bannerTone = "amber";
             _bannerTitle = $"Đã lưu nháp đơn hàng {res.Data.Code}!";
-            _bannerDetail = "Đơn nháp chưa giữ tồn kho và chưa ghi Sổ quỹ.";
+            _bannerDetail = "Đơn nháp chưa trừ tồn kho và chưa ghi vào Sổ quỹ.";
             ShellNotifier.ShowToast($"Đã lưu nháp {res.Data.Code}!");
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Lỗi lưu nháp: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể lưu nháp, vui lòng thử lại."), "error");
         }
         finally
         {
             _isBusy = false;
         }
+    }
+
+    private async Task RequestConfirmHoldAsync()
+    {
+        if (_isBusy) return;
+        if (!await EnsureCartNotEmptyAsync()) return;
+
+        var totals = ComputeTotals();
+        var custName = SelectedCustomer?.Name ?? "Khách lẻ";
+        _confirmTitle = "Xác nhận giữ hàng đơn?";
+        _confirmMessage = $"Khách: {custName} • Tổng đơn: {FormatHelpers.Vnd(totals.Payable)} • Đặt cọc: {FormatHelpers.Vnd(totals.Paid)}.\nBạn có chắc chắn muốn giữ chỗ {_cart.Count} dòng hàng trong kho?";
+        _confirmText = "Xác nhận giữ hàng";
+        _confirmAction = () => SubmitConfirmAsync(false);
+        _confirmVisible = true;
+    }
+
+    private async Task RequestConfirmCompleteAsync()
+    {
+        if (_isBusy) return;
+        if (!await EnsureCartNotEmptyAsync()) return;
+
+        var totals = ComputeTotals();
+        var custName = SelectedCustomer?.Name ?? "Khách lẻ";
+        _confirmTitle = "Xác nhận hoàn thành đơn hàng?";
+        _confirmMessage = $"Khách: {custName} • Phải trả: {FormatHelpers.Vnd(totals.Payable)} • Đã thu: {FormatHelpers.Vnd(totals.Paid)} • Ghi nợ: {FormatHelpers.Vnd(totals.Remaining)}.\nBạn có chắc chắn muốn xuất kho và hoàn thành đơn này?";
+        _confirmText = "Hoàn thành & Xuất đơn";
+        _confirmAction = () => SubmitCompleteAsync(false);
+        _confirmVisible = true;
+    }
+
+    private async Task ExecuteConfirmAsync()
+    {
+        if (_isBusy) return;
+        _confirmVisible = false;
+        if (_confirmAction is not null)
+            await _confirmAction();
     }
 
     private async Task SubmitConfirmAsync(bool isOverride)
@@ -1451,7 +1571,7 @@
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Lỗi xác nhận giữ hàng: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể giữ hàng, vui lòng thử lại."), "error");
         }
         finally
         {
@@ -1485,7 +1605,7 @@
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Lỗi hoàn thành đơn: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể hoàn thành đơn, vui lòng thử lại."), "error");
         }
         finally
         {
@@ -1536,8 +1656,8 @@
             _bannerTone = "amber";
             _bannerTitle = $"Đã xác nhận giữ hàng đơn {result.Code}!";
             _bannerDetail = result.PaidAmount > 0m
-                ? $"Đã khóa tồn giữ chỗ và thu cọc {FormatHelpers.Vnd(result.PaidAmount)}."
-                : "Đã khóa tồn giữ chỗ (không đặt cọc).";
+                ? $"Đã giữ hàng và thu cọc {FormatHelpers.Vnd(result.PaidAmount)}."
+                : "Đã giữ hàng (chưa đặt cọc).";
             ShellNotifier.ShowToast($"Đã giữ hàng đơn {result.Code}!");
             await ResetOrderKeepBannerAsync();
         }
@@ -1622,9 +1742,23 @@
             Payments: paymentInputs);
     }
 
+    private void ToggleQuickMenu()
+    {
+        _productDropdownOpen = false;
+        _customerDropdownOpen = false;
+        _quickMenuOpen = !_quickMenuOpen;
+    }
+
+    private async Task SelectQuickProductAsync(PosProductHitDto hit)
+    {
+        _quickMenuOpen = false;
+        await AddProductToCartAsync(hit);
+    }
+
     private void CloseDropdowns()
     {
         _productDropdownOpen = false;
+        _quickMenuOpen = false;
         _customerDropdownOpen = false;
     }
 
@@ -1718,7 +1852,23 @@
             var snap = JsonSerializer.Deserialize<PosSessionSnapshot>(json);
             if (snap is null || snap.Lines.Count == 0) return;
 
-            var targetCust = _customers.Any(c => c.Id == snap.CustomerId) ? snap.CustomerId : _selectedCustomerId;
+            var targetCust = _selectedCustomerId;
+            if (snap.CustomerId > 0)
+            {
+                if (_customers.Any(c => c.Id == snap.CustomerId))
+                {
+                    targetCust = snap.CustomerId;
+                }
+                else
+                {
+                    var foundCust = await SalesService.GetPosCustomerByIdAsync(snap.CustomerId);
+                    if (foundCust is not null)
+                    {
+                        _customers.Add(foundCust);
+                        targetCust = foundCust.Id;
+                    }
+                }
+            }
             if (targetCust <= 0) return;
 
             _selectedCustomerId = targetCust;

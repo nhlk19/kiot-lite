@@ -14,7 +14,7 @@ public sealed class SavePurchaseOrderValidator : AbstractValidator<SavePurchaseO
 
         RuleFor(x => x.OrderDate)
             .Must(ValidationLimits.IsValidBusinessDate)
-            .WithMessage("Ngày chứng từ nhập hàng không hợp lệ.");
+            .WithMessage("Ngày nhập hàng không hợp lệ.");
 
         RuleFor(x => x.DueDate)
             .Must((req, due) => ValidationLimits.IsValidOptionalDate(due) && (!due.HasValue || due.Value >= req.OrderDate))
@@ -22,17 +22,17 @@ public sealed class SavePurchaseOrderValidator : AbstractValidator<SavePurchaseO
 
         RuleFor(x => x.AllocationMethod)
             .Must(m => m is PurchaseAllocationMethods.ByValue or PurchaseAllocationMethods.ByQuantity)
-            .WithMessage("Phương thức phân bổ chi phí mua hàng không hợp lệ.");
+            .WithMessage("Cách chia phí vận chuyển không hợp lệ.");
 
         RuleFor(x => x.OrderDiscountType)
             .Must(t => t is DiscountTypes.Amount or DiscountTypes.Percent)
-            .WithMessage("Loại chiết khấu tổng phiếu không hợp lệ.");
+            .WithMessage("Kiểu giảm giá cả phiếu không hợp lệ.");
 
         RuleFor(x => x.OrderDiscountValue)
-            .GreaterThanOrEqualTo(0m).WithMessage("Chiết khấu tổng phiếu không được âm.")
-            .LessThanOrEqualTo(ValidationLimits.MaxVnd).WithMessage("Chiết khấu tổng phiếu vượt giới hạn.")
+            .GreaterThanOrEqualTo(0m).WithMessage("Giảm giá cả phiếu không được âm.")
+            .LessThanOrEqualTo(ValidationLimits.MaxVnd).WithMessage("Giảm giá cả phiếu vượt giới hạn.")
             .Must((req, v) => req.OrderDiscountType != DiscountTypes.Percent || v <= 100m)
-            .WithMessage("Chiết khấu % tổng phiếu tối đa là 100%.");
+            .WithMessage("Giảm giá % cả phiếu tối đa là 100%.");
 
         RuleFor(x => x.Items)
             .Cascade(CascadeMode.Stop)
@@ -42,21 +42,21 @@ public sealed class SavePurchaseOrderValidator : AbstractValidator<SavePurchaseO
         RuleForEach(x => x.Items).ChildRules(item =>
         {
             item.RuleFor(i => i.ProductId).GreaterThan(0).WithMessage("Dòng hàng thiếu sản phẩm.");
-            item.RuleFor(i => i.UomId).GreaterThan(0).WithMessage("Dòng hàng thiếu đơn vị tính.");
+            item.RuleFor(i => i.UomId).GreaterThan(0).WithMessage("Dòng hàng thiếu đơn vị.");
             item.RuleFor(i => i.Qty)
                 .Must(q => MoneyMath.RoundQty(q) > 0m).WithMessage("Số lượng nhập phải lớn hơn 0.")
                 .LessThanOrEqualTo(ValidationLimits.MaxQty).WithMessage("Số lượng nhập vượt giới hạn.");
             item.RuleFor(i => i.VendorCost)
-                .GreaterThanOrEqualTo(0m).WithMessage("Giá nhập NCC không được âm.")
-                .LessThanOrEqualTo(ValidationLimits.MaxVnd).WithMessage("Giá nhập NCC vượt giới hạn.");
+                .GreaterThanOrEqualTo(0m).WithMessage("Giá nhập không được âm.")
+                .LessThanOrEqualTo(ValidationLimits.MaxVnd).WithMessage("Giá nhập vượt giới hạn.");
             item.RuleFor(i => i.ItemDiscountType)
                 .Must(t => t is DiscountTypes.Amount or DiscountTypes.Percent)
-                .WithMessage("Loại chiết khấu dòng hàng không hợp lệ.");
+                .WithMessage("Kiểu giảm giá từng món không hợp lệ.");
             item.RuleFor(i => i.ItemDiscountValue)
-                .GreaterThanOrEqualTo(0m).WithMessage("Chiết khấu dòng không được âm.")
-                .LessThanOrEqualTo(ValidationLimits.MaxVnd).WithMessage("Chiết khấu dòng vượt giới hạn.")
+                .GreaterThanOrEqualTo(0m).WithMessage("Giảm giá từng món không được âm.")
+                .LessThanOrEqualTo(ValidationLimits.MaxVnd).WithMessage("Giảm giá từng món vượt giới hạn.")
                 .Must((i, v) => i.ItemDiscountType != DiscountTypes.Percent || v <= 100m)
-                .WithMessage("Chiết khấu % dòng hàng tối đa là 100%.");
+                .WithMessage("Giảm giá % từng món tối đa là 100%.");
         });
 
         RuleForEach(x => x.Costs).ChildRules(cost =>

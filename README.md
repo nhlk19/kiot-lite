@@ -2,9 +2,9 @@
 
 Hệ thống quản lý bán hàng **sỉ & lẻ (Single-User)**, đa đơn vị tính (`Multi-UOM`), giá vốn bình quân gia quyền (`Moving Average`), công nợ 2 chiều (`A/R`, `A/P`) và sổ quỹ đa ví bằng **100% C# (`.NET 8 LTS` Blazor Web App)** + **PostgreSQL 16** + **MinIO**.
 
-- **Trạng thái hiện tại:** Đã hoàn thiện `01_BRD` → `02_FSD` → `03_SDD` (`v1.2`) → `04_Mockup` → `DB (35 bảng)` → **`Code (Phase 0–5, đủ 14 màn hình MH-00..13)`** (`71/71` tests passing) → Sẵn sàng cho bước **`Deploy`**.
+- **Trạng thái hiện tại:** Đã hoàn thiện `01_BRD` → `02_FSD` → `03_SDD` (`v1.2`) → `04_Mockup` → `DB (35 bảng, 6 migrations)` → **`Code (Phase 0–5, đủ 14 màn hình MH-00..13 + Thông báo + Hướng dẫn tích hợp)`** (`142/142` tests passing) → Đã dựng sẵn gói **`Deploy`** (`Dockerfile`, `docker-compose.yml`, `deploy/`, chờ smoke-test thực tế trên Docker Desktop + Tailscale máy đích).
 - **Tech Stack:**
-  - Web App: `.NET 8 LTS` (pin `8.0.420` tại [global.json](global.json)), ASP.NET Core Blazor Web App (`InteractiveServer` + Static SSR Cookie Auth), CSS thuần từ `04_Mockup`, `EF Core 8 (Npgsql)` qua `IDbContextFactory<AppDbContext>`, Raw SQL (`SELECT ... FOR UPDATE`), `DbUp` SQL-first migrations, `FluentValidation`, `QuestPDF` + `QRCoder` (PDF Zalo + VietQR), `ClosedXML` (`.xlsx`) & `SixLabors.ImageSharp` (WebP + thumb).
+  - Web App: `.NET 8 LTS` (pin `8.0.420` tại [global.json](global.json)), ASP.NET Core Blazor Web App (`InteractiveServer` + Static SSR Cookie Auth), CSS thuần từ `04_Mockup`, `EF Core 8 (Npgsql)` qua `IDbContextFactory<AppDbContext>`, Raw SQL (`SELECT ... FOR UPDATE`), `DbUp` SQL-first migrations, `FluentValidation`, `QuestPDF` + `QRCoder` (PDF Zalo + VietQR), `ClosedXML` (`.xlsx`) & `SkiaSharp` (MIT, WebP + thumb + logo).
   - Database & Storage: **PostgreSQL 16** (`unaccent`, `pg_trgm`, `pgcrypto`, `NUMERIC`/`decimal`) + **MinIO** (Private bucket `kiot-lite-images`).
 
 ---
@@ -43,7 +43,7 @@ Hệ thống quản lý bán hàng **sỉ & lẻ (Single-User)**, đa đơn vị
 # Build Release toàn solution
 dotnet build KiotLite.sln --configuration Release --no-restore -p:UseSharedCompilation=false -m:1
 
-# Chạy toàn bộ Unit & PostgreSQL 16 Integration Tests (71 tests via Testcontainers / local PG)
+# Chạy toàn bộ Unit & PostgreSQL Integration Tests (142 tests via Testcontainers / local PG)
 dotnet test KiotLite.sln --configuration Release --no-build -m:1
 
 # Kiểm tra quy tắc SQL migration PostgreSQL
@@ -61,6 +61,7 @@ powershell -ExecutionPolicy Bypass -File .agents\skills\kiot-db-migration\script
 | **Thiết kế hệ thống** | [03_SDD/SDD.md](03_SDD/SDD.md) | Kiến trúc `.NET 8`, 35 bảng PostgreSQL, 15 Domain Services & Endpoints (`v1.2`) |
 | **Mockup & Kịch bản test** | [04_Mockup/Huong_Dan_Su_Dung_Va_Test.md](04_Mockup/Huong_Dan_Su_Dung_Va_Test.md) | Bản đối chiếu giao diện tĩnh `1:1` và 10 kịch bản kiểm thử nghiệp vụ |
 | **Kế hoạch triển khai** | [05_ProjectPlan/Deployment_Plan_Local.md](05_ProjectPlan/Deployment_Plan_Local.md) | Kiến trúc Docker Production + Reverse Proxy + Tailscale VPN (bước `Deploy`) |
-| **SQL Migrations** | [db/migrations/](db/migrations/) | Bộ 4 script SQL-first (`001_init_extensions.sql` .. `004_seed_defaults.sql`) |
+| **SQL Migrations** | [db/migrations/](db/migrations/) | Bộ 6 script SQL-first (`001_init_extensions.sql` .. `006_perf_indexes.sql`) |
+| **Gói Triển khai (`Deploy`)** | [Dockerfile](Dockerfile) · [docker-compose.yml](docker-compose.yml) · [deploy/](deploy/) | Production Docker (`postgres:16`, `minio`, `app`, `caddy`), Tailscale HTTPS & Auto-Backup 23:00 |
 | **Ứng dụng Web (.NET 8)** | [src/KiotLite.Web/](src/KiotLite.Web/) | Blazor Web App (`MH-00..13`), Services, Validators, Endpoints & `DevDemoSeeder` |
 | **Kiểm thử tự động** | [tests/KiotLite.Tests/](tests/KiotLite.Tests/) | xUnit Unit Tests + Testcontainers PostgreSQL 16 Integration Tests |

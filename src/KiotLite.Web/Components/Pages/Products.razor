@@ -5,17 +5,24 @@
 @inject SettingsService SettingsService
 @inject ShellStateNotifier ShellNotifier
 
-<PageTitle>Danh sách Sản phẩm — kiot</PageTitle>
+<PageTitle>Danh sách Sản phẩm — Kiot</PageTitle>
 
 <div class="page-header">
     <div class="page-title-wrap">
         <h1>Danh sách Sản phẩm</h1>
     </div>
     <div class="page-actions">
-        <a class="btn btn-outline hide-mobile" href="@GetExportUrl()" download>Xuất Excel (.xlsx)</a>
+        <a class="btn btn-outline hide-mobile" href="@GetExportUrl()" download>Xuất Excel</a>
         <span class="action-divider hide-mobile"></span>
         <div class="action-cluster">
-            <a class="btn btn-primary" href="/products/create">+ Thêm sản phẩm</a>
+            <button type="button" class="btn btn-soft" id="prod-bulk-btn" @onclick="OpenBulkModal">
+                <span class="hide-mobile">+ Thêm nhiều sản phẩm</span>
+                <span class="show-mobile-only">+ Thêm nhiều</span>
+            </button>
+            <a class="btn btn-primary" href="/products/create">
+                <span class="hide-mobile">+ Thêm sản phẩm</span>
+                <span class="show-mobile-only">+ Thêm mới</span>
+            </a>
         </div>
     </div>
 </div>
@@ -25,15 +32,25 @@
     <div class="action-banner mb-4" id="prod-action-banner">
         <div>
             <div class="font-bold">
-                @(_highlightedProduct is not null
-                    ? $"Đã lưu sản phẩm \"{_highlightedProduct.Name}\"!"
-                    : "Đã lưu thông tin sản phẩm!")
+                @if (!string.IsNullOrEmpty(_bulkSavedMessage))
+                {
+                    @_bulkSavedMessage
+                }
+                else if (_highlightedProduct is not null)
+                {
+                    @($"Đã lưu sản phẩm \"{_highlightedProduct.Name}\"!")
+                }
+                else
+                {
+                    @("Đã lưu thông tin sản phẩm!")
+                }
             </div>
             <div class="text-xs text-muted">Dòng vừa lưu được tô xanh ở đầu bảng bên dưới.</div>
         </div>
         <div class="flex items-center gap-2">
+            <button type="button" class="btn btn-soft btn-sm" @onclick="OpenBulkModal">+ Thêm nhiều sản phẩm</button>
             <a class="btn btn-soft btn-sm" href="/products/create">+ Thêm tiếp sản phẩm mới</a>
-            <button type="button" class="btn btn-ghost btn-sm" @onclick="() => _showSavedBanner = false">✕</button>
+            <button type="button" class="btn btn-ghost btn-sm" @onclick="() => { _showSavedBanner = false; _bulkSavedMessage = null; }">✕</button>
         </div>
     </div>
 }
@@ -58,8 +75,8 @@
         <option value="ALL" selected="@(_stockFilter == "ALL")">Mọi tình trạng tồn</option>
         <option value="LOW" selected="@(_stockFilter == "LOW")">Dưới mức tối thiểu</option>
         <option value="OVER" selected="@(_stockFilter == "OVER")">Vượt mức tối đa</option>
-        <option value="ZERO" selected="@(_stockFilter == "ZERO")">Hết hàng bán được (= 0)</option>
-        <option value="RESERVED" selected="@(_stockFilter == "RESERVED")">Đang có giữ chỗ</option>
+        <option value="ZERO" selected="@(_stockFilter == "ZERO")">Đã hết hàng</option>
+        <option value="RESERVED" selected="@(_stockFilter == "RESERVED")">Đang giữ cho đơn hẹn</option>
     </select>
     <select class="select hide-mobile" id="prod-status-filter" style="width:150px;" @onchange="OnStatusFilterChanged">
         <option value="ACTIVE" selected="@(_statusFilter == "ACTIVE")">Đang bán</option>
@@ -69,18 +86,19 @@
 </div>
 
 <div class="card">
+    <div class="desktop-table-view">
     <div class="table-wrap">
         <table class="data-table">
             <thead>
                 <tr>
                     <th>Sản phẩm &amp; Ảnh</th>
                     <th class="hide-mobile">Vị trí kệ</th>
-                    <th class="hide-mobile">Đơn vị tính</th>
-                    <th class="text-right hide-mobile">Giá vốn BQ</th>
+                    <th class="hide-mobile">Đơn vị</th>
+                    <th class="text-right hide-mobile">Giá vốn trung bình</th>
                     <th class="text-right">Giá bán</th>
-                    <th class="text-right hide-mobile">Thực tế</th>
-                    <th class="text-right hide-mobile">Giữ chỗ</th>
-                    <th class="text-right">Khả dụng</th>
+                    <th class="text-right hide-mobile">Đang có</th>
+                    <th class="text-right hide-mobile">Đang giữ</th>
+                    <th class="text-right">Còn bán được</th>
                     <th class="text-right">Thao tác</th>
                 </tr>
             </thead>
@@ -118,7 +136,7 @@
                                             @onclick="() => OpenImagePreview(p)">
                                         @if (!string.IsNullOrEmpty(p.PrimaryThumbKey))
                                         {
-                                            <img src="/api/files/@p.PrimaryThumbKey" alt="@p.Name" style="width:44px;height:44px;object-fit:cover;" />
+                                            <img src="/api/files/@p.PrimaryThumbKey" alt="@p.Name" loading="lazy" style="width:44px;height:44px;object-fit:cover;" />
                                         }
                                         else
                                         {
@@ -145,7 +163,7 @@
                             <td class="text-right font-semibold hide-mobile">@FormatHelpers.Vnd(p.AvgCostPrice)</td>
                             <td class="text-right">
                                 <div class="font-bold text-green">@FormatHelpers.Vnd(p.RetailPrice)</div>
-                                <div class="text-xs text-muted">Thợ: @FormatHelpers.Vnd(p.MechanicPrice) • ĐL: @FormatHelpers.Vnd(p.DealerPrice)</div>
+                                <div class="text-xs text-muted">Thợ: @FormatHelpers.Vnd(p.MechanicPrice) • Đại lý: @FormatHelpers.Vnd(p.DealerPrice)</div>
                             </td>
                             <td class="text-right hide-mobile">
                                 <div class="font-semibold">@FormatHelpers.Qty(p.OnHandQty) @p.BaseUomName</div>
@@ -170,17 +188,17 @@
                                 <span class="@availCls">@FormatHelpers.Qty(p.AvailableQty) @p.BaseUomName</span>
                                 @if (p.AvailableQty <= p.MinStock)
                                 {
-                                    <div class="text-xs text-red">Sắp hết (&le; @FormatHelpers.Qty(p.MinStock))</div>
+                                    <div class="text-xs text-red">Sắp hết (từ @FormatHelpers.Qty(p.MinStock) trở xuống)</div>
                                 }
                                 else if (p.MaxStock.HasValue && p.OnHandQty >= p.MaxStock.Value)
                                 {
-                                    <div class="text-xs text-blue">Hàng tồn thực (&ge; @FormatHelpers.Qty(p.MaxStock.Value))</div>
+                                    <div class="text-xs text-blue">Tồn quá nhiều (từ @FormatHelpers.Qty(p.MaxStock.Value) trở lên)</div>
                                 }
                             </td>
                             <td class="text-right">
                                 <div style="display:inline-flex;gap:6px;">
                                     <a class="btn btn-outline btn-sm" href="/products/@p.Id">Sửa</a>
-                                    <a class="btn btn-outline btn-sm hide-mobile" href="/products/create?clone=@p.Id">Nhân bản</a>
+                                    <a class="btn btn-outline btn-sm hide-mobile" href="/products/create?clone=@p.Id">Sao chép</a>
                                     <button type="button"
                                             class="btn btn-soft btn-sm hide-mobile"
                                             disabled="@_isBusy"
@@ -195,6 +213,109 @@
             </tbody>
         </table>
     </div>
+    </div>
+    <div class="mobile-card-list">
+        @if (_products.Count == 0)
+        {
+            <div class="m-empty-state">
+                Chưa có sản phẩm phù hợp bộ lọc. Bấm <strong>+ Thêm mới</strong> để tạo mới.
+            </div>
+        }
+        else
+        {
+            @foreach (var p in _products)
+            {
+                var availCls = p.AvailableQty <= 0 || p.AvailableQty <= p.MinStock ? "text-red font-bold" : "text-green font-bold";
+                var isHi = _highlightId == p.Id;
+
+                <article class="m-item-card @(isHi ? "row-highlight-saved" : "")">
+                    <div class="m-card-head" style="align-items:flex-start;">
+                        <button type="button"
+                                class="thumb-box"
+                                style="cursor:pointer;width:48px;height:48px;"
+                                title="Bấm xem ảnh lớn"
+                                @onclick="() => OpenImagePreview(p)">
+                            @if (!string.IsNullOrEmpty(p.PrimaryThumbKey))
+                            {
+                                <img src="/api/files/@p.PrimaryThumbKey" alt="@p.Name" loading="lazy" style="width:46px;height:46px;object-fit:cover;" />
+                            }
+                            else
+                            {
+                                <ProductThumbSvg Label="@p.Name" Size="46" />
+                            }
+                        </button>
+                        <div style="min-width:0;flex:1;">
+                            <div class="m-card-title-row">
+                                <div class="m-card-title">
+                                    @p.Name
+                                    @if (!p.IsActive)
+                                    {
+                                        <span class="badge badge-gray" style="margin-left:4px;">Ngừng bán</span>
+                                    }
+                                </div>
+                                <div class="m-card-amount text-green">@FormatHelpers.Vnd(p.RetailPrice)</div>
+                            </div>
+                            <div class="m-card-sub">
+                                <span>@p.Sku</span>
+                                <span>•</span>
+                                <span class="badge badge-green m-pill-xs">@p.StorageLocation</span>
+                            </div>
+                            <div class="m-card-metrics">
+                                <span class="@availCls">Còn: @FormatHelpers.Qty(p.AvailableQty) @p.BaseUomName</span>
+                                @if (p.ReservedQty > 0)
+                                {
+                                    <button type="button"
+                                            class="badge badge-amber m-pill-xs"
+                                            style="border:none;cursor:pointer;"
+                                            @onclick="() => OpenReservedModalAsync(p)">
+                                        Giữ: @FormatHelpers.Qty(p.ReservedQty) ▾
+                                    </button>
+                                }
+                                else if (p.AvailableQty <= p.MinStock)
+                                {
+                                    <span class="text-xs text-red">Sắp hết</span>
+                                }
+                                else if (p.MaxStock.HasValue && p.OnHandQty >= p.MaxStock.Value)
+                                {
+                                    <span class="text-xs text-blue">Tồn nhiều</span>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                    <div class="m-card-actions">
+                        <div class="m-card-hint">Thợ @FormatHelpers.VndCompact(p.MechanicPrice) • ĐL @FormatHelpers.VndCompact(p.DealerPrice)</div>
+                        <div class="m-card-btn-group">
+                            <a class="btn btn-outline btn-sm" href="/products/@p.Id">Sửa</a>
+                            <button type="button"
+                                    class="btn btn-soft btn-sm"
+                                    disabled="@_isBusy"
+                                    @onclick="() => ToggleActiveAsync(p)">
+                                @(p.IsActive ? "Ngừng bán" : "Mở bán")
+                            </button>
+                        </div>
+                    </div>
+                </article>
+            }
+        }
+    </div>
+    @if (_totalCount > 0)
+    {
+        var startRow = ((_page - 1) * _pageSize) + 1;
+        var endRow = Math.Min(_totalCount, _page * _pageSize);
+        <div class="kiot-pagination-bar" id="prod-pagination">
+            <div class="text-sm text-muted">
+                Hiển thị <strong>@startRow–@endRow</strong> / <strong>@_totalCount</strong> sản phẩm (Trang @_page/@_totalPages)
+            </div>
+            <div style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <select class="select" id="prod-page-size" style="width:110px;min-height:34px;" value="@_pageSize" @onchange="OnPageSizeChangedAsync">
+                    <option value="50">50 / trang</option>
+                    <option value="100">100 / trang</option>
+                </select>
+                <button type="button" class="btn btn-outline btn-sm" id="prod-prev-page" disabled="@(_page <= 1 || _isBusy)" @onclick="() => GoToPageAsync(_page - 1)">← Trước</button>
+                <button type="button" class="btn btn-outline btn-sm" id="prod-next-page" disabled="@(_page >= _totalPages || _isBusy)" @onclick="() => GoToPageAsync(_page + 1)">Sau →</button>
+            </div>
+        </div>
+    }
 </div>
 
 @if (_reservedModalProduct is not null)
@@ -202,26 +323,26 @@
     <div class="modal-backdrop open" @onclick="() => _reservedModalProduct = null">
         <div class="modal" @onclick:stopPropagation="true">
             <div class="modal-header">
-                <h3 class="modal-title">Đơn đang giữ chỗ: @_reservedModalProduct.Name</h3>
+                <h3 class="modal-title">Đơn đang giữ hàng: @_reservedModalProduct.Name</h3>
                 <button type="button" class="btn btn-ghost btn-sm" @onclick="() => _reservedModalProduct = null">✕</button>
             </div>
             <div class="modal-body">
                 <div class="alert alert-amber mb-3">
-                    Đang giữ <strong>@FormatHelpers.Qty(_reservedModalProduct.ReservedQty) @_reservedModalProduct.BaseUomName</strong> cho các đơn đặt hàng bên dưới.
+                    Đang giữ <strong>@FormatHelpers.Qty(_reservedModalProduct.ReservedQty) @_reservedModalProduct.BaseUomName</strong> cho các đơn hẹn lấy bên dưới.
                 </div>
                 <table class="data-table">
                     <thead>
                         <tr>
                             <th>Mã đơn</th>
                             <th>Khách hàng</th>
-                            <th class="text-right">SL giữ</th>
+                            <th class="text-right">Số lượng giữ</th>
                         </tr>
                     </thead>
                     <tbody>
                         @if (_reservedOrders.Count == 0)
                         {
                             <tr>
-                                <td colspan="3" class="text-center text-muted">Không có đơn CONFIRMED đang giữ chỗ.</td>
+                                <td colspan="3" class="text-center text-muted">Không có đơn nào đang giữ hàng.</td>
                             </tr>
                         }
                         else
@@ -270,6 +391,193 @@
     </div>
 }
 
+@if (_bulkModalOpen)
+{
+    <datalist id="prod-bulk-uom-list">
+        @foreach (var u in _uomTemplates)
+        {
+            <option value="@u.Name"></option>
+        }
+    </datalist>
+    <datalist id="prod-bulk-loc-list">
+        @foreach (var loc in _locationSuggestions)
+        {
+            <option value="@loc"></option>
+        }
+    </datalist>
+
+    <div class="modal-backdrop open" id="modal-bulk-products" @onclick="CloseBulkModal">
+        <div class="modal modal-xl" style="max-width:min(1440px, 98vw);width:100%;" @onclick:stopPropagation="true">
+            <div class="modal-header">
+                <h3 class="modal-title">Thêm nhiều sản phẩm cùng lúc</h3>
+                <button type="button" class="btn btn-ghost btn-sm" disabled="@_isBusy" @onclick="CloseBulkModal">✕</button>
+            </div>
+            <div class="modal-body" style="max-height:76vh;overflow-y:auto;">
+                <div class="alert alert-blue mb-3" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
+                    <div class="text-sm">
+                        Sản phẩm mới tạo có tồn kho ban đầu bằng <strong>0</strong> (sau đó vào <strong>Nhập hàng</strong> hoặc <strong>Kiểm kho</strong> để nhập số lượng).
+                        Nếu bỏ trống Giá Thợ / Đại lý / Khách sỉ, phần mềm tự lấy theo <strong>Giá bán lẻ</strong>.
+                    </div>
+                    <div style="display:inline-flex;gap:6px;flex-shrink:0;">
+                        <button type="button" class="btn btn-outline btn-sm" disabled="@_isBusy" @onclick="() => AddBulkRows(1)">+ Thêm 1 dòng</button>
+                        <button type="button" class="btn btn-soft btn-sm" disabled="@_isBusy" @onclick="() => AddBulkRows(5)">+ Thêm 5 dòng</button>
+                    </div>
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(_bulkError))
+                {
+                    <div class="alert alert-red mb-3" id="bulk-prod-err">@_bulkError</div>
+                }
+
+                <div class="table-wrap">
+                    <table class="data-table bulk-entry-table" style="min-width:1360px;">
+                        <thead>
+                            <tr>
+                                <th style="width:34px;min-width:34px;">#</th>
+                                <th style="min-width:210px;">Tên sản phẩm <span class="required">*</span></th>
+                                <th style="min-width:115px;">Mã hàng</th>
+                                <th style="min-width:165px;">Nhóm hàng</th>
+                                <th style="min-width:115px;">Vị trí kệ</th>
+                                <th style="min-width:105px;">Đơn vị <span class="required">*</span></th>
+                                <th class="text-right" style="min-width:120px;">Giá bán lẻ <span class="required">*</span></th>
+                                <th class="text-right" style="min-width:112px;">Giá Thợ</th>
+                                <th class="text-right" style="min-width:112px;">Giá Đại lý</th>
+                                <th class="text-right" style="min-width:112px;">Giá Khách sỉ</th>
+                                <th class="text-right" style="min-width:82px;">Báo hết</th>
+                                <th style="min-width:78px;"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="bulk-prod-tbody">
+                            @for (var i = 0; i < _bulkRows.Count; i++)
+                            {
+                                var idx = i;
+                                var row = _bulkRows[idx];
+                                <tr>
+                                    <td class="text-xs text-muted font-semibold">@(idx + 1)</td>
+                                    <td>
+                                        <input class="input"
+                                               style="min-height:34px;"
+                                               maxlength="255"
+                                               placeholder="Ví dụ: Dầu nhớt..."
+                                               @bind="row.Name"
+                                               @bind:event="oninput" />
+                                    </td>
+                                    <td>
+                                        <input class="input"
+                                               style="min-height:34px;"
+                                               maxlength="50"
+                                               placeholder="Tự tạo"
+                                               @bind="row.Sku"
+                                               @bind:event="oninput" />
+                                    </td>
+                                    <td>
+                                        <select class="select" style="min-height:34px;padding:4px 6px;" @bind="row.CategoryId">
+                                            <option value="">-- Không chọn --</option>
+                                            @foreach (var c in _categories)
+                                            {
+                                                <option value="@c.Id">@c.Name</option>
+                                            }
+                                        </select>
+                                    </td>
+                                    <td>
+                                        <input class="input"
+                                               style="min-height:34px;"
+                                               maxlength="100"
+                                               list="prod-bulk-loc-list"
+                                               placeholder="Kệ A1..."
+                                               @bind="row.StorageLocation" />
+                                    </td>
+                                    <td>
+                                        <input class="input"
+                                               style="min-height:34px;"
+                                               maxlength="50"
+                                               list="prod-bulk-uom-list"
+                                               placeholder="Cái, Chai..."
+                                               @bind="row.BaseUomName" />
+                                    </td>
+                                    <td>
+                                        <input type="number"
+                                               min="0"
+                                               step="1000"
+                                               class="input"
+                                               style="min-height:34px;text-align:right;font-weight:700;"
+                                               @bind="row.RetailPrice" />
+                                    </td>
+                                    <td>
+                                        <input type="number"
+                                               min="0"
+                                               step="1000"
+                                               class="input"
+                                               style="min-height:34px;text-align:right;"
+                                               placeholder="Theo giá lẻ"
+                                               @bind="row.MechanicPrice" />
+                                    </td>
+                                    <td>
+                                        <input type="number"
+                                               min="0"
+                                               step="1000"
+                                               class="input"
+                                               style="min-height:34px;text-align:right;"
+                                               placeholder="Theo giá lẻ"
+                                               @bind="row.DealerPrice" />
+                                    </td>
+                                    <td>
+                                        <input type="number"
+                                               min="0"
+                                               step="1000"
+                                               class="input"
+                                               style="min-height:34px;text-align:right;"
+                                               placeholder="Theo giá lẻ"
+                                               @bind="row.WholesalePrice" />
+                                    </td>
+                                    <td>
+                                        <input type="number"
+                                               min="0"
+                                               step="1"
+                                               class="input"
+                                               style="min-height:34px;text-align:right;"
+                                               @bind="row.MinStock" />
+                                    </td>
+                                    <td class="text-right" style="white-space:nowrap;">
+                                        <button type="button"
+                                                class="btn btn-ghost btn-sm"
+                                                title="Sao chép dòng xuống dưới"
+                                                disabled="@_isBusy"
+                                                @onclick="() => DuplicateBulkRow(idx)">
+                                            ⧉
+                                        </button>
+                                        @if (_bulkRows.Count > 1)
+                                        {
+                                            <button type="button"
+                                                    class="btn btn-ghost btn-sm text-red"
+                                                    title="Xóa dòng"
+                                                    disabled="@_isBusy"
+                                                    @onclick="() => RemoveBulkRow(idx)">
+                                                ✕
+                                            </button>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer" style="justify-content:space-between;">
+                <span class="text-sm text-muted">
+                    Đang có <strong>@_bulkRows.Count(IsBulkRowTouched)</strong> dòng đã nhập tên/giá
+                </span>
+                <div style="display:inline-flex;gap:8px;">
+                    <button type="button" class="btn btn-outline" disabled="@_isBusy" @onclick="CloseBulkModal">Hủy</button>
+                    <button type="button" class="btn btn-primary" id="bulk-prod-save-btn" disabled="@_isBusy" @onclick="SaveBulkProductsAsync">
+                        @(_isBusy ? "Đang lưu..." : "Lưu tất cả sản phẩm")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 @code {
     [SupplyParameterFromQuery(Name = "highlight")]
     public long? HighlightId { get; set; }
@@ -278,97 +586,158 @@
     private long? _categoryId;
     private string _stockFilter = "ALL";
     private string _statusFilter = "ACTIVE";
+    private int _page = 1;
+    private int _pageSize = 50;
+    private int _totalCount;
+    private int _totalPages = 1;
 
     private IReadOnlyList<CatalogItemDto> _categories = [];
+    private IReadOnlyList<CatalogItemDto> _uomTemplates = [];
+    private IReadOnlyList<string> _locationSuggestions = [];
     private IReadOnlyList<ProductListItemDto> _products = [];
     private ProductListItemDto? _highlightedProduct;
     private bool _showSavedBanner;
+    private string? _bulkSavedMessage;
 
     private ProductListItemDto? _reservedModalProduct;
     private IReadOnlyList<ReservedOrderRefDto> _reservedOrders = [];
     private ProductListItemDto? _imgPreviewProduct;
+    private bool _bulkModalOpen;
+    private List<BulkRowVm> _bulkRows = [];
+    private string? _bulkError;
     private long? _highlightId;
     private bool _isBusy;
     private bool _disposed;
+    private readonly SearchDebouncer _searchDebouncer = new(250);
 
     protected override async Task OnInitializedAsync()
     {
+        using var _ = ShellNotifier.TrackPageLoad();
         ShellNotifier.EscapePressed += OnGlobalEscape;
         try
         {
             _categories = (await SettingsService.GetCatalogItemsAsync("categories"))
                 .Where(c => c.IsActive)
                 .ToList();
+            _uomTemplates = (await SettingsService.GetCatalogItemsAsync("uomTemplates"))
+                .Where(u => u.IsActive)
+                .ToList();
+            _locationSuggestions = await InventoryService.GetStorageLocationSuggestionsAsync();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            ShellNotifier.ShowToast($"Không thể tải danh mục nhóm hàng: {ex.Message}", "warning");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể tải danh mục nhóm hàng."), "warning");
         }
         await LoadProductsAsync();
     }
 
-    protected override void OnParametersSet()
+    protected override async Task OnParametersSetAsync()
     {
-        if (HighlightId.HasValue)
+        if (HighlightId.HasValue && _highlightId != HighlightId)
         {
             _highlightId = HighlightId;
-            _highlightedProduct = _products.FirstOrDefault(p => p.Id == HighlightId.Value);
+            _highlightedProduct = _products.FirstOrDefault(p => p.Id == HighlightId.Value)
+                ?? await InventoryService.GetProductListItemByIdAsync(HighlightId.Value);
+            _bulkSavedMessage = null;
             _showSavedBanner = true;
         }
     }
 
     private void OnGlobalEscape()
     {
-        if (_disposed || (_reservedModalProduct is null && _imgPreviewProduct is null))
+        if (_disposed || _isBusy || (_reservedModalProduct is null && _imgPreviewProduct is null && !_bulkModalOpen))
             return;
         _ = InvokeAsync(() =>
         {
             _reservedModalProduct = null;
             _imgPreviewProduct = null;
+            _bulkModalOpen = false;
             StateHasChanged();
         });
     }
 
     private async Task LoadProductsAsync()
     {
+        var ct = _searchDebouncer.BeginImmediate(out var seq);
+        await LoadProductsCoreAsync(seq, ct);
+    }
+
+    private async Task LoadProductsCoreAsync(long seq, CancellationToken ct)
+    {
         try
         {
-            _products = await InventoryService.SearchProductsAsync(new ProductFilterQuery(
-                _search,
-                _categoryId,
-                _stockFilter,
-                _statusFilter));
+            var paged = await InventoryService.SearchProductsPagedAsync(
+                new ProductFilterQuery(_search, _categoryId, _stockFilter, _statusFilter),
+                _page,
+                _pageSize,
+                ct);
+
+            if (!_searchDebouncer.IsCurrent(seq) || _disposed)
+                return;
+
+            _products = paged.Items;
+            _totalCount = paged.TotalCount;
+            _page = paged.Page;
+            _pageSize = paged.PageSize;
+            _totalPages = paged.TotalPages;
+
             if (_highlightId.HasValue)
-                _highlightedProduct = _products.FirstOrDefault(p => p.Id == _highlightId.Value);
+            {
+                _highlightedProduct = _products.FirstOrDefault(p => p.Id == _highlightId.Value)
+                    ?? _highlightedProduct;
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            ShellNotifier.ShowToast($"Không thể tải danh sách sản phẩm: {ex.Message}", "error");
+            if (_searchDebouncer.IsCurrent(seq) && !_disposed)
+                ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể tải danh sách sản phẩm."), "error");
         }
     }
 
     private async Task OnSearchChanged(ChangeEventArgs e)
     {
         _search = e.Value?.ToString() ?? string.Empty;
-        await LoadProductsAsync();
+        _page = 1;
+        await _searchDebouncer.DebounceAsync(async (seq, ct) => await LoadProductsCoreAsync(seq, ct));
     }
 
     private async Task OnCategoryChanged(ChangeEventArgs e)
     {
         var raw = e.Value?.ToString();
         _categoryId = long.TryParse(raw, out var id) ? id : null;
+        _page = 1;
         await LoadProductsAsync();
     }
 
     private async Task OnStockFilterChanged(ChangeEventArgs e)
     {
         _stockFilter = e.Value?.ToString() ?? "ALL";
+        _page = 1;
         await LoadProductsAsync();
     }
 
     private async Task OnStatusFilterChanged(ChangeEventArgs e)
     {
         _statusFilter = e.Value?.ToString() ?? "ACTIVE";
+        _page = 1;
+        await LoadProductsAsync();
+    }
+
+    private async Task OnPageSizeChangedAsync(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var size))
+        {
+            _pageSize = size;
+            _page = 1;
+            await LoadProductsAsync();
+        }
+    }
+
+    private async Task GoToPageAsync(int page)
+    {
+        var target = Math.Clamp(page, 1, Math.Max(1, _totalPages));
+        if (target == _page) return;
+        _page = target;
         await LoadProductsAsync();
     }
 
@@ -383,7 +752,7 @@
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            ShellNotifier.ShowToast($"Không thể tải danh sách đơn giữ chỗ: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể tải danh sách đơn giữ hàng."), "error");
         }
     }
 
@@ -410,7 +779,7 @@
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            ShellNotifier.ShowToast($"Lỗi cập nhật trạng thái sản phẩm: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể cập nhật trạng thái sản phẩm."), "error");
         }
         finally
         {
@@ -432,9 +801,214 @@
         return $"/api/v1/products/export?{string.Join("&", qs)}";
     }
 
+    private void OpenBulkModal()
+    {
+        _bulkError = null;
+        _bulkRows = [];
+        AddBulkRows(5);
+        _bulkModalOpen = true;
+    }
+
+    private void CloseBulkModal()
+    {
+        if (_isBusy) return;
+        _bulkModalOpen = false;
+    }
+
+    private void AddBulkRows(int count)
+    {
+        var defaultCatId = _categories.FirstOrDefault()?.Id;
+        var defaultUom = _uomTemplates.FirstOrDefault(u => u.Numeric1 == 1m)?.Name ?? "Cái";
+        for (var i = 0; i < count; i++)
+        {
+            _bulkRows.Add(new BulkRowVm
+            {
+                CategoryId = defaultCatId,
+                BaseUomName = defaultUom,
+                MinStock = 10m
+            });
+        }
+    }
+
+    private void DuplicateBulkRow(int index)
+    {
+        if (index < 0 || index >= _bulkRows.Count) return;
+        var src = _bulkRows[index];
+        _bulkRows.Insert(index + 1, new BulkRowVm
+        {
+            CategoryId = src.CategoryId,
+            StorageLocation = src.StorageLocation,
+            BaseUomName = src.BaseUomName,
+            RetailPrice = src.RetailPrice,
+            MechanicPrice = src.MechanicPrice,
+            DealerPrice = src.DealerPrice,
+            WholesalePrice = src.WholesalePrice,
+            MinStock = src.MinStock
+        });
+    }
+
+    private void RemoveBulkRow(int index)
+    {
+        if (_bulkRows.Count <= 1 || index < 0 || index >= _bulkRows.Count) return;
+        _bulkRows.RemoveAt(index);
+    }
+
+    private static bool IsBulkRowTouched(BulkRowVm r) =>
+        !string.IsNullOrWhiteSpace(r.Name)
+        || !string.IsNullOrWhiteSpace(r.Sku)
+        || r.RetailPrice != 0m
+        || (r.MechanicPrice.HasValue && r.MechanicPrice.Value != 0m)
+        || (r.DealerPrice.HasValue && r.DealerPrice.Value != 0m)
+        || (r.WholesalePrice.HasValue && r.WholesalePrice.Value != 0m);
+
+    private async Task SaveBulkProductsAsync()
+    {
+        if (_isBusy) return;
+        _bulkError = null;
+
+        var touched = _bulkRows.Where(IsBulkRowTouched).ToList();
+        if (touched.Count == 0)
+        {
+            _bulkError = "Vui lòng nhập ít nhất 1 sản phẩm trước khi lưu.";
+            ShellNotifier.ShowToast(_bulkError, "error");
+            return;
+        }
+
+        var manualSkus = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < _bulkRows.Count; i++)
+        {
+            var r = _bulkRows[i];
+            if (!IsBulkRowTouched(r)) continue;
+            var rowNo = i + 1;
+            var name = r.Name?.Trim() ?? string.Empty;
+            var sku = r.Sku?.Trim() ?? string.Empty;
+            var uom = r.BaseUomName?.Trim() ?? string.Empty;
+
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                _bulkError = $"Dòng {rowNo}: Vui lòng nhập Tên sản phẩm.";
+                ShellNotifier.ShowToast(_bulkError, "error");
+                return;
+            }
+            if (name.Length > 255)
+            {
+                _bulkError = $"Dòng {rowNo}: Tên sản phẩm tối đa 255 ký tự.";
+                ShellNotifier.ShowToast(_bulkError, "error");
+                return;
+            }
+            if (sku.Length > 50)
+            {
+                _bulkError = $"Dòng {rowNo}: Mã hàng tối đa 50 ký tự.";
+                ShellNotifier.ShowToast(_bulkError, "error");
+                return;
+            }
+            if (!string.IsNullOrEmpty(sku) && !manualSkus.Add(sku))
+            {
+                _bulkError = $"Dòng {rowNo}: Mã hàng \"{sku}\" bị trùng trong bảng.";
+                ShellNotifier.ShowToast(_bulkError, "error");
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(uom))
+            {
+                _bulkError = $"Dòng {rowNo}: Vui lòng nhập Đơn vị nhỏ nhất.";
+                ShellNotifier.ShowToast(_bulkError, "error");
+                return;
+            }
+            if (uom.Length > 50)
+            {
+                _bulkError = $"Dòng {rowNo}: Tên đơn vị tối đa 50 ký tự.";
+                ShellNotifier.ShowToast(_bulkError, "error");
+                return;
+            }
+            if (r.RetailPrice <= 0m || MoneyMath.RoundVnd(r.RetailPrice) <= 0m)
+            {
+                _bulkError = $"Dòng {rowNo}: Giá bán lẻ phải lớn hơn 0.";
+                ShellNotifier.ShowToast(_bulkError, "error");
+                return;
+            }
+            if (r.RetailPrice > ValidationLimits.MaxVnd)
+            {
+                _bulkError = $"Dòng {rowNo}: Giá bán lẻ vượt quá giới hạn cho phép.";
+                ShellNotifier.ShowToast(_bulkError, "error");
+                return;
+            }
+            if (r.MechanicPrice is < 0m or > ValidationLimits.MaxVnd
+                || r.DealerPrice is < 0m or > ValidationLimits.MaxVnd
+                || r.WholesalePrice is < 0m or > ValidationLimits.MaxVnd)
+            {
+                _bulkError = $"Dòng {rowNo}: Giá nhóm khách không hợp lệ.";
+                ShellNotifier.ShowToast(_bulkError, "error");
+                return;
+            }
+            if (r.MinStock < 0m || r.MinStock > ValidationLimits.MaxQty)
+            {
+                _bulkError = $"Dòng {rowNo}: Số báo sắp hết không hợp lệ.";
+                ShellNotifier.ShowToast(_bulkError, "error");
+                return;
+            }
+        }
+
+        _isBusy = true;
+        try
+        {
+            var inputs = touched.Select(r => new BulkCreateProductItemInput(
+                Sku: r.Sku,
+                Name: r.Name,
+                CategoryId: r.CategoryId,
+                StorageLocation: r.StorageLocation,
+                BaseUomName: r.BaseUomName,
+                RetailPrice: r.RetailPrice,
+                MechanicPrice: r.MechanicPrice,
+                DealerPrice: r.DealerPrice,
+                WholesalePrice: r.WholesalePrice,
+                MinStock: r.MinStock)).ToList();
+
+            var res = await InventoryService.BulkCreateProductsAsync(inputs);
+            if (!res.Success || res.Data is null)
+            {
+                _bulkError = res.Error?.Message ?? "Không thể lưu danh sách sản phẩm.";
+                ShellNotifier.ShowToast(_bulkError, "error");
+                return;
+            }
+
+            _bulkModalOpen = false;
+            _highlightId = res.Data.CreatedIds.FirstOrDefault();
+            _bulkSavedMessage = $"Đã thêm thành công {res.Data.CreatedCount} sản phẩm mới!";
+            _showSavedBanner = true;
+            await LoadProductsAsync();
+            _locationSuggestions = await InventoryService.GetStorageLocationSuggestionsAsync();
+            ShellNotifier.NotifyShellContextChanged();
+            ShellNotifier.ShowToast($"Đã thêm {res.Data.CreatedCount} sản phẩm!", "success");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _bulkError = UiTextHelpers.FriendlyError(ex, "Không thể lưu danh sách sản phẩm, vui lòng thử lại.");
+            ShellNotifier.ShowToast(_bulkError, "error");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private sealed class BulkRowVm
+    {
+        public string Sku { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public long? CategoryId { get; set; }
+        public string StorageLocation { get; set; } = string.Empty;
+        public string BaseUomName { get; set; } = "Cái";
+        public decimal RetailPrice { get; set; }
+        public decimal? MechanicPrice { get; set; }
+        public decimal? DealerPrice { get; set; }
+        public decimal? WholesalePrice { get; set; }
+        public decimal MinStock { get; set; } = 10m;
+    }
+
     public void Dispose()
     {
         _disposed = true;
+        _searchDebouncer.Dispose();
         ShellNotifier.EscapePressed -= OnGlobalEscape;
     }
 }

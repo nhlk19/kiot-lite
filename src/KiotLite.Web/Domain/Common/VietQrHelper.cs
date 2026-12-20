@@ -54,7 +54,12 @@ public static class VietQrHelper
         using var gen = new QRCodeGenerator();
         using var data = gen.CreateQrCode(payload, QRCodeGenerator.ECCLevel.M);
         var svg = new SvgQRCode(data);
-        return svg.GetGraphic(pixelsPerModule, "#0f172a", "#ffffff", drawQuietZones: false);
+        return svg.GetGraphic(
+            pixelsPerModule,
+            "#0f172a",
+            "#ffffff",
+            drawQuietZones: false,
+            sizingMode: SvgQRCode.SizingMode.ViewBoxAttribute);
     }
 
     public static byte[] GeneratePng(string payload, int pixelsPerModule = 6)

@@ -1,0 +1,324 @@
+@page "/menu"
+@attribute [Authorize]
+@implements IDisposable
+@inject AuthenticationStateProvider AuthStateProvider
+@inject AuthService AuthService
+@inject AlertService AlertService
+@inject InventoryService InventoryService
+@inject ShellStateNotifier ShellNotifier
+@inject IJSRuntime JS
+
+<PageTitle>Danh mục tính năng — Kiot</PageTitle>
+
+<div class="m-menu-page">
+    @* 1. Thẻ cửa hàng & Tài khoản *@
+    <section class="m-menu-hero">
+        <div class="m-menu-hero-main">
+            <span class="m-menu-avatar">@GetInitials(_shell.AdminDisplayName)</span>
+            <div style="min-width:0;flex:1;">
+                <div class="m-menu-store-name">@_shell.StoreName</div>
+                <div class="m-menu-user-name">@_shell.AdminDisplayName</div>
+            </div>
+        </div>
+        <a class="m-menu-account-pill" href="/settings?tab=admin">
+            <span>Tài khoản</span>
+            <KiotIcon Name="chevronRight" Size="14" />
+        </a>
+    </section>
+
+    @* 2. Ô tìm kiếm nhanh không dấu *@
+    <section class="m-menu-search">
+        <div class="m-menu-search-wrap">
+            <span class="m-menu-search-icon"><KiotIcon Name="search" Size="16" /></span>
+            <input id="m-menu-search-input"
+                   type="search"
+                   autocomplete="off"
+                   class="m-menu-search-input"
+                   placeholder="Tìm hàng, vị trí kệ, khách, đơn..."
+                   value="@_searchQuery"
+                   @oninput="OnSearchInputAsync" />
+            @if (!string.IsNullOrWhiteSpace(_searchQuery))
+            {
+                <button type="button"
+                        class="m-menu-search-clear"
+                        aria-label="Xóa từ khóa tìm kiếm"
+                        @onclick="ClearSearch">
+                    <KiotIcon Name="x" Size="15" />
+                </button>
+            }
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(_searchQuery))
+        {
+            <div class="m-menu-search-results">
+                @if (_searchResults.Products.Count == 0 && _searchResults.Customers.Count == 0 && _searchResults.Orders.Count == 0)
+                {
+                    <div class="m-menu-search-empty">
+                        Không tìm thấy kết quả cho "<strong>@_searchQuery</strong>"
+                    </div>
+                }
+                else
+                {
+                    @if (_searchResults.Products.Count > 0)
+                    {
+                        <div class="kiot-search-group-title">Sản phẩm &amp; Vị trí kệ</div>
+                        @foreach (var p in _searchResults.Products)
+                        {
+                            <a class="kiot-search-row" href="/products/@p.Id">
+                                <div style="min-width:0;">
+                                    <div class="font-semibold text-sm" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">@p.Name</div>
+                                    <div class="text-xs text-muted">@p.Sku • <strong>@p.Location</strong></div>
+                                </div>
+                                <div class="text-right" style="flex-shrink:0;">
+                                    <div class="font-bold text-xs text-green">@FormatHelpers.Vnd(p.RetailPrice)</div>
+                                    <div class="text-xs @(p.AvailableQty <= 0 ? "text-red" : "text-muted")">Còn: @FormatHelpers.Qty(p.AvailableQty) @p.BaseUom</div>
+                                </div>
+                            </a>
+                        }
+                    }
+                    @if (_searchResults.Customers.Count > 0)
+                    {
+                        <div class="kiot-search-group-title">Khách hàng</div>
+                        @foreach (var c in _searchResults.Customers)
+                        {
+                            <a class="kiot-search-row" href="/customers?open=@c.Id">
+                                <div style="min-width:0;">
+                                    <div class="font-semibold text-sm">@c.Name</div>
+                                    <div class="text-xs text-muted">@(c.Phone ?? c.Code)</div>
+                                </div>
+                                <span class="text-xs font-semibold @(c.CurrentDebt > 0 ? "text-red" : "text-green")" style="flex-shrink:0;">
+                                    @(c.CurrentDebt > 0 ? $"Nợ {FormatHelpers.VndCompact(c.CurrentDebt)}" : "Không nợ")
+                                </span>
+                            </a>
+                        }
+                    }
+                    @if (_searchResults.Orders.Count > 0)
+                    {
+                        <div class="kiot-search-group-title">Đơn hàng</div>
+                        @foreach (var o in _searchResults.Orders)
+                        {
+                            <a class="kiot-search-row" href="/orders?highlight=@Uri.EscapeDataString(o.Code)&open=@o.Id">
+                                <div style="min-width:0;">
+                                    <div class="font-semibold text-sm">@o.Code</div>
+                                    <div class="text-xs text-muted">@o.CustomerName</div>
+                                </div>
+                                <span class="font-bold text-xs" style="flex-shrink:0;">@FormatHelpers.Vnd(o.OrderTotal)</span>
+                            </a>
+                        }
+                    }
+                }
+            </div>
+        }
+    </section>
+
+    @* 3. Dải nhắc việc khẩn (chỉ hiện khi có cảnh báo) *@
+    @if (_alerts.TotalCount > 0)
+    {
+        <a class="m-menu-alert-bar" href="/notifications">
+            <span class="m-menu-alert-icon">
+                <KiotIcon Name="bell" Size="18" />
+                @if (UnreadAlertCount > 0)
+                {
+                    <span class="m-menu-alert-dot"></span>
+                }
+            </span>
+            <div style="min-width:0;flex:1;">
+                <div class="m-menu-alert-title">
+                    <span>Cần chú ý (@_alerts.TotalCount)</span>
+                    @if (UnreadAlertCount > 0)
+                    {
+                        <span class="badge badge-red">@UnreadAlertCount mới</span>
+                    }
+                </div>
+                <div class="m-menu-alert-sub">
+                    @_alerts.StockAlerts.Count tồn kho • @_alerts.OverdueArAlerts.Count khách quá hạn • @_alerts.DueApAlerts.Count nợ nhà cung cấp
+                </div>
+            </div>
+            <KiotIcon Name="chevronRight" Size="16" Class="m-menu-alert-chevron" />
+        </a>
+    }
+
+    @* 4. Lưới ô icon theo nhóm *@
+    @foreach (var group in MenuGroups)
+    {
+        <section class="m-menu-group">
+            <div class="m-menu-group-title">@group.Title</div>
+            <div class="m-menu-grid">
+                @foreach (var item in group.Items)
+                {
+                    var badgeCount = item.Id == "notifications" ? UnreadAlertCount : 0;
+                    <a class="m-menu-tile" href="@item.Href">
+                        <span class="m-menu-tile-icon tone-@item.Tone">
+                            <KiotIcon Name="@item.Icon" Size="21" />
+                            @if (badgeCount > 0)
+                            {
+                                <span class="m-menu-tile-badge">@(badgeCount > 99 ? "99+" : badgeCount.ToString())</span>
+                            }
+                        </span>
+                        <span class="m-menu-tile-label">@item.Label</span>
+                    </a>
+                }
+            </div>
+        </section>
+    }
+
+    @* 5. Đăng xuất *@
+    <section class="m-menu-logout">
+        <form method="post" action="/auth/logout" style="margin:0;">
+            <AntiforgeryToken />
+            <button type="submit" class="btn btn-danger-outline w-full m-menu-logout-btn">
+                <KiotIcon Name="logout" Size="16" />
+                <span>Đăng xuất khỏi tài khoản</span>
+            </button>
+        </form>
+    </section>
+</div>
+
+@code {
+    private sealed record MenuTileItem(string Id, string Label, string Icon, string Href, string Tone);
+    private sealed record MenuTileGroup(string Title, IReadOnlyList<MenuTileItem> Items);
+
+    private static readonly IReadOnlyList<MenuTileGroup> MenuGroups =
+    [
+        new("Đối tác & Sổ quỹ",
+        [
+            new("customers", "Khách hàng", "users", "/customers", "blue"),
+            new("suppliers", "Nhà cung cấp", "building", "/suppliers", "blue"),
+            new("cashbook", "Sổ quỹ", "wallet", "/cashbook", "amber")
+        ]),
+        new("Báo cáo & Hệ thống",
+        [
+            new("reports-pnl", "Lãi / Lỗ", "barChart", "/reports/pnl", "amber"),
+            new("reports-other", "Kho & Sổ nợ", "fileText", "/reports/other", "amber"),
+            new("notifications", "Thông báo", "bell", "/notifications", "red"),
+            new("settings", "Cài đặt", "settings", "/settings", "slate"),
+            new("backup", "Sao lưu", "database", "/settings?tab=backup", "slate"),
+            new("guide", "Hướng dẫn", "bookOpen", "/settings/guide", "slate")
+        ])
+    ];
+
+    private ShellContextDto _shell = new("Kiot", "Chủ cửa hàng", "admin");
+    private StoreAlertsDto _alerts = new([], [], []);
+    private HashSet<string> _seenAlertKeys = new(StringComparer.Ordinal);
+    private string? _currentUsername;
+    private string _searchQuery = string.Empty;
+    private GlobalSearchResult _searchResults = new([], [], []);
+    private readonly SearchDebouncer _searchDebouncer = new(250);
+    private bool _disposed;
+
+    private int UnreadAlertCount => AlertService.CountUnread(_alerts, _seenAlertKeys);
+
+    protected override async Task OnInitializedAsync()
+    {
+        using var _ = ShellNotifier.TrackPageLoad();
+        ShellNotifier.ShellContextChanged += OnShellContextChanged;
+
+        try
+        {
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            if (authState.User.Identity?.IsAuthenticated == true)
+            {
+                _currentUsername = authState.User.Identity.Name;
+                _shell = await AuthService.GetShellContextAsync(_currentUsername);
+                _alerts = await AlertService.GetAlertsAsync();
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể tải danh mục tính năng."), "warning");
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var rawSeen = await JS.InvokeAsync<string?>("kiotInterop.loadLocalStorage", AlertService.SeenAlertsStorageKey);
+            _seenAlertKeys = AlertService.DeserializeSeenKeys(rawSeen);
+            if (_seenAlertKeys.Count > 0 && !_disposed)
+                StateHasChanged();
+        }
+        catch (JSDisconnectedException) { }
+        catch (TaskCanceledException) { }
+        catch (InvalidOperationException) { }
+    }
+
+    private void OnShellContextChanged()
+    {
+        if (_disposed) return;
+        _ = InvokeAsync(async () =>
+        {
+            if (_disposed) return;
+            try
+            {
+                _shell = await AuthService.GetShellContextAsync(_currentUsername);
+                _alerts = await AlertService.GetAlertsAsync();
+                var rawSeen = await JS.InvokeAsync<string?>("kiotInterop.loadLocalStorage", AlertService.SeenAlertsStorageKey);
+                _seenAlertKeys = AlertService.DeserializeSeenKeys(rawSeen);
+                if (!_disposed) StateHasChanged();
+            }
+            catch (ObjectDisposedException) { }
+            catch (JSDisconnectedException) { }
+            catch (TaskCanceledException) { }
+            catch (InvalidOperationException) { }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                if (!_disposed)
+                    ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể cập nhật thông báo."), "warning");
+            }
+        });
+    }
+
+    private async Task OnSearchInputAsync(ChangeEventArgs e)
+    {
+        _searchQuery = e.Value?.ToString() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(_searchQuery))
+        {
+            _searchDebouncer.CancelPending();
+            _searchResults = new([], [], []);
+            return;
+        }
+
+        var queryText = _searchQuery;
+        await _searchDebouncer.DebounceAsync(async (seq, ct) =>
+        {
+            try
+            {
+                var res = await InventoryService.SearchGlobalAsync(queryText, ct);
+                if (_searchDebouncer.IsCurrent(seq) && !_disposed && !string.IsNullOrWhiteSpace(_searchQuery))
+                {
+                    _searchResults = res;
+                    StateHasChanged();
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                if (_searchDebouncer.IsCurrent(seq) && !_disposed)
+                    ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể tìm kiếm nhanh, vui lòng thử lại."), "error");
+            }
+        });
+    }
+
+    private void ClearSearch()
+    {
+        _searchDebouncer.CancelPending();
+        _searchQuery = string.Empty;
+        _searchResults = new([], [], []);
+    }
+
+    private static string GetInitials(string? displayName)
+    {
+        if (string.IsNullOrWhiteSpace(displayName)) return "AD";
+        var parts = displayName.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var letters = parts.Take(2).Select(p => char.ToUpperInvariant(p[0])).ToArray();
+        return letters.Length == 0 ? "AD" : new string(letters);
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _searchDebouncer.Dispose();
+        ShellNotifier.ShellContextChanged -= OnShellContextChanged;
+    }
+}

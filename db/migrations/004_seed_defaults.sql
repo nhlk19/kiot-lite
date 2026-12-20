@@ -16,7 +16,7 @@ INSERT INTO store_settings (
 )
 VALUES (
   1,
-  'Cửa hàng Kiot-Lite',
+  'Kiot',
   '',
   '',
   'A5',
@@ -28,7 +28,7 @@ ON CONFLICT (id) DO NOTHING;
 -- 2. 4 nhóm khách hàng chuẩn (TT-03)
 INSERT INTO customer_groups (code, name, default_credit_limit, default_payment_days, sort_order, is_active)
 VALUES
-  ('RETAIL',          'Khách lẻ (B2C)',        0,         0,  1, TRUE),
+  ('RETAIL',          'Khách lẻ',              0,         0,  1, TRUE),
   ('MECHANIC_GARAGE', 'Thợ / Gara dịch vụ',    20000000,  15, 2, TRUE),
   ('DEALER_L1',       'Đại lý cấp 1',          50000000,  15, 3, TRUE),
   ('WHOLESALE_BULK',  'Khách sỉ số lượng lớn', 100000000, 30, 4, TRUE)
@@ -48,7 +48,7 @@ INSERT INTO customers (
 )
 SELECT
   'KH-LE',
-  'Khách lẻ (B2C)',
+  'Khách lẻ',
   cg.id,
   0,
   0,
@@ -82,7 +82,7 @@ INSERT INTO purchase_cost_types (name, default_paid_to, is_active)
 VALUES
   ('Cước xe tải / Chành xe',      'CARRIER',  TRUE),
   ('Phí bốc xếp / Vận chuyển',    'CARRIER',  TRUE),
-  ('Phí trung chuyển NCC thu hộ', 'SUPPLIER', TRUE)
+  ('Phí gửi hàng Nhà cung cấp thu hộ', 'SUPPLIER', TRUE)
 ON CONFLICT (name) DO NOTHING;
 
 -- 7. Đơn vị tính mẫu gợi ý (MH-03, MH-13)

@@ -111,9 +111,18 @@ builder.Services.AddSingleton<IMinioClient>(sp =>
 {
     var cfg = sp.GetRequiredService<IConfiguration>();
     var endpoint = cfg["Minio:Endpoint"] ?? "localhost:9000";
-    var accessKey = cfg["Minio:AccessKey"] ?? "kiotadmin";
-    var secretKey = cfg["Minio:SecretKey"] ?? "kiot_minio_password";
+    var accessKey = cfg["Minio:AccessKey"];
+    var secretKey = cfg["Minio:SecretKey"];
     var useSsl = cfg.GetValue<bool>("Minio:UseSsl");
+
+    if (string.IsNullOrWhiteSpace(accessKey) || string.IsNullOrWhiteSpace(secretKey))
+    {
+        if (!builder.Environment.IsDevelopment())
+            throw new InvalidOperationException("Missing Minio:AccessKey or Minio:SecretKey configuration.");
+
+        accessKey ??= string.Empty;
+        secretKey ??= string.Empty;
+    }
 
     var clientBuilder = new MinioClient()
         .WithEndpoint(endpoint)
@@ -156,6 +165,18 @@ builder.Services.AddScoped<IValidator<CreateCashVoucherRequest>, CreateCashVouch
 builder.Services.AddScoped<IValidator<CashTransferRequest>, CashTransferValidator>();
 
 var app = builder.Build();
+
+var isRunBackup = args.Contains("--run-backup", StringComparer.OrdinalIgnoreCase);
+if (isRunBackup)
+{
+    using var scope = app.Services.CreateScope();
+    var backupSvc = scope.ServiceProvider.GetRequiredService<BackupService>();
+    var diskRes = await backupSvc.CreateAndSaveBackupToDiskWithDetailsAsync();
+    if (!diskRes.MinioIncluded)
+        Console.WriteLine("BACKUP_WARNING=MINIO_UNAVAILABLE");
+    Console.WriteLine($"BACKUP_FILE={diskRes.FilePath}");
+    return;
+}
 
 // 7. SQL-First Migrations via DbUp
 if (!app.Configuration.GetValue<bool>("SkipDbMigration"))

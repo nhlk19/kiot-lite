@@ -64,9 +64,9 @@ flowchart TB
 *(Khung kiến trúc dịch vụ mẫu để chi tiết hóa tại giai đoạn `03_SDD` & `Code`)*
 
 - **`proxy` (Caddy/Nginx):** Điểm vào duy nhất, chỉ listen `127.0.0.1:8080` (hoặc IP Tailscale/LAN được phép). Bắt buộc chuyển tiếp header (`X-Forwarded-For`, `X-Forwarded-Proto`) và cấu hình WebSocket (`Upgrade`, `Connection`) cho Blazor SignalR `/_blazor` nếu dùng Nginx *(Caddy tự động hỗ trợ)*.
-- **`app` (ASP.NET Core `.NET 8 LTS` Blazor Web App):** Dùng base image Debian **`mcr.microsoft.com/dotnet/aspnet:8.0`** *(không dùng Alpine)*, chạy ở `ASPNETCORE_HTTP_PORTS=8080`, `TZ=Asia/Ho_Chi_Minh`, gắn volume `./data/dataprotection:/app/keys`; cài sẵn `tzdata`, `fontconfig`, `fonts-dejavu-core` (cho `ClosedXML`) và `postgresql-client-16` *(cài qua PGDG apt repo trên Debian 12 Bookworm, hoặc dùng tag Ubuntu 24.04 `aspnet:8.0-noble`)* cho `pg_dump -Fc`/`pg_restore`. Bật `UseForwardedHeaders()`, tự chạy `DbUp` (`db/migrations/*.sql`) khi khởi động, phục vụ giao diện Responsive Desktop/Mobile, xử lý Transaction (`SELECT ... FOR UPDATE`), nén ảnh `SixLabors.ImageSharp` lên MinIO và xuất PDF/Excel.
-- **`postgres` (PostgreSQL 16):** Lưu vào volume `./data/postgres`; bộ migration `DbUp` tự bật các extension `unaccent`, `pg_trgm`, `pgcrypto` khi khởi tạo DB lần đầu.
-- **`minio` (MinIO):** Lưu vào volume `./data/minio`; kèm job khởi tạo `mc` tạo private bucket `kiot-lite-images`.
+- **`app` (ASP.NET Core `.NET 8 LTS` Blazor Web App):** Dùng base image Debian **`mcr.microsoft.com/dotnet/aspnet:8.0-bookworm-slim`** (build stage **`mcr.microsoft.com/dotnet/sdk:8.0-bookworm`**, *không dùng Alpine*), chạy ở `ASPNETCORE_HTTP_PORTS=8080`, `TZ=Asia/Ho_Chi_Minh`, gắn volume named `kiot_keys:/app/keys` & `kiot_backups:/app/backups`; cài sẵn `tzdata`, `fontconfig`, `fonts-dejavu-core` (cho `QuestPDF`/`ClosedXML`) và `postgresql-client-16` *(qua PGDG apt repo `bookworm-pgdg`)* cho `pg_dump -Fc`/`pg_restore`. Bật `UseForwardedHeaders()`, tự chạy `DbUp` (`db/migrations/*.sql`) khi khởi động, phục vụ giao diện Responsive Desktop/Mobile, xử lý Transaction (`SELECT ... FOR UPDATE`), nén ảnh **`SkiaSharp` (MIT)** lên MinIO và xuất PDF/Excel.
+- **`postgres` (PostgreSQL 16):** Lưu vào volume `kiot_pgdata`; bộ migration `DbUp` tự bật các extension `unaccent`, `pg_trgm`, `pgcrypto` khi khởi tạo DB lần đầu.
+- **`minio` (MinIO):** Pin tag `minio/minio:RELEASE.2025-04-22T22-12-26Z`, lưu vào volume `kiot_miniodata`, có `healthcheck` (`mc ready local`); ứng dụng tự khởi tạo private bucket `kiot-lite-images` khi cần.
 - Tất cả container đặt **`restart: unless-stopped`** và có `healthcheck` đầy đủ.
 
 ---
@@ -96,22 +96,22 @@ flowchart TB
 ### Bước 4 — Thiết lập truy cập riêng tư cho Máy tính & Điện thoại
 - **Với Option C (Tailscale — Khuyên dùng):**
   1. Cài **Tailscale** trên máy host + điện thoại bạn của bạn + điện thoại mẹ bạn bạn (đăng nhập cùng 1 tài khoản Tailnet riêng, bật khoá thiết bị/không share ra ngoài).
-  2. Chạy lệnh trên máy host: `tailscale serve --bg https / http://127.0.0.1:8080`.
+  2. Bật **MagicDNS** và **HTTPS Certificates** trong Tailscale Admin → **DNS**, sau đó chạy lệnh trên máy host: `tailscale serve --bg http://127.0.0.1:8080`.
   3. Trên trình duyệt máy tính & điện thoại: mở đúng link nội bộ Tailscale (có sẵn HTTPS ổ khóa xanh), bấm **Add to Home Screen / Install as App** để tạo biểu tượng mở 1 chạm như app cài sẵn.
 - **Với Option A (Chỉ 1 PC):** Mở `http://127.0.0.1:8080` trên Chrome/Edge và dùng *Install as App* đưa shortcut ra Desktop.
 - **Với Option B (Wi-Fi tiệm):** Gán IP tĩnh LAN cho máy host, cấu hình Caddy HTTPS nội bộ và bật Firewall chỉ mở port cho IP/MAC thiết bị của chủ shop.
 
 ### Bước 5 — Thiết lập Sao lưu Tự động (Sống còn cho Dữ liệu Tiệm)
-Tạo script sao lưu chạy tự động mỗi ngày lúc **23:00** (qua **Windows Task Scheduler** hoặc **Linux Cron**):
-1. Dump toàn bộ PostgreSQL bằng `pg_dump` và nén thành file `db_YYYYMMDD.sql.gz`.
-2. Đồng bộ/nén toàn bộ dữ liệu ảnh trong volume MinIO thành `minio_YYYYMMDD.tar.gz` (hoặc `mc mirror`).
-3. Lưu cục bộ theo chính sách giữ 30 ngày gần nhất và **đồng bộ bản sao lưu đã nén/mã hóa sang Google Drive cá nhân hoặc ổ cứng ngoài** để phòng trường hợp máy tiệm hư ổ cứng.
+Windows Task Scheduler **`KiotLite_AutoBackup_2300`** chạy tự động mỗi ngày lúc **23:00** qua [SaoLuu_TuDong.ps1](../deploy/windows/SaoLuu_TuDong.ps1):
+1. Gọi `docker compose exec -T app dotnet KiotLite.Web.dll --run-backup` (bỏ qua `DbUp` migration và dùng khóa liên tiến trình `.backup.lock`).
+2. Đóng gói đồng bộ PostgreSQL (`database.dump` via `pg_dump -Fc`), ảnh MinIO (`minio/`), và `manifest.json` thành **1 tệp duy nhất** `kiot-backup-YYYYMMDD_HHMMSS.tar.gz`.
+3. Lưu cục bộ tại `C:\KiotLite_Backups` (tự dọn sau 30 ngày) và **tự động chép sang Google Drive for Desktop** (`BACKUP_GDRIVE_DIR`) để phòng hư ổ cứng.
 
-### Bước 6 — Đóng gói thao tác 1-Click & Quy trình Cập nhật Code
-- Tạo sẵn bộ script đơn giản cho người không rành IT:
-  - `KhoiDong_Kiot.bat` / `.sh` (`docker compose up -d`)
-  - `SaoLuu_Ngay.bat` / `.sh` (chạy backup DB + MinIO thủ công trước khi sửa lớn)
-  - `CapNhat_BanMoi.bat` / `.sh` (bắt buộc chạy Backup trước -> pull/load bản mới -> `docker compose up -d` -> chạy migration an toàn).
+### Bước 6 — Đóng gói thao tác 1-Click & Hướng dẫn Bàn giao
+Bộ script thực tế trong `deploy/windows/` (xem hướng dẫn chi tiết tại [Huong_Dan_Ban_Giao.md](../deploy/Huong_Dan_Ban_Giao.md)):
+- [CaiDat_LanDau.bat](../deploy/windows/CaiDat_LanDau.bat) / `CaiDat_LanDau.ps1`: sinh `.env` ngẫu nhiên, dựng 4 container, tạo shortcut Desktop (`Mo_Kiot.ps1`), đăng ký lịch sao lưu `23:00` và cấu hình `tailscale serve`.
+- [SaoLuu_Ngay.bat](../deploy/windows/SaoLuu_Ngay.bat): chạy sao lưu thủ công (truyền cờ `-FailIfNotRunning` để báo lỗi rõ nếu Docker/app đang tắt).
+- [Mo_Kiot.ps1](../deploy/windows/Mo_Kiot.ps1): kiểm tra trạng thái Docker/`/health` rồi mở trình duyệt vào app.
 
 ---
 

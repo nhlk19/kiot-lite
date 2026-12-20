@@ -3,25 +3,26 @@
 @inject ReportService ReportService
 @inject ShellStateNotifier ShellNotifier
 
-<PageTitle>Tổng quan — kiot</PageTitle>
+<PageTitle>Tổng quan — Kiot</PageTitle>
 
-<div class="page-header">
+<div class="page-header compact-mobile dash-page-header">
     <div class="page-title-wrap">
         <h1>Tổng quan</h1>
     </div>
-    <div class="page-actions">
+    <div class="page-actions hide-mobile">
         <div class="action-cluster">
-            <a class="btn btn-soft" href="/purchases">+ Nhập hàng NCC</a>
+            <a class="btn btn-soft" href="/purchases">+ Nhập hàng</a>
             <a class="btn btn-primary" href="/pos">+ Bán hàng tại quầy</a>
         </div>
     </div>
 </div>
 
 @* Khối 1: 4 Thẻ KPI *@
-<section class="grid-4 mb-4">
-    <div class="kpi-card">
+<section class="grid-4 dash-kpi-grid mb-4">
+    <a class="kpi-card dash-kpi-card" href="/orders">
         <div class="kpi-label">
-            <span>Doanh thu hôm nay</span>
+            <span class="hide-mobile">Tiền bán hôm nay</span>
+            <span class="show-mobile-only">Bán hôm nay</span>
             <span class="badge @(_data.RevenueChangePctVsYesterday >= 0m ? "badge-green" : "badge-red")">
                 @(_data.RevenueChangePctVsYesterday >= 0m ? "+" : "")@FormatHelpers.Qty(_data.RevenueChangePctVsYesterday)%
             </span>
@@ -32,41 +33,61 @@
             <span>•</span>
             <span>Buôn: <strong>@FormatHelpers.Vnd(_data.TodayWholesaleRevenue)</strong></span>
         </div>
-    </div>
+        <div class="dash-kpi-sub-mobile">
+            Lẻ @FormatHelpers.VndCompact(_data.TodayRetailRevenue) • Buôn @FormatHelpers.VndCompact(_data.TodayWholesaleRevenue)
+        </div>
+    </a>
 
-    <div class="kpi-card">
+    <a class="kpi-card dash-kpi-card" href="/reports/pnl">
         <div class="kpi-label">
-            <span>Lãi gộp ước tính</span>
-            <span class="badge badge-green">Biên @FormatHelpers.Qty(_data.TodayGrossMarginPct)%</span>
+            <span class="hide-mobile">Lời bán hàng (tạm tính)</span>
+            <span class="show-mobile-only">Lời tạm tính</span>
+            <span class="badge badge-green hide-mobile">Tỷ lệ lời @FormatHelpers.Qty(_data.TodayGrossMarginPct)%</span>
+            <span class="badge badge-green show-mobile-only">@FormatHelpers.Qty(_data.TodayGrossMarginPct)%</span>
         </div>
         <div class="kpi-value text-green">@FormatHelpers.Vnd(_data.TodayGrossProfit)</div>
         <div class="kpi-meta hide-mobile">
-            <span>Tiền vốn hàng: @FormatHelpers.Vnd(_data.TodayCogs)</span>
+            <span>Tổng vốn hàng: @FormatHelpers.Vnd(_data.TodayCogs)</span>
         </div>
-    </div>
+        <div class="dash-kpi-sub-mobile">
+            Vốn @FormatHelpers.VndCompact(_data.TodayCogs)
+        </div>
+    </a>
 
-    <div class="kpi-card">
+    <div class="kpi-card dash-kpi-card">
         <div class="kpi-label">
-            <span>Tổng khách đang nợ</span>
+            <span class="hide-mobile">Tổng khách đang nợ</span>
+            <span class="show-mobile-only">Khách nợ</span>
             <span class="badge badge-red hide-mobile" id="dash-ar-overdue-badge">Quá hạn: @FormatHelpers.Vnd(_data.OverdueArDebt)</span>
+            @if (_data.OverdueCustomerCount > 0)
+            {
+                <span class="badge badge-red show-mobile-only">@_data.OverdueCustomerCount quá hạn</span>
+            }
         </div>
         <div class="kpi-value" id="dash-ar-total">@FormatHelpers.Vnd(_data.TotalArDebt)</div>
         <div class="kpi-meta">
-            <a href="/customers" id="dash-ar-link" class="text-red font-semibold">
-                @_data.OverdueCustomerCount khách đang quá hạn → Thu nợ
+            <a href="/customers" id="dash-ar-link" class="text-red font-semibold dash-kpi-link">
+                <span class="hide-mobile">@_data.OverdueCustomerCount khách đang quá hạn → Thu nợ</span>
+                <span class="show-mobile-only">Thu nợ ›</span>
             </a>
         </div>
     </div>
 
-    <div class="kpi-card">
+    <div class="kpi-card dash-kpi-card">
         <div class="kpi-label">
-            <span>Tổng nợ nhà cung cấp</span>
+            <span class="hide-mobile">Tổng nợ nhà cung cấp</span>
+            <span class="show-mobile-only">Nợ NCC</span>
             <span class="badge badge-amber hide-mobile" id="dash-ap-due-badge">Đến/Quá hạn: @FormatHelpers.Vnd(_data.DueSoonOrOverdueApDebt)</span>
+            @if (_data.DueApOrderCount > 0)
+            {
+                <span class="badge badge-amber show-mobile-only">@_data.DueApOrderCount đến hạn</span>
+            }
         </div>
         <div class="kpi-value" id="dash-ap-total">@FormatHelpers.Vnd(_data.TotalApDebt)</div>
         <div class="kpi-meta">
-            <a href="/suppliers" id="dash-ap-link" class="text-amber font-semibold">
-                @_data.DueApOrderCount phiếu cần thanh toán → Trả nợ
+            <a href="/suppliers" id="dash-ap-link" class="text-amber font-semibold dash-kpi-link">
+                <span class="hide-mobile">@_data.DueApOrderCount phiếu cần thanh toán → Trả nợ</span>
+                <span class="show-mobile-only">Trả nợ ›</span>
             </a>
         </div>
     </div>
@@ -77,7 +98,7 @@
     var totalCards = _data.Wallets.Count + 1;
     var walletsGridCls = totalCards <= 2 ? "grid-2" : totalCards == 3 ? "grid-3" : "grid-4";
 }
-<section class="mb-4">
+<section class="dash-wallets-section mb-4">
     <div class="flex items-center justify-between mb-2">
         <h2 style="margin:0;font-size:15px;font-weight:700;">Số dư các ví tiền</h2>
         <a href="/cashbook" class="text-sm font-semibold text-green">Mở Sổ quỹ →</a>
@@ -85,31 +106,89 @@
     <div class="@walletsGridCls" id="dash-wallets">
         @foreach (var w in _data.Wallets)
         {
-            <a class="wallet-card" href="/cashbook?accountId=@w.Id">
+            <a class="wallet-card dash-wallet-item-card" href="/cashbook?accountId=@w.Id">
                 <div class="kpi-label">
                     <span>@w.Name</span>
                     <span class="badge badge-green hide-mobile">@w.Code</span>
                 </div>
-                <div class="kpi-value" style="font-size:20px;">@FormatHelpers.Vnd(w.CurrentBalance)</div>
+                <div class="kpi-value">@FormatHelpers.Vnd(w.CurrentBalance)</div>
                 <div class="kpi-meta text-xs hide-mobile">@(w.BankName ?? "Ví tiền") • @(w.AccountNo ?? "—")</div>
             </a>
         }
-        <a class="wallet-card" style="background:linear-gradient(145deg,#15803d 0%,#16a34a 100%);color:#fff;border-color:#15803d;" href="/cashbook">
-            <div class="kpi-label" style="color:rgba(255,255,255,.88);">
+        <a class="wallet-card dash-wallet-total-card" style="background:linear-gradient(145deg,#15803d 0%,#16a34a 100%);color:#fff;border-color:#15803d;" href="/cashbook">
+            <div class="kpi-label dash-wallet-total-label" style="color:rgba(255,255,255,.88);">
                 <span>Tổng Quỹ cửa hàng</span>
                 <span class="badge" style="background:rgba(255,255,255,.2);color:#fff;">@_data.Wallets.Count ví</span>
             </div>
-            <div class="kpi-value" style="font-size:20px;color:#fff;">@FormatHelpers.Vnd(_data.TotalCashBalance)</div>
-            <div class="kpi-meta text-xs" style="color:rgba(255,255,255,.9);">Xem sổ quỹ →</div>
+            <div class="kpi-value dash-wallet-total-value" style="color:#fff;">@FormatHelpers.Vnd(_data.TotalCashBalance)</div>
+            <div class="kpi-meta text-xs hide-mobile" style="color:rgba(255,255,255,.9);">Xem sổ quỹ →</div>
         </a>
     </div>
 </section>
 
-@* Khối 3: Biểu đồ *@
-<section class="grid-2 mb-4">
+@* Khối 3 (Mobile): Biểu đồ tròn gọn nhẹ *@
+@{
+    var totalRev = _data.BarBuckets.Sum(b => Math.Max(0m, b.Revenue));
+    var totalProfit = _data.BarBuckets.Sum(b => Math.Max(0m, b.GrossProfit));
+    var totalExpense = _data.BarBuckets.Sum(b => Math.Max(0m, b.Expense));
+    IReadOnlyList<DonutSlice> overviewSlices =
+    [
+        new("Tiền bán", totalRev, "#16a34a"),
+        new("Tiền lời", totalProfit, "#0284c7"),
+        new("Chi phí", totalExpense, "#f59e0b")
+    ];
+
+    var segPrimary = _data.SegmentBars.FirstOrDefault();
+    var segRetail = segPrimary is not null ? Math.Max(0m, segPrimary.Retail) : 0m;
+    var segWholesale = segPrimary is not null ? Math.Max(0m, segPrimary.Wholesale) : 0m;
+    IReadOnlyList<DonutSlice> segmentSlices =
+    [
+        new("Khách buôn", segWholesale, "#15803d"),
+        new("Khách lẻ", segRetail, "#4ade80")
+    ];
+}
+<section class="card dash-mobile-donut-card mb-3">
+    <div class="dash-donut-head">
+        <div class="tabs-pills dash-donut-mode-tabs">
+            <button type="button" class="tab-btn @(_mobileChartTab == "overview" ? "active" : "")" @onclick='() => _mobileChartTab = "overview"'>Tình hình</button>
+            <button type="button" class="tab-btn @(_mobileChartTab == "segment" ? "active" : "")" @onclick='() => _mobileChartTab = "segment"'>Buôn &amp; Lẻ</button>
+        </div>
+        @if (_mobileChartTab == "overview")
+        {
+            <div class="tabs-pills dash-donut-period-tabs">
+                <button type="button" class="tab-btn @(_period == "7d" ? "active" : "")" @onclick='() => ChangePeriodAsync("7d")'>7N</button>
+                <button type="button" class="tab-btn @(_period == "month" ? "active" : "")" @onclick='() => ChangePeriodAsync("month")'>Tháng</button>
+                <button type="button" class="tab-btn @(_period == "quarter" ? "active" : "")" @onclick='() => ChangePeriodAsync("quarter")'>Quý</button>
+            </div>
+        }
+        else
+        {
+            <a href="/reports/pnl" class="text-xs font-semibold text-green" style="white-space:nowrap;">Chi tiết →</a>
+        }
+    </div>
+    <div class="dash-donut-body">
+        @if (_mobileChartTab == "overview")
+        {
+            <MobileDonutChart Slices="@overviewSlices"
+                              CenterLabel="Tiền bán"
+                              CenterValue="@FormatHelpers.VndCompact(totalRev)"
+                              EmptyMessage="Chưa có phát sinh trong kỳ." />
+        }
+        else
+        {
+            <MobileDonutChart Slices="@segmentSlices"
+                              CenterLabel="Tổng bán"
+                              CenterValue="@FormatHelpers.VndCompact(segRetail + segWholesale)"
+                              EmptyMessage="Chưa có dữ liệu Lẻ & Buôn." />
+        }
+    </div>
+</section>
+
+@* Khối 3 (Desktop): Biểu đồ cột & So sánh phân khúc *@
+<section class="grid-2 mb-4 hide-mobile">
     <div class="card">
         <div class="card-header">
-            <h3 class="card-title">Doanh thu, Lãi gộp &amp; Chi phí</h3>
+            <h3 class="card-title">Tiền bán, Tiền lời &amp; Chi phí</h3>
             <div class="tabs-pills" id="dash-period-tabs">
                 <button type="button" class="tab-btn @(_period == "7d" ? "active" : "")" @onclick='() => ChangePeriodAsync("7d")'>7 ngày</button>
                 <button type="button" class="tab-btn @(_period == "month" ? "active" : "")" @onclick='() => ChangePeriodAsync("month")'>Tháng này</button>
@@ -121,9 +200,9 @@
         </div>
     </div>
 
-    <div class="card hide-mobile">
+    <div class="card">
         <div class="card-header">
-            <h3 class="card-title">Khách buôn vs Khách lẻ</h3>
+            <h3 class="card-title">Khách buôn và Khách lẻ</h3>
             <a href="/reports/pnl" class="text-xs font-semibold text-green">Xem chi tiết →</a>
         </div>
         <div class="card-body">
@@ -132,165 +211,9 @@
     </div>
 </section>
 
-@* Khối 4: 3 Tab Cảnh báo hành động nhanh *@
-<section class="card" id="alerts">
-    <div class="card-header" style="padding-bottom:0;border-bottom:none;">
-        <h3 class="card-title">Cảnh báo cần xử lý</h3>
-    </div>
-    <div class="tabs" id="dash-alert-tabs">
-        <button type="button" class="tab-btn @(_alertTab == "stock" ? "active" : "")" @onclick='() => _alertTab = "stock"'>
-            Hàng sắp hết / Hàng tồn thực <span class="badge badge-red">@_data.Alerts.StockAlerts.Count</span>
-        </button>
-        <button type="button" class="tab-btn @(_alertTab == "ar" ? "active" : "")" @onclick='() => _alertTab = "ar"'>
-            Khách nợ quá hạn <span class="badge badge-red">@_data.Alerts.OverdueArAlerts.Count</span>
-        </button>
-        <button type="button" class="tab-btn @(_alertTab == "ap" ? "active" : "")" @onclick='() => _alertTab = "ap"'>
-            Nợ NCC đến hạn <span class="badge badge-amber">@_data.Alerts.DueApAlerts.Count</span>
-        </button>
-    </div>
-
-    <div class="card-body" style="padding:0;">
-        @if (_alertTab == "stock")
-        {
-            <div class="table-wrap">
-                <table class="data-table">
-                    <thead>
-                        <tr>
-                            <th>Sản phẩm</th>
-                            <th class="hide-mobile">Vị trí kệ</th>
-                            <th class="hide-mobile">Tồn thực tế / Giữ chỗ</th>
-                            <th>Khả dụng</th>
-                            <th>Cảnh báo</th>
-                            <th class="text-right">Thao tác</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @if (_data.Alerts.StockAlerts.Count == 0)
-                        {
-                            <tr><td colspan="6" class="text-center text-muted" style="padding:18px;">Kho đang ở mức tồn an toàn.</td></tr>
-                        }
-                        else
-                        {
-                            @foreach (var p in _data.Alerts.StockAlerts)
-                            {
-                                <tr>
-                                    <td>
-                                        <div class="font-semibold">@p.Name</div>
-                                        <div class="text-xs text-muted">@p.Sku</div>
-                                    </td>
-                                    <td class="hide-mobile"><span class="badge badge-gray">@p.StorageLocation</span></td>
-                                    <td class="hide-mobile">@FormatHelpers.Qty(p.OnHandQty) / Giữ: @FormatHelpers.Qty(p.ReservedQty) @p.BaseUomName</td>
-                                    <td class="font-bold @(p.AvailableQty <= p.MinStock ? "text-red" : "")">@FormatHelpers.Qty(p.AvailableQty) @p.BaseUomName</td>
-                                    <td>
-                                        @if (p.AlertKind == "ZERO")
-                                        {
-                                            <span class="badge badge-amber">Hết khả dụng (đã giữ hết)</span>
-                                        }
-                                        else if (p.AlertKind == "LOW")
-                                        {
-                                            <span class="badge badge-red">Dưới Min (@FormatHelpers.Qty(p.AvailableQty) / @FormatHelpers.Qty(p.MinStock))</span>
-                                        }
-                                        else
-                                        {
-                                            <span class="badge badge-blue">Hàng tồn thực (@FormatHelpers.Qty(p.OnHandQty) / @FormatHelpers.Qty(p.MaxStock ?? 0m))</span>
-                                        }
-                                    </td>
-                                    <td class="text-right">
-                                        <a class="btn btn-soft btn-sm" href="/purchases?productId=@p.ProductId">Nhập hàng</a>
-                                    </td>
-                                </tr>
-                            }
-                        }
-                    </tbody>
-                </table>
-            </div>
-        }
-        else if (_alertTab == "ar")
-        {
-            <div class="table-wrap">
-                <table class="data-table">
-                    <thead>
-                        <tr>
-                            <th>Khách hàng</th>
-                            <th class="hide-mobile">Nhóm</th>
-                            <th class="text-right">Nợ hiện tại / Hạn mức</th>
-                            <th>Tình trạng quá hạn</th>
-                            <th class="text-right">Thao tác</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @if (_data.Alerts.OverdueArAlerts.Count == 0)
-                        {
-                            <tr><td colspan="5" class="text-center text-muted" style="padding:18px;">Không có khách hàng quá hạn.</td></tr>
-                        }
-                        else
-                        {
-                            @foreach (var c in _data.Alerts.OverdueArAlerts)
-                            {
-                                <tr>
-                                    <td>
-                                        <div class="font-semibold">@c.Name</div>
-                                        <div class="text-xs text-muted">@(c.Phone ?? "—")</div>
-                                    </td>
-                                    <td class="hide-mobile"><span class="badge badge-blue">@c.GroupName</span></td>
-                                    <td class="text-right">
-                                        <div class="font-bold text-red">@FormatHelpers.Vnd(c.CurrentDebt)</div>
-                                        <div class="text-xs text-muted">Hạn mức: @FormatHelpers.Vnd(c.CreditLimit)</div>
-                                    </td>
-                                    <td><span class="badge badge-red">Quá hạn @c.MaxOverdueDays ngày (@FormatHelpers.Vnd(c.OverdueDebt))</span></td>
-                                    <td class="text-right">
-                                        <a class="btn btn-soft btn-sm" href="/customers?collect=@c.CustomerId">Thu nợ</a>
-                                    </td>
-                                </tr>
-                            }
-                        }
-                    </tbody>
-                </table>
-            </div>
-        }
-        else
-        {
-            <div class="table-wrap">
-                <table class="data-table">
-                    <thead>
-                        <tr>
-                            <th>Mã phiếu nhập</th>
-                            <th>Nhà cung cấp</th>
-                            <th class="hide-mobile">Ngày đến hạn</th>
-                            <th class="text-right">Còn nợ</th>
-                            <th class="text-right">Thao tác</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @if (_data.Alerts.DueApAlerts.Count == 0)
-                        {
-                            <tr><td colspan="5" class="text-center text-muted" style="padding:18px;">Không có phiếu NCC đến/quá hạn.</td></tr>
-                        }
-                        else
-                        {
-                            @foreach (var po in _data.Alerts.DueApAlerts)
-                            {
-                                <tr>
-                                    <td class="font-semibold">@po.Code</td>
-                                    <td>@po.SupplierName</td>
-                                    <td class="hide-mobile"><span class="badge @(po.IsOverdue ? "badge-red" : "badge-amber")">@po.DueDate.ToString("dd/MM/yyyy") • @po.DueBadge</span></td>
-                                    <td class="text-right font-bold">@FormatHelpers.Vnd(po.RemainingDebt)</td>
-                                    <td class="text-right">
-                                        <a class="btn btn-soft btn-sm" href="/suppliers?pay=@po.SupplierId">Trả nợ</a>
-                                    </td>
-                                </tr>
-                            }
-                        }
-                    </tbody>
-                </table>
-            </div>
-        }
-    </div>
-</section>
-
 @code {
     private string _period = "7d";
-    private string _alertTab = "stock";
+    private string _mobileChartTab = "overview";
     private int _loadSeq;
     private DashboardDto _data = new(
         0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0, 0m, 0m, 0, 0m,
@@ -298,6 +221,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        using var _ = ShellNotifier.TrackPageLoad();
         await LoadDashboardAsync();
     }
 
@@ -318,7 +242,7 @@
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            ShellNotifier.ShowToast($"Không thể tải dữ liệu Tổng quan: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể tải trang Tổng quan, vui lòng thử lại."), "error");
         }
     }
 }

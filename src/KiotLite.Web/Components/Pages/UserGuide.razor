@@ -1,0 +1,47 @@
+@page "/settings/guide"
+@page "/guide"
+@attribute [Authorize]
+@inject IJSRuntime JS
+
+<PageTitle>Hướng dẫn sử dụng Hệ thống — Kiot</PageTitle>
+
+<div class="page-header">
+    <div class="page-title-wrap">
+        <div class="page-title-row">
+            <a class="btn btn-outline btn-sm page-back-btn" href="/settings?tab=guide" title="Về Cài đặt">←</a>
+            <h1>Hướng dẫn sử dụng Hệ thống</h1>
+        </div>
+        <div class="page-subtitle">
+            Cẩm nang thao tác từng bước từ lúc mở quầy, nhập hàng, bán hàng đến xem lãi lỗ và sao lưu dữ liệu.
+        </div>
+    </div>
+    <div class="page-actions">
+        <a class="btn btn-soft" id="guide-page-download-pdf-btn" href="/api/v1/guide/pdf" download>
+            <KiotIcon Name="download" Size="16" />
+            <span>Tải PDF tài liệu</span>
+        </a>
+        <button type="button" class="btn btn-primary hide-mobile" id="guide-page-print-btn" @onclick="PrintAsync">
+            <KiotIcon Name="printer" Size="16" />
+            <span>In tài liệu</span>
+        </button>
+    </div>
+</div>
+
+<UserGuideContent InitialSection="@QuerySection" ShowPrintButton="false" />
+
+@code {
+    [SupplyParameterFromQuery(Name = "section")]
+    public string? QuerySection { get; set; }
+
+    private async Task PrintAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("kiotInterop.printGuide");
+        }
+        catch
+        {
+            // Ignore transient JS interop disconnect
+        }
+    }
+}

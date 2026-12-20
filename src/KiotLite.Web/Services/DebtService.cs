@@ -222,15 +222,58 @@ public sealed class DebtService(
     }
 
     public async Task<IReadOnlyList<CustomPriceProductOptionDto>> GetActiveProductsForCustomPriceAsync(CancellationToken ct = default)
+        => await SearchProductsForCustomPriceInternalAsync(null, null, ct);
+
+    public async Task<IReadOnlyList<CustomPriceProductOptionDto>> SearchProductsForCustomPriceAsync(
+        string? query,
+        int limit = 25,
+        CancellationToken ct = default)
+        => await SearchProductsForCustomPriceInternalAsync(query, Math.Clamp(limit, 1, 50), ct);
+
+    private async Task<IReadOnlyList<CustomPriceProductOptionDto>> SearchProductsForCustomPriceInternalAsync(
+        string? query,
+        int? limit,
+        CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var products = await db.Products
-            .AsNoTracking()
-            .Where(p => p.IsActive)
-            .Include(p => p.Uoms)
-            .OrderBy(p => p.Name)
-            .ToListAsync(ct);
+        var trimmed = query?.Trim();
 
+        IQueryable<Product> baseQuery;
+        if (!string.IsNullOrEmpty(trimmed))
+        {
+            var escaped = DbTransactionHelpers.EscapeLikePattern(trimmed);
+            baseQuery = db.Products.FromSqlInterpolated($"""
+                SELECT p.*
+                FROM products p
+                WHERE p.is_active = TRUE
+                  AND (
+                    (public.normalize_search_text({escaped}) <> ''
+                     AND p.search_text LIKE '%' || public.normalize_search_text({escaped}) || '%' ESCAPE '!')
+                    OR EXISTS (
+                        SELECT 1 FROM product_uoms u
+                        WHERE u.product_id = p.id AND u.barcode = {trimmed}
+                    )
+                  )
+                """);
+        }
+        else
+        {
+            baseQuery = db.Products.Where(p => p.IsActive);
+        }
+
+        IQueryable<Product> orderedQuery = baseQuery
+            .AsNoTracking()
+            .Include(p => p.Uoms)
+            .OrderBy(p => p.Name);
+
+        if (limit.HasValue)
+            orderedQuery = orderedQuery.Take(limit.Value);
+
+        var products = await orderedQuery.ToListAsync(ct);
+        if (products.Count == 0)
+            return [];
+
+        var productIds = products.Select(p => p.Id).ToArray();
         var retailGroupId = await db.CustomerGroups
             .AsNoTracking()
             .Where(g => g.Code == "RETAIL")
@@ -239,7 +282,7 @@ public sealed class DebtService(
 
         var retailPrices = await db.ProductGroupPrices
             .AsNoTracking()
-            .Where(gp => gp.CustomerGroupId == retailGroupId)
+            .Where(gp => gp.CustomerGroupId == retailGroupId && productIds.Contains(gp.ProductId))
             .ToListAsync(ct);
 
         var priceMap = retailPrices.ToDictionary(gp => (gp.ProductId, gp.UomId), gp => gp.Price);
@@ -277,45 +320,60 @@ public sealed class DebtService(
                 FROM customers c
                 WHERE public.normalize_search_text({escaped}) <> ''
                   AND c.search_text LIKE '%' || public.normalize_search_text({escaped}) || '%' ESCAPE '!'
-                ORDER BY c.id ASC
                 """);
         }
         else
         {
-            query = db.Customers.OrderBy(c => c.Id);
+            query = db.Customers;
         }
 
-        var customers = await query
+        query = query
             .AsNoTracking()
             .Include(c => c.Group)
-            .Include(c => c.CustomPrices)
-            .Where(c => c.IsActive)
+            .Where(c => c.IsActive);
+
+        if (groupId.HasValue)
+            query = query.Where(c => c.GroupId == groupId.Value);
+
+        var customers = await query
+            .OrderBy(c => c.Id)
             .ToListAsync(ct);
+
+        var customerIds = customers.Select(c => c.Id).ToArray();
+        var customPriceCounts = customerIds.Length == 0
+            ? new Dictionary<long, int>()
+            : await db.CustomerCustomPrices
+                .AsNoTracking()
+                .Where(cp => customerIds.Contains(cp.CustomerId))
+                .GroupBy(cp => cp.CustomerId)
+                .Select(g => new { CustomerId = g.Key, Cnt = g.Count() })
+                .ToDictionaryAsync(x => x.CustomerId, x => x.Cnt, ct);
 
         var vnToday = VietnamClock.TodayDate();
-        var overdueOrders = await db.SalesOrders
-            .AsNoTracking()
-            .Where(o => o.Status == DocumentStatuses.Completed
-                        && o.RemainingDebt > 0m
-                        && o.DueDate != null
-                        && o.DueDate < vnToday)
-            .Select(o => new { o.CustomerId, o.RemainingDebt, DueDate = o.DueDate!.Value })
-            .ToListAsync(ct);
-
-        var overdueByCust = overdueOrders
-            .GroupBy(x => x.CustomerId)
+        var overdueByCust = customerIds.Length == 0
+            ? new Dictionary<long, (decimal OverdueDebt, int MaxDays)>()
+            : (await db.SalesOrders
+                .AsNoTracking()
+                .Where(o => customerIds.Contains(o.CustomerId)
+                            && o.Status == DocumentStatuses.Completed
+                            && o.RemainingDebt > 0m
+                            && o.DueDate != null
+                            && o.DueDate < vnToday)
+                .GroupBy(o => o.CustomerId)
+                .Select(g => new
+                {
+                    CustomerId = g.Key,
+                    OverdueDebt = g.Sum(x => x.RemainingDebt),
+                    MinDueDate = g.Min(x => x.DueDate!.Value)
+                })
+                .ToListAsync(ct))
             .ToDictionary(
-                g => g.Key,
-                g => (
-                    OverdueDebt: g.Sum(x => x.RemainingDebt),
-                    MaxDays: g.Max(x => vnToday.DayNumber - x.DueDate.DayNumber)));
+                x => x.CustomerId,
+                x => (x.OverdueDebt, MaxDays: vnToday.DayNumber - x.MinDueDate.DayNumber));
 
         var list = new List<CustomerListItemDto>(customers.Count);
         foreach (var c in customers)
         {
-            if (groupId.HasValue && c.GroupId != groupId.Value)
-                continue;
-
             var overdueInfo = overdueByCust.TryGetValue(c.Id, out var od)
                 ? od
                 : (OverdueDebt: 0m, MaxDays: 0);
@@ -333,7 +391,7 @@ public sealed class DebtService(
                 c.Group.Code,
                 c.Group.Name,
                 c.FixedDiscountPct,
-                c.CustomPrices.Count,
+                customPriceCounts.GetValueOrDefault(c.Id, 0),
                 c.CreditLimit,
                 c.DefaultPaymentDays,
                 c.CurrentDebt,
@@ -348,6 +406,7 @@ public sealed class DebtService(
 
     public async Task<CustomerDetailDto?> GetCustomerDetailAsync(long customerId, CancellationToken ct = default)
     {
+        const int historyLimit = 50;
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var c = await db.Customers
             .AsNoTracking()
@@ -366,6 +425,19 @@ public sealed class DebtService(
             .Where(o => o.CustomerId == customerId && o.Status == DocumentStatuses.Completed)
             .OrderByDescending(o => o.OrderDate)
             .ThenByDescending(o => o.Id)
+            .Take(historyLimit)
+            .Select(o => new
+            {
+                o.Id,
+                o.Code,
+                o.OrderDate,
+                o.DueDate,
+                o.Status,
+                o.PaymentStatus,
+                o.OrderTotal,
+                o.PaidAmount,
+                o.RemainingDebt
+            })
             .ToListAsync(ct);
 
         var completedDtos = completedOrders.Select(o =>
@@ -386,28 +458,44 @@ public sealed class DebtService(
                 overdueDays);
         }).ToList();
 
-        var openFifo = completedOrders
-            .Where(o => o.RemainingDebt > 0m)
+        // Keep open FIFO debt orders untruncated so FIFO debt collection and overdue KPIs are always 100% exact
+        var openDebtRows = await db.SalesOrders
+            .AsNoTracking()
+            .Where(o => o.CustomerId == customerId && o.Status == DocumentStatuses.Completed && o.RemainingDebt > 0m)
             .OrderBy(o => o.OrderDate)
             .ThenBy(o => o.CreatedAt)
             .ThenBy(o => o.Id)
-            .Select(o =>
+            .Select(o => new
             {
-                var isOverdue = o.DueDate.HasValue && o.DueDate.Value < vnToday;
-                var overdueDays = isOverdue ? vnToday.DayNumber - o.DueDate!.Value.DayNumber : 0;
-                return new CustomerOrderDebtDto(
-                    o.Id,
-                    o.Code,
-                    o.OrderDate,
-                    o.DueDate,
-                    o.Status,
-                    o.PaymentStatus,
-                    o.OrderTotal,
-                    o.PaidAmount,
-                    o.RemainingDebt,
-                    isOverdue,
-                    overdueDays);
-            }).ToList();
+                o.Id,
+                o.Code,
+                o.OrderDate,
+                o.DueDate,
+                o.Status,
+                o.PaymentStatus,
+                o.OrderTotal,
+                o.PaidAmount,
+                o.RemainingDebt
+            })
+            .ToListAsync(ct);
+
+        var openFifo = openDebtRows.Select(o =>
+        {
+            var isOverdue = o.DueDate.HasValue && o.DueDate.Value < vnToday;
+            var overdueDays = isOverdue ? vnToday.DayNumber - o.DueDate!.Value.DayNumber : 0;
+            return new CustomerOrderDebtDto(
+                o.Id,
+                o.Code,
+                o.OrderDate,
+                o.DueDate,
+                o.Status,
+                o.PaymentStatus,
+                o.OrderTotal,
+                o.PaidAmount,
+                o.RemainingDebt,
+                isOverdue,
+                overdueDays);
+        }).ToList();
 
         var overdueDebt = openFifo.Where(x => x.IsOverdue).Sum(x => x.RemainingDebt);
         var maxOverdueDays = openFifo.Where(x => x.IsOverdue).Select(x => x.OverdueDays).DefaultIfEmpty(0).Max();
@@ -418,6 +506,7 @@ public sealed class DebtService(
             .Include(dp => dp.Allocations)
             .OrderByDescending(dp => dp.PaymentDate)
             .ThenByDescending(dp => dp.Id)
+            .Take(historyLimit)
             .ToListAsync(ct);
 
         var paymentHistory = await BuildDebtPaymentHistoryAsync(db, debtPayments, isCustomer: true, ct);
@@ -428,6 +517,7 @@ public sealed class DebtService(
             .Include(sr => sr.SalesOrder)
             .OrderByDescending(sr => sr.ReturnDate)
             .ThenByDescending(sr => sr.Id)
+            .Take(historyLimit)
             .Select(sr => new CustomerReturnHistoryDto(
                 sr.Id,
                 sr.Code,
@@ -573,7 +663,7 @@ public sealed class DebtService(
         {
             return DomainResult<bool>.Fail(
                 DomainErrorCodes.ValidationError,
-                "Không thể đổi nhóm của Khách lẻ mặc định (KH-LE).");
+                "Không thể đổi nhóm của Khách lẻ mặc định.");
         }
 
         var isRetail = targetGroup.Code == "RETAIL";
@@ -581,7 +671,7 @@ public sealed class DebtService(
         {
             return DomainResult<bool>.Fail(
                 DomainErrorCodes.Conflict,
-                "Khách hàng đang còn công nợ hoặc tiền trả hàng chưa dùng hết, không thể chuyển sang nhóm Khách lẻ.");
+                "Khách hàng đang còn nợ hoặc tiền hàng trả chưa dùng hết, không thể chuyển sang Khách lẻ.");
         }
 
         customer.Name = req.Name.Trim();
@@ -611,7 +701,7 @@ public sealed class DebtService(
         CancellationToken ct = default)
     {
         if (fixedDiscountPct < 0m || fixedDiscountPct > 100m)
-            return DomainResult<bool>.Fail(DomainErrorCodes.ValidationError, "% chiết khấu cố định phải nằm trong khoảng 0–100%.");
+            return DomainResult<bool>.Fail(DomainErrorCodes.ValidationError, "% giảm giá cố định phải trong khoảng 0–100%.");
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var customer = await db.Customers.Include(c => c.Group).FirstOrDefaultAsync(c => c.Id == customerId, ct);
@@ -652,12 +742,12 @@ public sealed class DebtService(
             return DomainResult<bool>.Fail(DomainErrorCodes.NotFound, "Không tìm thấy khách hàng.");
 
         if (customer.Group.Code == "RETAIL")
-            return DomainResult<bool>.Fail(DomainErrorCodes.ValidationError, "Khách lẻ (B2C) không áp dụng bảng giá riêng.");
+            return DomainResult<bool>.Fail(DomainErrorCodes.ValidationError, "Khách lẻ không áp dụng bảng giá riêng.");
 
         var uomValid = await db.ProductUoms
             .AnyAsync(u => u.Id == uomId && u.ProductId == productId && u.AllowSale && u.Product.IsActive, ct);
         if (!uomValid)
-            return DomainResult<bool>.Fail(DomainErrorCodes.ValidationError, "Sản phẩm hoặc ĐVT không tồn tại, đã ngừng bán hoặc không cho phép bán.");
+            return DomainResult<bool>.Fail(DomainErrorCodes.ValidationError, "Sản phẩm hoặc đơn vị không tồn tại, đã ngừng bán hoặc không cho phép bán.");
 
         var existing = await db.CustomerCustomPrices
             .FirstOrDefaultAsync(x => x.CustomerId == customerId && x.ProductId == productId && x.UomId == uomId, ct);
@@ -794,7 +884,7 @@ public sealed class DebtService(
                 {
                     return DomainResult<CollectCustomerDebtResultDto>.Fail(
                         DomainErrorCodes.ValidationError,
-                        "Không được chọn trùng cùng một đơn hàng trong phân bổ thủ công.");
+                        "Không được chọn trùng cùng một đơn hàng khi chia tiền trừ nợ.");
                 }
 
                 if (!orderMap.TryGetValue(a.OrderId, out var ord))
@@ -808,7 +898,7 @@ public sealed class DebtService(
                 {
                     return DomainResult<CollectCustomerDebtResultDto>.Fail(
                         DomainErrorCodes.ValidationError,
-                        $"Số tiền gạch nợ cho đơn {ord.Code} ({FormatHelpers.Vnd(allocAmt)}) vượt quá nợ còn lại ({FormatHelpers.Vnd(ord.RemainingDebt)}).");
+                        $"Số tiền trừ nợ cho đơn {ord.Code} ({FormatHelpers.Vnd(allocAmt)}) vượt quá nợ còn lại ({FormatHelpers.Vnd(ord.RemainingDebt)}).");
                 }
 
                 allocations.Add((ord, allocAmt));
@@ -819,7 +909,7 @@ public sealed class DebtService(
             {
                 return DomainResult<CollectCustomerDebtResultDto>.Fail(
                     DomainErrorCodes.ValidationError,
-                    $"Tổng tiền phân bổ vào các đơn ({FormatHelpers.Vnd(manualSum)}) phải bằng tổng tiền thực thu ({FormatHelpers.Vnd(totalCollected)}).");
+                    $"Tổng tiền chia vào các đơn ({FormatHelpers.Vnd(manualSum)}) phải bằng tổng tiền thu ({FormatHelpers.Vnd(totalCollected)}).");
             }
         }
 
@@ -909,7 +999,7 @@ public sealed class DebtService(
                     RefId = debtPayment.Id,
                     RefCode = debtCode,
                     Note = string.IsNullOrWhiteSpace(req.Note)
-                        ? $"Thu nợ ({req.Mode}) {customer.Name} ({customer.Code})"
+                        ? $"Thu nợ ({UiTextHelpers.DebtModeLabel(req.Mode)}) {customer.Name} ({customer.Code})"
                         : $"{req.Note.Trim()} — {customer.Name}"
                 };
                 db.CashTransactions.Add(cashTx);
@@ -961,17 +1051,17 @@ public sealed class DebtService(
                 FROM suppliers s
                 WHERE public.normalize_search_text({escaped}) <> ''
                   AND s.search_text LIKE '%' || public.normalize_search_text({escaped}) || '%' ESCAPE '!'
-                ORDER BY s.id ASC
                 """);
         }
         else
         {
-            query = db.Suppliers.OrderBy(s => s.Id);
+            query = db.Suppliers;
         }
 
         var suppliers = await query
             .AsNoTracking()
             .Where(s => s.IsActive)
+            .OrderBy(s => s.Id)
             .ToListAsync(ct);
 
         var dueSoonDays = await db.StoreSettings
@@ -984,25 +1074,31 @@ public sealed class DebtService(
         var vnToday = VietnamClock.TodayDate();
         var soonCutoff = vnToday.AddDays(dueSoonDays);
 
-        var pos = await db.PurchaseOrders
-            .AsNoTracking()
-            .Where(p => p.Status == DocumentStatuses.Completed)
-            .Select(p => new { p.SupplierId, p.TotalPayable, p.RemainingDebt, p.DueDate })
-            .ToListAsync(ct);
-
-        var bySupplier = pos.GroupBy(p => p.SupplierId).ToDictionary(g => g.Key, g => g.ToList());
+        var supplierIds = suppliers.Select(s => s.Id).ToArray();
+        var poStatsBySupplier = supplierIds.Length == 0
+            ? new Dictionary<long, (decimal TotalPurchased, int OverdueCount, int DueSoonCount)>()
+            : await db.PurchaseOrders
+                .AsNoTracking()
+                .Where(p => p.Status == DocumentStatuses.Completed && supplierIds.Contains(p.SupplierId))
+                .GroupBy(p => p.SupplierId)
+                .Select(g => new
+                {
+                    SupplierId = g.Key,
+                    TotalPurchased = g.Sum(x => x.TotalPayable),
+                    OverdueCount = g.Sum(x => x.RemainingDebt > 0m && x.DueDate != null && x.DueDate < vnToday ? 1 : 0),
+                    DueSoonCount = g.Sum(x => x.RemainingDebt > 0m && x.DueDate != null && x.DueDate >= vnToday && x.DueDate <= soonCutoff ? 1 : 0)
+                })
+                .ToDictionaryAsync(
+                    x => x.SupplierId,
+                    x => (x.TotalPurchased, x.OverdueCount, x.DueSoonCount),
+                    ct);
 
         var result = new List<SupplierListItemDto>(suppliers.Count);
         foreach (var s in suppliers)
         {
-            var supPos = bySupplier.TryGetValue(s.Id, out var rows) ? rows : [];
-            var totalPurchased = supPos.Sum(x => x.TotalPayable);
-            var overdueCount = supPos.Count(x => x.RemainingDebt > 0m && x.DueDate.HasValue && x.DueDate.Value < vnToday);
-            var dueSoonCount = supPos.Count(x =>
-                x.RemainingDebt > 0m
-                && x.DueDate.HasValue
-                && x.DueDate.Value >= vnToday
-                && x.DueDate.Value <= soonCutoff);
+            var (totalPurchased, overdueCount, dueSoonCount) = poStatsBySupplier.TryGetValue(s.Id, out var st)
+                ? st
+                : (0m, 0, 0);
 
             if (filter == "DEBT" && s.CurrentDebt <= 0m) continue;
             if (filter == "DUE_SOON" && dueSoonCount <= 0) continue;
@@ -1082,6 +1178,7 @@ public sealed class DebtService(
             .Include(dp => dp.Allocations)
             .OrderByDescending(dp => dp.PaymentDate)
             .ThenByDescending(dp => dp.Id)
+            .Take(50)
             .ToListAsync(ct);
 
         var history = await BuildDebtPaymentHistoryAsync(db, debtPayments, isCustomer: false, ct);
@@ -1266,7 +1363,7 @@ public sealed class DebtService(
         {
             return DomainResult<PaySupplierDebtResultDto>.Fail(
                 DomainErrorCodes.ValidationError,
-                $"Số tiền trả ({FormatHelpers.Vnd(totalPaid)}) không hợp lệ hoặc vượt quá nợ NCC ({FormatHelpers.Vnd(supplier.CurrentDebt)}).");
+                $"Số tiền trả ({FormatHelpers.Vnd(totalPaid)}) không hợp lệ hoặc vượt quá nợ Nhà cung cấp ({FormatHelpers.Vnd(supplier.CurrentDebt)}).");
         }
 
         var wallets = await DbTransactionHelpers.LockFundAccountsAscAsync(
@@ -1342,7 +1439,7 @@ public sealed class DebtService(
                     RefId = debtPayment.Id,
                     RefCode = debtCode,
                     Note = string.IsNullOrWhiteSpace(req.Note)
-                        ? $"Trả nợ NCC {supplier.Name} ({supplier.Code})"
+                        ? $"Trả nợ Nhà cung cấp {supplier.Name} ({supplier.Code})"
                         : $"{req.Note.Trim()} — {supplier.Name}"
                 };
                 db.CashTransactions.Add(cashTx);

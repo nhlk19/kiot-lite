@@ -380,6 +380,25 @@ public sealed class SalesService(
         return await LoadPosCustomersAsync(db, query, 30, vnToday, ct);
     }
 
+    public async Task<PosCustomerDto?> GetPosCustomerByIdAsync(long customerId, CancellationToken ct = default)
+    {
+        if (customerId <= 0)
+            return null;
+
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var vnToday = VietnamClock.TodayDate();
+        var entity = await db.Customers
+            .AsNoTracking()
+            .Where(c => c.Id == customerId && c.IsActive)
+            .Include(c => c.Group)
+            .FirstOrDefaultAsync(ct);
+        if (entity is null)
+            return null;
+
+        var mapped = await MapCustomersWithOverdueAsync(db, [entity], vnToday, ct);
+        return mapped.FirstOrDefault();
+    }
+
     public async Task<IReadOnlyList<PosProductHitDto>> SearchPosProductsAsync(
         string? query,
         long customerId,
@@ -696,7 +715,7 @@ public sealed class SalesService(
             {
                 return DomainResult<SalesOrderActionResultDto>.Fail(
                     DomainErrorCodes.ImmutableDocument,
-                    $"Chỉ đơn Nháp mới được chuyển sang Giữ hàng (hiện tại: {existing.Status}).");
+                    $"Chỉ đơn Nháp mới được chuyển sang Giữ hàng (hiện tại: {UiTextHelpers.DocumentStatusLabel(existing.Status)}).");
             }
 
             order = existing;
@@ -917,7 +936,7 @@ public sealed class SalesService(
             {
                 return DomainResult<SalesOrderActionResultDto>.Fail(
                     DomainErrorCodes.ImmutableDocument,
-                    $"Đơn {existing.Code} không ở trạng thái Nháp để chỉnh sửa tại POS.");
+                    $"Đơn {existing.Code} không ở trạng thái Nháp để chỉnh sửa tại quầy.");
             }
 
             order = existing;
@@ -1035,7 +1054,7 @@ public sealed class SalesService(
         {
             return DomainResult<SalesOrderActionResultDto>.Fail(
                 DomainErrorCodes.ImmutableDocument,
-                $"Đơn {order.Code} đã ở trạng thái {order.Status}, không thể xuất kho hoàn thành.");
+                $"Đơn {order.Code} đang ở trạng thái {UiTextHelpers.DocumentStatusLabel(order.Status)}, không thể xuất kho hoàn thành.");
         }
 
         var wasConfirmed = order.Status == DocumentStatuses.Confirmed;
@@ -1102,7 +1121,7 @@ public sealed class SalesService(
         {
             return DomainResult<SalesOrderActionResultDto>.Fail(
                 DomainErrorCodes.ImmutableDocument,
-                $"Đơn {order.Code} đã {order.Status}, không thể hủy.");
+                $"Đơn {order.Code} đang ở trạng thái {UiTextHelpers.DocumentStatusLabel(order.Status)}, không thể hủy.");
         }
 
         var vnToday = VietnamClock.TodayDate();
@@ -1135,12 +1154,20 @@ public sealed class SalesService(
                 var segment = customer.Group.Code == "RETAIL" ? SegmentScopes.Retail : SegmentScopes.Wholesale;
 
                 List<(long FundAccountId, decimal Amount)> refundSplits;
+                long fallbackWalletId = 0;
                 if (req.RefundFundAccountId.HasValue && req.RefundFundAccountId.Value > 0)
                 {
                     refundSplits = [(req.RefundFundAccountId.Value, order.PaidAmount)];
                 }
                 else
                 {
+                    fallbackWalletId = await db.FundAccounts
+                        .AsNoTracking()
+                        .Where(f => f.IsActive)
+                        .OrderBy(f => f.AccountType == FundAccountTypes.Cash ? 0 : 1)
+                        .Select(f => f.Id)
+                        .FirstOrDefaultAsync(ct);
+
                     refundSplits = await db.OrderPayments
                         .Where(p => p.RefType == "SALES_ORDER"
                                     && p.RefId == order.Id
@@ -1151,35 +1178,23 @@ public sealed class SalesService(
 
                     if (refundSplits.Count == 0)
                     {
-                        var fallbackWalletId = await db.FundAccounts
-                            .AsNoTracking()
-                            .Where(f => f.IsActive)
-                            .OrderBy(f => f.AccountType == FundAccountTypes.Cash ? 0 : 1)
-                            .Select(f => f.Id)
-                            .FirstOrDefaultAsync(ct);
                         if (fallbackWalletId == 0)
                             return DomainResult<SalesOrderActionResultDto>.Fail(DomainErrorCodes.ValidationError, "Không tìm thấy ví hoàn tiền cọc.");
                         refundSplits = [(fallbackWalletId, order.PaidAmount)];
                     }
                 }
 
-                var walletIds = refundSplits.Select(r => r.FundAccountId).Distinct().OrderBy(id => id).ToArray();
+                var walletIdSet = refundSplits.Select(r => r.FundAccountId).ToHashSet();
+                if (fallbackWalletId > 0)
+                    walletIdSet.Add(fallbackWalletId);
+
+                var walletIds = walletIdSet.OrderBy(id => id).ToArray();
                 var lockedWallets = await DbTransactionHelpers.LockFundAccountsAscAsync(db, walletIds, ct);
 
                 FundAccount? fallbackActiveWallet = null;
-                if (!req.RefundFundAccountId.HasValue || req.RefundFundAccountId.Value <= 0)
+                if (fallbackWalletId > 0)
                 {
-                    var fallbackWalletId = await db.FundAccounts
-                        .AsNoTracking()
-                        .Where(f => f.IsActive)
-                        .OrderBy(f => f.AccountType == FundAccountTypes.Cash ? 0 : 1)
-                        .Select(f => f.Id)
-                        .FirstOrDefaultAsync(ct);
-                    if (fallbackWalletId > 0)
-                    {
-                        var fbLocked = await DbTransactionHelpers.LockFundAccountsAscAsync(db, [fallbackWalletId], ct);
-                        fbLocked.TryGetValue(fallbackWalletId, out fallbackActiveWallet);
-                    }
+                    lockedWallets.TryGetValue(fallbackWalletId, out fallbackActiveWallet);
                 }
 
                 foreach (var (walletId, rawAmt) in refundSplits)
@@ -1589,7 +1604,7 @@ public sealed class SalesService(
             order.RemainingDebt,
             oldDebtSnapshot,
             totalDebtNow,
-            settings?.StoreName ?? "Cửa hàng Kiot-Lite",
+            settings?.StoreName ?? "Kiot",
             settings?.Phone,
             settings?.Address,
             settings?.LogoObjectKey,
@@ -1667,15 +1682,15 @@ public sealed class SalesService(
         foreach (var item in req.Items)
         {
             if (!uoms.TryGetValue(item.UomId, out var uom) || uom.ProductId != item.ProductId)
-                return DomainResult<PreparedOrderCalc>.Fail(DomainErrorCodes.ValidationError, "Đơn vị tính không khớp với sản phẩm.");
+                return DomainResult<PreparedOrderCalc>.Fail(DomainErrorCodes.ValidationError, "Đơn vị không khớp với sản phẩm.");
 
             if (!uom.AllowSale)
-                return DomainResult<PreparedOrderCalc>.Fail(DomainErrorCodes.ValidationError, $"ĐVT \"{uom.UomName}\" không được phép bán.");
+                return DomainResult<PreparedOrderCalc>.Fail(DomainErrorCodes.ValidationError, $"Đơn vị \"{uom.UomName}\" không được phép bán.");
 
             var qty = MoneyMath.RoundQty(item.Qty);
             var baseQty = MoneyMath.RoundQty(qty * uom.Factor);
             if (baseQty <= 0m)
-                return DomainResult<PreparedOrderCalc>.Fail(DomainErrorCodes.ValidationError, "Số lượng quy đổi cơ sở phải lớn hơn 0.");
+                return DomainResult<PreparedOrderCalc>.Fail(DomainErrorCodes.ValidationError, "Tổng số lẻ quy ra phải lớn hơn 0.");
 
             decimal unitPrice;
             string ruleType;
@@ -1745,7 +1760,7 @@ public sealed class SalesService(
             {
                 return DomainResult<bool>.Fail(
                     DomainErrorCodes.InsufficientStock,
-                    $"Sản phẩm \"{prod.Name}\" không đủ tồn khả dụng (cần {FormatHelpers.Qty(neededBase)}, khả dụng {FormatHelpers.Qty(available)} {prod.BaseUomName}).");
+                    $"Sản phẩm \"{prod.Name}\" không đủ hàng bán (cần {FormatHelpers.Qty(neededBase)}, còn bán được {FormatHelpers.Qty(available)} {prod.BaseUomName}).");
             }
         }
 
@@ -1824,7 +1839,7 @@ public sealed class SalesService(
                 {
                     return DomainResult<bool>.Fail(
                         DomainErrorCodes.InsufficientStock,
-                        $"Tồn kho hoặc số giữ chỗ của \"{prod.Name}\" không đủ để xuất kho.");
+                        $"Hàng có sẵn hoặc số đang giữ của \"{prod.Name}\" không đủ để xuất kho.");
                 }
             }
             else
@@ -1837,7 +1852,7 @@ public sealed class SalesService(
                 {
                     return DomainResult<bool>.Fail(
                         DomainErrorCodes.InsufficientStock,
-                        $"Sản phẩm \"{prod.Name}\" không đủ tồn khả dụng (cần {FormatHelpers.Qty(neededBase)}, khả dụng {FormatHelpers.Qty(available)} {prod.BaseUomName}).");
+                        $"Sản phẩm \"{prod.Name}\" không đủ hàng bán (cần {FormatHelpers.Qty(neededBase)}, còn bán được {FormatHelpers.Qty(available)} {prod.BaseUomName}).");
                 }
             }
         }
@@ -1868,7 +1883,7 @@ public sealed class SalesService(
         if (order.CreditUsedAmount > 0m)
         {
             if (isRetail)
-                return DomainResult<bool>.Fail(DomainErrorCodes.ValidationError, "Khách lẻ không thể dùng số dư cấn trừ trả hàng.");
+                return DomainResult<bool>.Fail(DomainErrorCodes.ValidationError, "Khách lẻ không thể dùng tiền hàng trả lại.");
 
             if (order.CreditUsedAmount > customer.CreditBalance)
             {
@@ -1880,7 +1895,7 @@ public sealed class SalesService(
                 {
                     return DomainResult<bool>.Fail(
                         DomainErrorCodes.Conflict,
-                        $"Số dư trả hàng khả dụng của khách ({FormatHelpers.Vnd(customer.CreditBalance)}) không đủ để cấn trừ ({FormatHelpers.Vnd(order.CreditUsedAmount)}).");
+                        $"Tiền hàng trả còn lại của khách ({FormatHelpers.Vnd(customer.CreditBalance)}) không đủ để trừ ({FormatHelpers.Vnd(order.CreditUsedAmount)}).");
                 }
             }
 
@@ -2054,7 +2069,7 @@ public sealed class SalesService(
         if (overdueCount > 0)
             reasons.Add($"Khách đang có {overdueCount} đơn nợ quá hạn ({FormatHelpers.Vnd(overdueDebt)}, tối đa {maxOverdueDays} ngày)");
         if (exceedsLimit)
-            reasons.Add($"Tổng nợ sau đơn ({FormatHelpers.Vnd(projectedDebt)}) vượt hạn mức {FormatHelpers.Vnd(customer.CreditLimit)}");
+            reasons.Add($"Tổng nợ sau đơn ({FormatHelpers.Vnd(projectedDebt)}) vượt giới hạn nợ {FormatHelpers.Vnd(customer.CreditLimit)}");
 
         return new CreditViolationDetailsDto(
             customer.CurrentDebt,
@@ -2278,6 +2293,7 @@ public sealed class SalesService(
                     SELECT p.*
                     FROM products p
                     WHERE p.is_active = TRUE
+                      AND (NOT {onlyInStock} OR (p.on_hand_qty - p.reserved_qty) > 0)
                       AND (
                         (public.normalize_search_text({escaped}) <> ''
                          AND p.search_text LIKE '%' || public.normalize_search_text({escaped}) || '%' ESCAPE '!')
@@ -2476,9 +2492,9 @@ public sealed class SalesService(
     private static string FormatRuleLabel(string ruleType) => ruleType switch
     {
         PriceRuleTypes.CustomerCustom => "Giá riêng",
-        PriceRuleTypes.TieredQty => "Bậc thang SL",
+        PriceRuleTypes.TieredQty => "Mua nhiều",
         PriceRuleTypes.GroupFixed => "Giá nhóm",
-        PriceRuleTypes.CustomerFixedPct => "CK % riêng",
+        PriceRuleTypes.CustomerFixedPct => "Giảm % riêng",
         PriceRuleTypes.ManualOverride => "Giá sửa tay",
         _ => "Niêm yết"
     };

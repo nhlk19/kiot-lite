@@ -29,23 +29,43 @@ public sealed class PostgresTestFixture : IAsyncLifetime
         }
         else if (IsDockerAvailable())
         {
-            var builder = new PostgreSqlBuilder()
-                .WithImage("postgres:16")
-                .WithDatabase("kiot_lite_test")
-                .WithUsername("kiot")
-                .WithPassword("kiot_test_pw");
-
-            if (OperatingSystem.IsWindows()
-                && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DOCKER_HOST"))
-                && !File.Exists(@"\\.\pipe\docker_engine")
-                && File.Exists(@"\\.\pipe\dockerDesktopLinuxEngine"))
+            try
             {
-                builder = builder.WithDockerEndpoint("npipe:////./pipe/dockerDesktopLinuxEngine");
-            }
+                var builder = new PostgreSqlBuilder()
+                    .WithImage("postgres:16")
+                    .WithDatabase("kiot_lite_test")
+                    .WithUsername("kiot")
+                    .WithPassword("kiot_test_pw");
 
-            _container = builder.Build();
-            await _container.StartAsync();
-            ConnectionString = _container.GetConnectionString();
+                if (OperatingSystem.IsWindows()
+                    && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DOCKER_HOST"))
+                    && !File.Exists(@"\\.\pipe\docker_engine")
+                    && File.Exists(@"\\.\pipe\dockerDesktopLinuxEngine"))
+                {
+                    builder = builder.WithDockerEndpoint("npipe:////./pipe/dockerDesktopLinuxEngine");
+                }
+
+                _container = builder.Build();
+                await _container.StartAsync();
+                ConnectionString = _container.GetConnectionString();
+            }
+            catch
+            {
+                if (_container is not null)
+                {
+                    try { await _container.DisposeAsync(); } catch { /* ignore */ }
+                    _container = null;
+                }
+
+                if (FindLocalPostgresBinDir() is not null)
+                {
+                    await InitializeEphemeralLocalPostgresAsync();
+                }
+                else
+                {
+                    throw;
+                }
+            }
         }
         else
         {
@@ -144,7 +164,7 @@ public sealed class PostgresTestFixture : IAsyncLifetime
 
         await RunProcessAsync(
             Path.Combine(binDir, "pg_ctl.exe"),
-            ["-D", _ephemeralDataDir, "-l", logFile, "-o", $"-p {port} -k \"\" -h 127.0.0.1", "-w", "start"],
+            ["-D", _ephemeralDataDir, "-l", logFile, "-o", $"-p {port} -h 127.0.0.1", "-w", "start"],
             captureOutput: false);
 
         var adminConn = $"Host=127.0.0.1;Port={port};Database=postgres;Username=kiot;Pooling=false";

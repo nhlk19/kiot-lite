@@ -71,7 +71,7 @@ public static class DevDemoSeeder
         store.VietQrAccountNo = "21510008899112";
         store.VietQrAccountName = "NGUYEN HUNG DUNG";
 
-        // 2. Fund accounts (3 active wallets with realistic opening balances)
+        // 2. Fund accounts (2 active wallets with realistic opening balances: Tiền mặt & Ngân hàng hộ KD)
         var cash = await db.FundAccounts.FirstAsync(f => f.Code == "CASH", ct);
         cash.Name = "Tiền mặt tại quầy";
         cash.BankName = "Két thu ngân";
@@ -85,8 +85,6 @@ public static class DevDemoSeeder
         bank.AccountNo = "21510008899112";
         bank.OpeningBalance = 80_000_000m;
         bank.CurrentBalance = 80_000_000m;
-
-        var momo = await EnsureFundAccountAsync(db, "MOMO_SHOP", "Ví MoMo cửa hàng", FundAccountTypes.EWallet, "MoMo", "0912345678", 5_000_000m, ct);
 
         // 3. Categories, Locations, Expense Categories, Purchase Cost Types
         var catOil = await EnsureCategoryAsync(db, "Dầu nhớt động cơ", ct);
@@ -110,7 +108,7 @@ public static class DevDemoSeeder
 
         await EnsurePurchaseCostTypeAsync(db, "Cước xe tải / Chành xe", PurchaseCostPaidTo.Carrier, ct);
         await EnsurePurchaseCostTypeAsync(db, "Phí bốc xếp / Vận chuyển", PurchaseCostPaidTo.Carrier, ct);
-        await EnsurePurchaseCostTypeAsync(db, "Phí trung chuyển NCC thu hộ", PurchaseCostPaidTo.Supplier, ct);
+        await EnsurePurchaseCostTypeAsync(db, "Phí gửi hàng Nhà cung cấp thu hộ", PurchaseCostPaidTo.Supplier, ct);
 
         // 4. Customer Groups & Customers
         var gRetail = await db.CustomerGroups.FirstAsync(g => g.Code == "RETAIL", ct);
@@ -413,7 +411,7 @@ public static class DevDemoSeeder
                 new SoLineSeed(skfGrease, skfGrease.Uom("Hộp"), 3m, 210_000m, PriceRuleTypes.RetailBase),
                 new SoLineSeed(chainLube, chainLube.Uom("Chai"), 2m, 260_000m, PriceRuleTypes.RetailBase)
             ],
-            payments: [(cash, 1_100_000m), (momo, 935_000m)], isCreditOverride: false, overrideNote: null, ct);
+            payments: [(cash, 1_100_000m), (bank, 935_000m)], isCreditOverride: false, overrideNote: null, ct);
 
         await RecordCompletedSaleAsync(db, custDucAnh, gMechanic.Id, today.AddDays(-4), today.AddDays(11),
             "Gara Đức Anh lấy lọc gió & má phanh",
@@ -695,7 +693,7 @@ public static class DevDemoSeeder
 
         await db.StoreSettings.Where(s => s.Id == 1)
             .ExecuteUpdateAsync(s => s
-                .SetProperty(x => x.StoreName, "Cửa hàng Kiot-Lite")
+                .SetProperty(x => x.StoreName, "Kiot")
                 .SetProperty(x => x.Phone, (string?)null)
                 .SetProperty(x => x.Address, (string?)null)
                 .SetProperty(x => x.LogoObjectKey, (string?)null)
@@ -763,7 +761,7 @@ public static class DevDemoSeeder
                             r.AutoItem().Text(FormatHelpers.Vnd(retailPrice)).FontSize(28).Bold().FontColor(accentHex);
                     });
 
-                    col.Item().PaddingTop(18).AlignCenter().Text("kiot-lite • Phụ tùng & Dầu nhớt chính hãng")
+                    col.Item().PaddingTop(18).AlignCenter().Text("Kiot • Phụ tùng & Dầu nhớt chính hãng")
                         .FontSize(14).FontColor("#64748b");
                 });
             });
@@ -1213,7 +1211,7 @@ public static class DevDemoSeeder
             db.PurchaseOrderCosts.Add(new PurchaseOrderCost
             {
                 PurchaseOrderId = po.Id,
-                CostType = "Phí trung chuyển NCC thu hộ",
+                CostType = "Phí gửi hàng Nhà cung cấp thu hộ",
                 Amount = supplierCost,
                 PaidTo = PurchaseCostPaidTo.Supplier,
                 FundAccountId = null

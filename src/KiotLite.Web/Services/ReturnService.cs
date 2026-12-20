@@ -293,7 +293,7 @@ public sealed class ReturnService(
             {
                 return DomainResult<PurchaseReturnResultDto>.Fail(
                     DomainErrorCodes.InsufficientStock,
-                    $"Vượt tồn khả dụng \"{prod.Name}\" ({FormatHelpers.Qty(available)} {prod.BaseUomName} khả dụng, không thể trả {FormatHelpers.Qty(reqBase)} {prod.BaseUomName}).");
+                    $"Không đủ hàng để trả \"{prod.Name}\" (còn bán được {FormatHelpers.Qty(available)} {prod.BaseUomName}, không thể trả {FormatHelpers.Qty(reqBase)} {prod.BaseUomName}).");
             }
         }
 
@@ -377,7 +377,7 @@ public sealed class ReturnService(
                     {
                         return DomainResult<PurchaseReturnResultDto>.Fail(
                             DomainErrorCodes.ValidationError,
-                            $"Giá trị trả hàng vượt nợ NCC hiện tại ({FormatHelpers.Vnd(apOffsetAmount)}). Vui lòng chọn ví nhận phần tiền hoàn dư {FormatHelpers.Vnd(left)} hoặc chọn Thu tiền hoàn về ví.");
+                            $"Giá trị trả hàng vượt nợ Nhà cung cấp hiện tại ({FormatHelpers.Vnd(apOffsetAmount)}). Vui lòng chọn ví nhận phần tiền hoàn dư {FormatHelpers.Vnd(left)} hoặc chọn Thu tiền hoàn về ví.");
                     }
 
                     var refundRes = await ApplyCashRefundAsync(db, req.FundAccountId.Value, left, supplier.Name, pr, vnDocDate, returnTimestamp, ct);
@@ -389,7 +389,7 @@ public sealed class ReturnService(
             else if (totalReturnAmount > 0m)
             {
                 if (!req.FundAccountId.HasValue || req.FundAccountId.Value <= 0)
-                    return DomainResult<PurchaseReturnResultDto>.Fail(DomainErrorCodes.ValidationError, "Vui lòng chọn ví nhận tiền hoàn từ NCC.");
+                    return DomainResult<PurchaseReturnResultDto>.Fail(DomainErrorCodes.ValidationError, "Vui lòng chọn ví nhận tiền hoàn từ Nhà cung cấp.");
 
                 var refundRes = await ApplyCashRefundAsync(db, req.FundAccountId.Value, totalReturnAmount, supplier.Name, pr, vnDocDate, returnTimestamp, ct);
                 if (!refundRes.Success)
@@ -488,7 +488,7 @@ public sealed class ReturnService(
             RefType = "PURCHASE_RETURN",
             RefId = pr.Id,
             RefCode = pr.Code,
-            Note = $"Thu tiền NCC hoàn trả hàng {supplierName} ({pr.Code})"
+            Note = $"Thu tiền Nhà cung cấp hoàn trả hàng {supplierName} ({pr.Code})"
         };
         db.CashTransactions.Add(cashTx);
         await db.SaveChangesAsync(ct);
@@ -630,7 +630,7 @@ public sealed class ReturnService(
         {
             return DomainResult<SalesReturnResultDto>.Fail(
                 DomainErrorCodes.ValidationError,
-                "Khách lẻ không giữ số dư cấn trừ đơn mới, vui lòng chọn Hoàn tiền mặt / chuyển khoản.");
+                "Khách lẻ không giữ tiền cho đơn sau, vui lòng chọn Hoàn tiền mặt / chuyển khoản.");
         }
 
         var origItems = await db.SalesOrderItems
@@ -659,7 +659,7 @@ public sealed class ReturnService(
                 return DomainResult<SalesReturnResultDto>.Fail(DomainErrorCodes.ValidationError, "Dòng hàng trả không thuộc đơn bán gốc.");
 
             if (!uomsById.TryGetValue(input.UomId, out var uom) || uom.ProductId != origItem.ProductId)
-                return DomainResult<SalesReturnResultDto>.Fail(DomainErrorCodes.ValidationError, "Đơn vị tính trả không khớp với sản phẩm.");
+                return DomainResult<SalesReturnResultDto>.Fail(DomainErrorCodes.ValidationError, "Đơn vị trả không khớp với sản phẩm.");
 
             var qty = MoneyMath.RoundQty(input.Qty);
             var baseQty = MoneyMath.RoundQty(qty * uom.Factor);
@@ -675,7 +675,7 @@ public sealed class ReturnService(
             {
                 return DomainResult<SalesReturnResultDto>.Fail(
                     DomainErrorCodes.ValidationError,
-                    $"Số lượng trả vượt quá số còn lại có thể trả trên đơn gốc (tối đa {FormatHelpers.Qty(maxReturnable)} đơn vị cơ sở).");
+                    $"Số lượng trả vượt quá số còn lại có thể trả trên đơn cũ (tối đa {FormatHelpers.Qty(maxReturnable)} đơn vị nhỏ nhất).");
             }
 
             var unitPrice = MoneyMath.RoundVnd(input.ReturnUnitPrice);
@@ -748,7 +748,7 @@ public sealed class ReturnService(
                     {
                         return DomainResult<SalesReturnResultDto>.Fail(
                             DomainErrorCodes.ValidationError,
-                            $"Phần tiền dư sau cấn trừ nợ là {FormatHelpers.Vnd(left)}, vui lòng nhập đúng số tiền hoàn lại từ ví.");
+                            $"Phần tiền dư sau khi trừ nợ là {FormatHelpers.Vnd(left)}, vui lòng nhập đúng số tiền hoàn lại từ ví.");
                     }
                     cashRefundAmount = left;
                 }
@@ -761,7 +761,7 @@ public sealed class ReturnService(
                 {
                     return DomainResult<SalesReturnResultDto>.Fail(
                         DomainErrorCodes.ValidationError,
-                        "Khách lẻ không có công nợ để cấn trừ, vui lòng chọn ví để hoàn tiền.");
+                        "Khách lẻ không có nợ để trừ, vui lòng chọn ví để hoàn tiền.");
                 }
             }
         }

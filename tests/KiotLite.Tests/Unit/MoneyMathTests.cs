@@ -68,4 +68,18 @@ public sealed class MoneyMathTests
         Assert.All(shares, s => Assert.True(s >= 0m, $"Expected non-negative share, got {s}"));
         Assert.Equal(3m, shares.Sum());
     }
+
+    [Theory]
+    [InlineData(0, "0đ")]
+    [InlineData(500, "500đ")]
+    [InlineData(850000, "850k")]
+    [InlineData(999999, "1tr")]
+    [InlineData(4200000, "4,2tr")]
+    [InlineData(10000000, "10tr")]
+    [InlineData(-1500000, "-1,5tr")]
+    [InlineData(1250000000, "1,3tỷ")]
+    public void VndCompact_FormatsCompactVietnameseCurrencyUsingDecimal(decimal rawInput, string expected)
+    {
+        Assert.Equal(expected, FormatHelpers.VndCompact(rawInput));
+    }
 }

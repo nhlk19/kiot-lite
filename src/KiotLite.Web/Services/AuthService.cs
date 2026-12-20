@@ -141,7 +141,7 @@ public sealed class AuthService(IDbContextFactory<AppDbContext> dbFactory)
             .Where(s => s.Id == 1)
             .Select(s => s.StoreName)
             .FirstOrDefaultAsync(ct);
-        return string.IsNullOrWhiteSpace(storeName) ? "Cửa hàng Kiot-Lite" : storeName;
+        return string.IsNullOrWhiteSpace(storeName) ? "Kiot" : storeName;
     }
 
     public async Task<ShellContextDto> GetShellContextAsync(string? username, CancellationToken ct = default)
@@ -151,7 +151,7 @@ public sealed class AuthService(IDbContextFactory<AppDbContext> dbFactory)
             .AsNoTracking()
             .Where(s => s.Id == 1)
             .Select(s => s.StoreName)
-            .FirstOrDefaultAsync(ct) ?? "Cửa hàng Kiot-Lite";
+            .FirstOrDefaultAsync(ct) ?? "Kiot";
 
         if (string.IsNullOrWhiteSpace(username))
             return new ShellContextDto(storeName, "Chủ cửa hàng", "admin");
@@ -227,7 +227,7 @@ public sealed class AuthService(IDbContextFactory<AppDbContext> dbFactory)
             return DomainResult<bool>.Fail(DomainErrorCodes.ValidationError, "Mật khẩu mới phải có ít nhất 6 ký tự.");
 
         if (System.Text.Encoding.UTF8.GetByteCount(newPassword) > 72)
-            return DomainResult<bool>.Fail(DomainErrorCodes.ValidationError, "Mật khẩu mới vượt quá 72 byte cho phép.");
+            return DomainResult<bool>.Fail(DomainErrorCodes.ValidationError, "Mật khẩu mới quá dài, vui lòng chọn mật khẩu ngắn hơn.");
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct);

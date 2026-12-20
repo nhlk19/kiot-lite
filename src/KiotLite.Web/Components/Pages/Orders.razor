@@ -7,14 +7,17 @@
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 
-<PageTitle>Đơn hàng &amp; Trả hàng — kiot</PageTitle>
+<PageTitle>Đơn hàng &amp; Trả hàng — Kiot</PageTitle>
 
-<div class="page-header">
+<div class="page-header compact-mobile">
     <div class="page-title-wrap">
         <h1>Đơn hàng &amp; Trả hàng</h1>
     </div>
     <div class="page-actions">
-        <a class="btn btn-primary" href="/pos">+ Tạo đơn bán POS</a>
+        <a class="btn btn-primary" href="/pos">
+            <span class="hide-mobile">+ Tạo đơn bán</span>
+            <span class="show-mobile-only">+ Tạo đơn</span>
+        </a>
     </div>
 </div>
 
@@ -26,7 +29,7 @@
             <div class="text-xs text-muted">@_bannerDetail</div>
         </div>
         <div class="flex items-center gap-2">
-            <a class="btn btn-outline btn-sm" href="/pos">+ Tiếp tục bán hàng POS</a>
+            <a class="btn btn-outline btn-sm" href="/pos">+ Tiếp tục bán hàng</a>
             <button type="button" class="btn btn-ghost btn-sm" @onclick="() => _bannerTitle = null">✕</button>
         </div>
     </div>
@@ -34,64 +37,79 @@
 
 <!-- Filter Bar -->
 <div class="filter-bar">
-    <div class="filter-search">
-        <span id="ord-search-icon"><KiotIcon Name="search" Size="16" /></span>
-        <input class="input"
-               id="ord-search"
-               placeholder="Tìm mã đơn (DH-...), tên khách không dấu..."
-               value="@_search"
-               @oninput="OnSearchChangedAsync" />
+    <div class="m-filter-search-row">
+        <div class="filter-search">
+            <span id="ord-search-icon"><KiotIcon Name="search" Size="16" /></span>
+            <input class="input"
+                   id="ord-search"
+                   placeholder="Tìm mã đơn, tên khách không dấu..."
+                   value="@_search"
+                   @oninput="OnSearchChangedAsync" />
+        </div>
+        <button type="button"
+                class="btn @(_showMobileFilters || MobileFilterCount > 0 ? "btn-soft" : "btn-outline") show-mobile-only filter-toggle-btn"
+                id="ord-mobile-filter-btn"
+                @onclick="() => _showMobileFilters = !_showMobileFilters">
+            <KiotIcon Name="sliders" Size="15" />
+            <span>Lọc</span>
+            @if (MobileFilterCount > 0)
+            {
+                <span class="filter-count-pill">@MobileFilterCount</span>
+            }
+        </button>
     </div>
-    <select class="select hide-mobile" id="ord-group" style="width:170px;" @onchange="OnGroupChangedAsync">
-        <option value="">Tất cả nhóm khách</option>
-        @foreach (var g in _customerGroups)
-        {
-            <option value="@g.Id" selected="@(_groupId == g.Id)">@g.Name</option>
-        }
-    </select>
-    <select class="select" id="ord-status" style="width:170px;" @onchange="OnStatusChangedAsync">
-        <option value="ALL" selected="@(_status == "ALL")">Tất cả trạng thái</option>
-        <option value="@DocumentStatuses.Draft" selected="@(_status == DocumentStatuses.Draft)">Nháp</option>
-        <option value="@DocumentStatuses.Confirmed" selected="@(_status == DocumentStatuses.Confirmed)">Đang giữ hàng</option>
-        <option value="@DocumentStatuses.Completed" selected="@(_status == DocumentStatuses.Completed)">Hoàn thành</option>
-        <option value="@DocumentStatuses.Cancelled" selected="@(_status == DocumentStatuses.Cancelled)">Đã hủy</option>
-    </select>
-    <select class="select hide-mobile" id="ord-pay" style="width:165px;" @onchange="OnPaymentFilterChangedAsync">
-        <option value="ALL" selected="@(_paymentFilter == "ALL")">Mọi thanh toán</option>
-        <option value="PAID" selected="@(_paymentFilter == "PAID")">Đã trả đủ</option>
-        <option value="DEBT" selected="@(_paymentFilter == "DEBT")">Còn nợ / Đặt cọc</option>
-        <option value="OVERDUE" selected="@(_paymentFilter == "OVERDUE")">Quá hạn</option>
-    </select>
-    <select class="select" id="ord-date-preset" style="width:145px;" value="@_datePreset" @onchange="OnDatePresetChangedAsync">
-        <option value="ALL">Mọi ngày</option>
-        <option value="TODAY">Hôm nay</option>
-        <option value="7D">7 ngày qua</option>
-        <option value="MONTH">Tháng này</option>
-        <option value="CUSTOM">Tùy chọn ngày</option>
-    </select>
-    <div class="@(_datePreset == "CUSTOM" ? "" : "hide-mobile")" style="display:inline-flex;align-items:center;gap:6px;">
-        <input type="date"
-               class="input"
-               id="ord-date-from"
-               title="Từ ngày"
-               aria-label="Từ ngày"
-               style="width:142px;"
-               value="@(_fromDate?.ToString("yyyy-MM-dd") ?? "")"
-               @onchange="OnFromDateChangedAsync" />
-        <span class="text-xs text-muted">→</span>
-        <input type="date"
-               class="input"
-               id="ord-date-to"
-               title="Đến ngày"
-               aria-label="Đến ngày"
-               style="width:142px;"
-               value="@(_toDate?.ToString("yyyy-MM-dd") ?? "")"
-               @onchange="OnToDateChangedAsync" />
+    <div class="m-filter-collapsible @(_showMobileFilters ? "open" : "")">
+        <select class="select" id="ord-group" style="width:170px;" @onchange="OnGroupChangedAsync">
+            <option value="">Tất cả nhóm khách</option>
+            @foreach (var g in _customerGroups)
+            {
+                <option value="@g.Id" selected="@(_groupId == g.Id)">@g.Name</option>
+            }
+        </select>
+        <select class="select" id="ord-status" style="width:170px;" @onchange="OnStatusChangedAsync">
+            <option value="ALL" selected="@(_status == "ALL")">Tất cả trạng thái</option>
+            <option value="@DocumentStatuses.Draft" selected="@(_status == DocumentStatuses.Draft)">Nháp</option>
+            <option value="@DocumentStatuses.Confirmed" selected="@(_status == DocumentStatuses.Confirmed)">Đang giữ hàng</option>
+            <option value="@DocumentStatuses.Completed" selected="@(_status == DocumentStatuses.Completed)">Hoàn thành</option>
+            <option value="@DocumentStatuses.Cancelled" selected="@(_status == DocumentStatuses.Cancelled)">Đã hủy</option>
+        </select>
+        <select class="select" id="ord-pay" style="width:165px;" @onchange="OnPaymentFilterChangedAsync">
+            <option value="ALL" selected="@(_paymentFilter == "ALL")">Mọi thanh toán</option>
+            <option value="PAID" selected="@(_paymentFilter == "PAID")">Đã trả đủ</option>
+            <option value="DEBT" selected="@(_paymentFilter == "DEBT")">Còn nợ / Đặt cọc</option>
+            <option value="OVERDUE" selected="@(_paymentFilter == "OVERDUE")">Quá hạn</option>
+        </select>
+        <select class="select" id="ord-date-preset" style="width:145px;" value="@_datePreset" @onchange="OnDatePresetChangedAsync">
+            <option value="ALL">Mọi ngày</option>
+            <option value="TODAY">Hôm nay</option>
+            <option value="7D">7 ngày qua</option>
+            <option value="MONTH">Tháng này</option>
+            <option value="CUSTOM">Tùy chọn ngày</option>
+        </select>
+        <div class="m-filter-full @(_datePreset == "CUSTOM" ? "" : "hide-mobile")">
+            <input type="date"
+                   class="input"
+                   id="ord-date-from"
+                   title="Từ ngày"
+                   aria-label="Từ ngày"
+                   style="width:142px;"
+                   value="@(_fromDate?.ToString("yyyy-MM-dd") ?? "")"
+                   @onchange="OnFromDateChangedAsync" />
+            <span class="text-xs text-muted">→</span>
+            <input type="date"
+                   class="input"
+                   id="ord-date-to"
+                   title="Đến ngày"
+                   aria-label="Đến ngày"
+                   style="width:142px;"
+                   value="@(_toDate?.ToString("yyyy-MM-dd") ?? "")"
+                   @onchange="OnToDateChangedAsync" />
+        </div>
     </div>
 </div>
 
 <!-- Summary Bar -->
-<div class="grid-4 mb-4">
+<div class="grid-4 compact-kpi-grid mb-4">
     <div class="kpi-card">
         <div class="kpi-label">Tổng số đơn</div>
         <div class="kpi-value" id="stat-ord-count">@_list.TotalCount</div>
@@ -111,6 +129,7 @@
 </div>
 
 <div class="card">
+    <div class="desktop-table-view">
     <div class="table-wrap">
         <table class="data-table">
             <thead>
@@ -150,7 +169,7 @@
                                 <div class="text-xs text-muted hide-mobile">@o.CustomerGroupName</div>
                                 @if (o.IsCreditOverride)
                                 {
-                                    <span class="badge badge-red">Đã duyệt ngoại lệ nợ</span>
+                                    <span class="badge badge-red">Đã cho lấy tiếp dù vượt nợ</span>
                                 }
                                 @if (o.HasReturn)
                                 {
@@ -161,14 +180,14 @@
                                 @RenderStatusBadge(o.Status)
                                 @if (o.IsOverdue)
                                 {
-                                    <span class="badge badge-red">Quá hạn @o.OverdueDays d</span>
+                                    <span class="badge badge-red">Quá hạn @o.OverdueDays ngày</span>
                                 }
                             </td>
                             <td class="text-right font-bold">
                                 @FormatHelpers.Vnd(o.OrderTotal)
                                 @if (o.CreditUsedAmount > 0m)
                                 {
-                                    <div class="text-xs text-green">Cấn trừ: -@FormatHelpers.Vnd(o.CreditUsedAmount)</div>
+                                    <div class="text-xs text-green">Trừ hàng trả: -@FormatHelpers.Vnd(o.CreditUsedAmount)</div>
                                 }
                             </td>
                             <td class="text-right hide-mobile">
@@ -199,6 +218,80 @@
             </tbody>
         </table>
     </div>
+    </div>
+    <div class="mobile-card-list">
+        @if (_list.Orders.Count == 0)
+        {
+            <div class="m-empty-state">
+                Không có đơn hàng nào khớp điều kiện lọc.
+            </div>
+        }
+        else
+        {
+            @foreach (var o in _list.Orders)
+            {
+                var isHi = !string.IsNullOrEmpty(_highlightKey)
+                           && (string.Equals(o.Code, _highlightKey, StringComparison.OrdinalIgnoreCase)
+                               || o.Id.ToString() == _highlightKey);
+
+                <article class="m-item-card m-card-clickable @(isHi ? "row-highlight-saved" : "")"
+                         @onclick="() => OpenDrawerAsync(o.Id)">
+                    <div class="m-card-title-row">
+                        <div class="m-card-inline">
+                            <span class="m-card-title">@o.Code</span>
+                            @RenderStatusBadge(o.Status)
+                        </div>
+                        <span class="m-card-amount">@FormatHelpers.Vnd(o.OrderTotal)</span>
+                    </div>
+                    <div class="m-card-sub-split">
+                        <span class="font-semibold" style="color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">@o.CustomerName</span>
+                        <span class="text-xs text-muted" style="flex-shrink:0;">@VietnamClock.FormatDateTime(o.OrderDate)</span>
+                    </div>
+                    <div class="m-card-metrics">
+                        @if (o.RemainingDebt > 0m)
+                        {
+                            <span class="text-xs">Thu <strong class="text-green">@FormatHelpers.VndCompact(o.PaidAmount)</strong> • <strong class="text-red">Nợ @FormatHelpers.VndCompact(o.RemainingDebt)</strong></span>
+                        }
+                        else if (o.Status == DocumentStatuses.Completed)
+                        {
+                            <span class="text-xs text-green font-semibold">Đã trả đủ</span>
+                        }
+                        else
+                        {
+                            <span class="text-xs text-muted">Đã thu @FormatHelpers.VndCompact(o.PaidAmount)</span>
+                        }
+                        @if (o.CreditUsedAmount > 0m)
+                        {
+                            <span class="badge badge-green m-pill-xs">Trừ trả -@FormatHelpers.VndCompact(o.CreditUsedAmount)</span>
+                        }
+                        @if (o.IsOverdue)
+                        {
+                            <span class="badge badge-red m-pill-xs">Quá hạn @o.OverdueDays ngày</span>
+                        }
+                        @if (o.IsCreditOverride)
+                        {
+                            <span class="badge badge-red m-pill-xs">Vượt nợ</span>
+                        }
+                        @if (o.HasReturn)
+                        {
+                            <span class="badge badge-amber m-pill-xs">Có trả hàng</span>
+                        }
+                    </div>
+                    <div class="m-card-actions" @onclick:stopPropagation="true">
+                        <div class="m-card-hint">@o.CustomerGroupName</div>
+                        <div class="m-card-btn-group">
+                            <button type="button" class="btn btn-outline btn-sm" @onclick="() => OpenDrawerAsync(o.Id)">Chi tiết</button>
+                            @if (o.Status == DocumentStatuses.Completed)
+                            {
+                                <button type="button" class="btn btn-soft btn-sm" @onclick="() => OpenInvoiceAsync(o.Id)">PDF / In</button>
+                                <button type="button" class="btn btn-danger-outline btn-sm" @onclick="() => OpenSalesReturnModalAsync(o.Id)">Trả hàng</button>
+                            }
+                        </div>
+                    </div>
+                </article>
+            }
+        }
+    </div>
 </div>
 
 <!-- Order Detail Drawer -->
@@ -225,7 +318,7 @@
                     <div class="text-right">
                         @if (_drawerOrder.Status == DocumentStatuses.Completed)
                         {
-                            <div class="text-xs text-muted">Giá vốn: @FormatHelpers.Vnd(_drawerOrder.CogsTotal) • Lãi gộp đơn</div>
+                            <div class="text-xs text-muted">Tiền vốn: @FormatHelpers.Vnd(_drawerOrder.CogsTotal) • Lời đơn hàng</div>
                             <strong class="text-green">@FormatHelpers.Vnd(_drawerOrder.GrossProfit)</strong>
                         }
                         else
@@ -239,7 +332,7 @@
                 @if (_drawerOrder.IsCreditOverride)
                 {
                     <div class="alert alert-red mb-3">
-                        <strong>Vết duyệt ngoại lệ nợ:</strong> @(_drawerOrder.CreditOverrideNote ?? "Chủ shop đồng ý cho lấy tiếp")
+                        <strong>Ghi chú cho lấy tiếp dù vượt nợ:</strong> @(_drawerOrder.CreditOverrideNote ?? "Chủ cửa hàng đồng ý cho lấy tiếp")
                     </div>
                 }
 
@@ -249,7 +342,7 @@
                         <thead>
                             <tr>
                                 <th>Sản phẩm</th>
-                                <th>SL</th>
+                                <th>Số lượng</th>
                                 <th class="text-right">Đơn giá</th>
                                 <th class="text-right">Thành tiền</th>
                             </tr>
@@ -264,7 +357,7 @@
                                             @it.RuleLabel
                                             @if (_drawerOrder.Status == DocumentStatuses.Completed)
                                             {
-                                                <span> • Vốn BQ: @FormatHelpers.Vnd(it.CostPriceSnapshot)/ĐVCS</span>
+                                                <span> • Giá vốn TB: @FormatHelpers.Vnd(it.CostPriceSnapshot)/@it.UomName</span>
                                             }
                                         </div>
                                     </td>
@@ -285,14 +378,14 @@
                     @if (_drawerOrder.OrderDiscountAmount > 0m)
                     {
                         <div class="flex justify-between text-sm mb-1">
-                            <span>Chiết khấu đơn:</span>
+                            <span>Giảm giá đơn:</span>
                             <strong>-@FormatHelpers.Vnd(_drawerOrder.OrderDiscountAmount)</strong>
                         </div>
                     }
                     @if (_drawerOrder.CreditUsedAmount > 0m)
                     {
                         <div class="flex justify-between text-sm text-green mb-1">
-                            <span>Cấn trừ tiền trả hàng:</span>
+                            <span>Trừ tiền hàng trả:</span>
                             <strong>-@FormatHelpers.Vnd(_drawerOrder.CreditUsedAmount)</strong>
                         </div>
                     }
@@ -340,8 +433,8 @@
                 @if (_drawerOrder.Status == DocumentStatuses.Draft)
                 {
                     <button type="button" class="btn btn-danger-outline" disabled="@_isBusy" @onclick="() => _deleteDraftConfirmOpen = true">Xóa nháp</button>
-                    <a class="btn btn-outline" href="/pos/@_drawerOrder.Id">Sửa tại POS</a>
-                    <button type="button" class="btn btn-soft" disabled="@_isBusy" @onclick="() => ConfirmDraftFromDrawerAsync(false)">Xác nhận giữ hàng</button>
+                    <a class="btn btn-outline" href="/pos/@_drawerOrder.Id">Sửa đơn</a>
+                    <button type="button" class="btn btn-soft" disabled="@_isBusy" @onclick="RequestConfirmDraftHold">Xác nhận giữ hàng</button>
                     <button type="button" class="btn btn-primary" disabled="@_isBusy" @onclick="OpenCompleteModalFromDrawer">Hoàn thành đơn</button>
                 }
                 else if (_drawerOrder.Status == DocumentStatuses.Confirmed)
@@ -367,7 +460,7 @@
 <!-- Delete Draft Confirm -->
 <ConfirmModal Visible="@_deleteDraftConfirmOpen"
               Title="@($"Xóa đơn nháp {_drawerOrder?.Code}?")"
-              Message="Đơn nháp chưa trừ tồn kho và sẽ bị xóa khỏi hệ thống."
+              Message="Đơn nháp chưa trừ tồn kho và sẽ bị xóa."
               ConfirmText="Xóa nháp"
               Tone="danger"
               IsBusy="@_isBusy"
@@ -398,7 +491,7 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline" @onclick="() => _depositModalOpen = false">Hủy</button>
-                <button type="button" class="btn btn-primary" disabled="@_isBusy" @onclick="SubmitDepositAsync">Xác nhận thu cọc</button>
+                <button type="button" class="btn btn-primary" disabled="@_isBusy" @onclick="RequestSubmitDepositAsync">Xác nhận thu cọc</button>
             </div>
         </div>
     </div>
@@ -439,7 +532,7 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline" @onclick="() => _completeModalOpen = false">Hủy</button>
-                <button type="button" class="btn btn-primary" disabled="@_isBusy" @onclick="() => SubmitCompleteExistingAsync(false)">
+                <button type="button" class="btn btn-primary" disabled="@_isBusy" @onclick="RequestCompleteExisting">
                     Xuất kho Hoàn thành
                 </button>
             </div>
@@ -453,7 +546,7 @@
     <div class="modal-backdrop open" @onclick="() => _overrideModalOpen = false">
         <div class="modal" @onclick:stopPropagation="true">
             <div class="modal-header" style="background:#fef2f2;border-bottom-color:#fecaca;">
-                <h3 class="modal-title text-red">Cảnh báo Công nợ — Chặn mặc định</h3>
+                <h3 class="modal-title text-red">Cảnh báo vượt nợ</h3>
                 <button type="button" class="btn btn-ghost btn-sm" @onclick="() => _overrideModalOpen = false">✕</button>
             </div>
             <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
@@ -461,9 +554,9 @@
                 <div style="border:1px solid #fecaca;border-radius:10px;padding:12px;background:#fff;">
                     <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-weight:600;">
                         <input type="checkbox" @bind="_overrideConfirmed" style="margin-top:3px;accent-color:#dc2626;" />
-                        <span>Chủ shop đồng ý cho lấy tiếp (ghi nhận vết ngoại lệ lên đơn)</span>
+                        <span>Chủ cửa hàng đồng ý cho lấy tiếp</span>
                     </label>
-                    <input class="input mt-2" maxlength="500" placeholder="Lý do ngoại lệ..." @bind="_overrideNote" />
+                    <input class="input mt-2" maxlength="500" placeholder="Ghi chú lý do..." @bind="_overrideNote" />
                 </div>
             </div>
             <div class="modal-footer">
@@ -472,7 +565,7 @@
                         class="btn btn-danger"
                         disabled="@(!_overrideConfirmed || _isBusy)"
                         @onclick="ProceedCompleteWithOverrideAsync">
-                    Duyệt ngoại lệ &amp; Xuất kho
+                    Đồng ý &amp; Xuất kho
                 </button>
             </div>
         </div>
@@ -490,7 +583,7 @@
             </div>
             <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
                 <p style="margin:0;">
-                    Thao tác này sẽ <strong>nhả toàn bộ hàng đang giữ</strong> về tồn khả dụng
+                    Thao tác này sẽ <strong>trả lại toàn bộ hàng đang giữ</strong> về kho để bán tiếp
                     @if (_drawerOrder.PaidAmount > 0m)
                     {
                         <span> và <strong>hoàn trả tiền cọc @FormatHelpers.Vnd(_drawerOrder.PaidAmount)</strong>.</span>
@@ -541,10 +634,10 @@
                         <thead>
                             <tr>
                                 <th>Sản phẩm</th>
-                                <th>ĐVT trả</th>
+                                <th>Đơn vị trả</th>
                                 <th class="text-right">Còn trả được</th>
-                                <th class="text-right">Đơn giá hoàn</th>
-                                <th class="text-right">SL trả</th>
+                                <th class="text-right">Giá hoàn lại</th>
+                                <th class="text-right">Số lượng trả</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -626,7 +719,7 @@
                                    name="sr-mode"
                                    checked="@(_srRefundMode == SalesReturnRefundModes.OffsetAr)"
                                    @onchange='() => _srRefundMode = SalesReturnRefundModes.OffsetAr' />
-                            <span><strong>Cấn trừ thẳng vào công nợ</strong></span>
+                            <span><strong>Trừ thẳng vào nợ cũ</strong></span>
                         </label>
                         @if (!_returnOrder.IsRetail)
                         {
@@ -635,7 +728,7 @@
                                        name="sr-mode"
                                        checked="@(_srRefundMode == SalesReturnRefundModes.CustomerCredit)"
                                        @onchange='() => _srRefundMode = SalesReturnRefundModes.CustomerCredit' />
-                                <span><strong>Giữ làm tiền cấn trừ đơn giao mới</strong></span>
+                                <span><strong>Giữ tiền lại để trừ vào đơn sau</strong></span>
                             </label>
                         }
                         <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
@@ -664,13 +757,21 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline" @onclick="() => _returnModalOpen = false">Hủy</button>
-                <button type="button" class="btn btn-primary" id="sr-confirm-btn" disabled="@_isBusy" @onclick="SubmitSalesReturnAsync">
+                <button type="button" class="btn btn-primary" id="sr-confirm-btn" disabled="@_isBusy" @onclick="RequestSalesReturnAsync">
                     Hoàn thành Trả hàng &amp; Nhập lại kho
                 </button>
             </div>
         </div>
     </div>
 }
+
+<ConfirmModal Visible="@_actionConfirmVisible"
+              Title="@_actionConfirmTitle"
+              Message="@_actionConfirmMessage"
+              ConfirmText="@_actionConfirmText"
+              IsBusy="@_isBusy"
+              OnConfirm="ExecutePendingOrderActionAsync"
+              OnCancel="() => { if (!_isBusy) _actionConfirmVisible = false; }" />
 
 <InvoicePreviewModal @ref="_invoiceModal" ShowOrdersLink="false" />
 
@@ -699,6 +800,11 @@
 
     private OrderDetailDto? _drawerOrder;
     private bool _deleteDraftConfirmOpen;
+    private bool _actionConfirmVisible;
+    private string _actionConfirmTitle = string.Empty;
+    private string _actionConfirmMessage = string.Empty;
+    private string _actionConfirmText = "Xác nhận";
+    private Func<Task>? _pendingOrderAction;
     private bool _depositModalOpen;
     private bool _completeModalOpen;
     private DateOnly? _completeDueDate;
@@ -718,14 +824,23 @@
     private long _srRefundWalletId;
     private string? _srNote;
 
+    private bool _showMobileFilters;
+    private int MobileFilterCount =>
+        (_groupId.HasValue ? 1 : 0)
+        + (_status != "ALL" ? 1 : 0)
+        + (_paymentFilter != "ALL" ? 1 : 0)
+        + (_datePreset != "ALL" ? 1 : 0);
+
     private string? _handledHighlightQuery;
     private long? _handledOpenQuery;
     private bool _disposed;
+    private readonly SearchDebouncer _searchDebouncer = new(250);
     private readonly FormValidationState _vDeposit = new();
     private readonly FormValidationState _vReturn = new();
 
     protected override async Task OnInitializedAsync()
     {
+        using var _ = ShellNotifier.TrackPageLoad();
         ShellNotifier.EscapePressed += OnEscapePressed;
         try
         {
@@ -739,13 +854,14 @@
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Không thể tải danh sách đơn hàng: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể tải danh sách đơn hàng."), "error");
         }
     }
 
     public void Dispose()
     {
         _disposed = true;
+        _searchDebouncer.Dispose();
         ShellNotifier.EscapePressed -= OnEscapePressed;
     }
 
@@ -753,7 +869,8 @@
     {
         if (_disposed || _isBusy) return;
         var changed = false;
-        if (_deleteDraftConfirmOpen) { _deleteDraftConfirmOpen = false; changed = true; }
+        if (_actionConfirmVisible) { _actionConfirmVisible = false; changed = true; }
+        else if (_deleteDraftConfirmOpen) { _deleteDraftConfirmOpen = false; changed = true; }
         else if (_overrideModalOpen) { _overrideModalOpen = false; changed = true; }
         else if (_depositModalOpen) { _depositModalOpen = false; changed = true; }
         else if (_completeModalOpen) { _completeModalOpen = false; changed = true; }
@@ -772,7 +889,7 @@
             {
                 _highlightKey = HighlightQuery;
                 _bannerTone = "green";
-                _bannerTitle = $"Đang hiển thị đơn hàng {HighlightQuery} vừa lưu từ POS!";
+                _bannerTitle = $"Đang xem đơn hàng {HighlightQuery} vừa lưu!";
                 _bannerDetail = "Dòng đơn hàng vừa tạo/cập nhật được tô sáng xanh trong bảng bên dưới.";
             }
         }
@@ -782,6 +899,7 @@
             _handledOpenQuery = OpenQuery;
             if (OpenQuery.HasValue && OpenQuery.Value > 0)
             {
+                using var _ = ShellNotifier.TrackPageLoad();
                 await OpenDrawerAsync(OpenQuery.Value);
             }
         }
@@ -789,26 +907,35 @@
 
     private async Task ReloadOrdersAsync()
     {
+        var ct = _searchDebouncer.BeginImmediate(out var seq);
+        await ReloadOrdersCoreAsync(seq, ct);
+    }
+
+    private async Task ReloadOrdersCoreAsync(long seq, CancellationToken ct)
+    {
         try
         {
-            _list = await SalesService.GetOrdersAsync(new OrderListFilter(
+            var res = await SalesService.GetOrdersAsync(new OrderListFilter(
                 Search: _search,
                 CustomerGroupId: _groupId,
                 Status: _status,
                 PaymentStatus: _paymentFilter,
                 FromDate: _fromDate,
-                ToDate: _toDate));
+                ToDate: _toDate), ct);
+            if (_searchDebouncer.IsCurrent(seq) && !_disposed)
+                _list = res;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            ShellNotifier.ShowToast($"Lỗi tải danh sách đơn hàng: {ex.Message}", "error");
+            if (_searchDebouncer.IsCurrent(seq) && !_disposed)
+                ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể tải danh sách đơn hàng."), "error");
         }
     }
 
     private async Task OnSearchChangedAsync(ChangeEventArgs e)
     {
         _search = e.Value?.ToString() ?? string.Empty;
-        await ReloadOrdersAsync();
+        await _searchDebouncer.DebounceAsync(async (seq, ct) => await ReloadOrdersCoreAsync(seq, ct));
     }
 
     private async Task OnGroupChangedAsync(ChangeEventArgs e)
@@ -883,7 +1010,7 @@
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Không thể mở chi tiết đơn hàng: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể mở chi tiết đơn hàng."), "error");
         }
     }
 
@@ -918,12 +1045,112 @@
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Lỗi xóa đơn nháp: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể xóa đơn nháp."), "error");
         }
         finally
         {
             _isBusy = false;
         }
+    }
+
+    private void RequestConfirmDraftHold()
+    {
+        if (_isBusy || _drawerOrder is null) return;
+        _actionConfirmTitle = $"Xác nhận giữ hàng đơn {_drawerOrder.Code}?";
+        _actionConfirmMessage = $"Đơn tổng {FormatHelpers.Vnd(_drawerOrder.OrderTotal)} sẽ chuyển sang Đang giữ hàng và giữ chỗ trong kho.";
+        _actionConfirmText = "Xác nhận giữ hàng";
+        _pendingOrderAction = () => ConfirmDraftFromDrawerAsync(false);
+        _actionConfirmVisible = true;
+    }
+
+    private async Task RequestSubmitDepositAsync()
+    {
+        if (_isBusy || _drawerOrder is null) return;
+        _vDeposit.Clear();
+        var inputs = _modalPayments
+            .Where(p => p.FundAccountId > 0 && p.Amount > 0m)
+            .Select(p => new WalletPaymentInput(p.FundAccountId, p.Amount))
+            .ToList();
+        if (inputs.Count == 0 || inputs.Sum(x => x.Amount) <= 0m)
+        {
+            _vDeposit.Set("ord-dep-amt", "Vui lòng nhập số tiền đặt cọc lớn hơn 0đ.");
+            await FocusFirstErrorAsync(_vDeposit);
+            ShellNotifier.ShowToast("Vui lòng nhập số tiền đặt cọc lớn hơn 0đ!", "error");
+            return;
+        }
+
+        var sum = inputs.Sum(x => x.Amount);
+        _actionConfirmTitle = "Xác nhận thu thêm tiền cọc?";
+        _actionConfirmMessage = $"Thu thêm {FormatHelpers.Vnd(sum)} cho đơn {_drawerOrder.Code} và cộng vào Sổ quỹ.";
+        _actionConfirmText = "Xác nhận thu cọc";
+        _pendingOrderAction = SubmitDepositAsync;
+        _actionConfirmVisible = true;
+    }
+
+    private void RequestCompleteExisting()
+    {
+        if (_isBusy || _drawerOrder is null) return;
+        var paySum = _modalPayments.Where(p => p.FundAccountId > 0 && p.Amount > 0m).Sum(p => MoneyMath.RoundVnd(p.Amount));
+        var remAfter = Math.Max(0m, _drawerOrder.RemainingDebt - paySum);
+        _actionConfirmTitle = $"Xuất kho & hoàn thành đơn {_drawerOrder.Code}?";
+        _actionConfirmMessage = $"Thu thêm: {FormatHelpers.Vnd(paySum)} • Ghi nợ còn lại: {FormatHelpers.Vnd(remAfter)}.\nBạn có chắc chắn muốn xuất kho và hoàn thành đơn này?";
+        _actionConfirmText = "Xuất kho Hoàn thành";
+        _pendingOrderAction = () => SubmitCompleteExistingAsync(false);
+        _actionConfirmVisible = true;
+    }
+
+    private async Task RequestSalesReturnAsync()
+    {
+        if (_isBusy || _returnOrder is null) return;
+        _vReturn.Clear();
+
+        for (var i = 0; i < _returnRows.Count; i++)
+        {
+            var r = _returnRows[i];
+            if (r.ReturnUnitPrice < 0m)
+                _vReturn.Set($"sr-price-{i}", "Giá hoàn lại không được âm.");
+            if (r.Qty < 0m)
+            {
+                _vReturn.Set($"sr-qty-{i}", "Số lượng trả không được âm.");
+            }
+            else if (r.Qty > 0m)
+            {
+                var selUom = r.Uoms.FirstOrDefault(u => u.Id == r.UomId) ?? r.Uoms.FirstOrDefault();
+                var factor = selUom?.Factor ?? 1m;
+                if (MoneyMath.RoundQty(r.Qty * factor) > r.RemainingReturnableBaseQty + 0.0001m)
+                    _vReturn.Set($"sr-qty-{i}", "Vượt quá số lượng còn trả được.");
+            }
+        }
+
+        var selectedItems = _returnRows
+            .Where(r => r.Qty > 0m)
+            .Select(r => new SalesReturnItemInput(r.SalesOrderItemId, r.UomId, r.Qty, r.ReturnUnitPrice))
+            .ToList();
+
+        if (selectedItems.Count == 0 && _returnRows.Count > 0 && !_vReturn.HasErrors)
+            _vReturn.Set("sr-qty-0", "Nhập số lượng trả lớn hơn 0.");
+
+        if (_vReturn.HasErrors || selectedItems.Count == 0)
+        {
+            await FocusFirstErrorAsync(_vReturn);
+            ShellNotifier.ShowToast(_vReturn.FirstErrorMessage ?? "Vui lòng nhập số lượng trả lớn hơn 0!", "error");
+            return;
+        }
+
+        var totalReturn = selectedItems.Sum(i => MoneyMath.RoundVnd(i.Qty * i.ReturnUnitPrice));
+        _actionConfirmTitle = $"Xác nhận hoàn thành trả hàng đơn {_returnOrder.Code}?";
+        _actionConfirmMessage = $"Nhập lại kho {selectedItems.Count} dòng hàng, tổng giá trị {FormatHelpers.Vnd(totalReturn)}.\nBạn có chắc chắn muốn hoàn tất phiếu trả hàng này?";
+        _actionConfirmText = "Hoàn thành Trả hàng";
+        _pendingOrderAction = SubmitSalesReturnAsync;
+        _actionConfirmVisible = true;
+    }
+
+    private async Task ExecutePendingOrderActionAsync()
+    {
+        if (_isBusy) return;
+        _actionConfirmVisible = false;
+        if (_pendingOrderAction is not null)
+            await _pendingOrderAction();
     }
 
     private async Task ConfirmDraftFromDrawerAsync(bool isOverride = false)
@@ -975,11 +1202,11 @@
             await ReloadOrdersAsync();
             await OpenDrawerAsync(d.Id);
             ShellNotifier.NotifyShellContextChanged();
-            ShellNotifier.ShowToast($"Đã chuyển {d.Code} sang Giữ hàng & khóa tồn kho.");
+            ShellNotifier.ShowToast($"Đã chuyển {d.Code} sang Giữ hàng.");
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Lỗi giữ hàng: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể giữ hàng."), "error");
         }
         finally
         {
@@ -1037,7 +1264,7 @@
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Lỗi thu thêm cọc: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể thu thêm cọc."), "error");
         }
         finally
         {
@@ -1095,7 +1322,7 @@
             _highlightKey = _drawerOrder.Code;
             _bannerTone = "green";
             _bannerTitle = $"Đã xuất kho hoàn thành đơn {_drawerOrder.Code}!";
-            _bannerDetail = "Tồn kho thực tế, Sổ quỹ và công nợ khách hàng đã được cập nhật tự động.";
+            _bannerDetail = "Tồn kho, Sổ quỹ và sổ nợ khách hàng đã được cập nhật.";
             await ReloadOrdersAsync();
             await OpenDrawerAsync(_drawerOrder.Id);
             ShellNotifier.NotifyShellContextChanged();
@@ -1103,7 +1330,7 @@
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Lỗi hoàn thành đơn: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể hoàn thành đơn."), "error");
         }
         finally
         {
@@ -1147,14 +1374,14 @@
             _highlightKey = code;
             _bannerTone = "amber";
             _bannerTitle = $"Đã hủy đơn giữ hàng {code}!";
-            _bannerDetail = "Hàng giữ chỗ đã được mở khóa lại vào tồn khả dụng.";
+            _bannerDetail = "Hàng đang giữ đã được trả lại kho để bán tiếp.";
             await ReloadOrdersAsync();
             ShellNotifier.NotifyShellContextChanged();
-            ShellNotifier.ShowToast("Đã hủy đơn giữ hàng & nhả tồn kho.", "warning");
+            ShellNotifier.ShowToast("Đã hủy đơn giữ hàng & trả hàng về kho.", "warning");
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Lỗi hủy đơn giữ hàng: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể hủy đơn giữ hàng."), "error");
         }
         finally
         {
@@ -1202,7 +1429,7 @@
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Không thể mở phiếu trả hàng: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể mở phiếu trả hàng."), "error");
         }
     }
 
@@ -1224,7 +1451,7 @@
         {
             var r = _returnRows[i];
             if (r.ReturnUnitPrice < 0m)
-                _vReturn.Set($"sr-price-{i}", "Đơn giá hoàn không được âm.");
+                _vReturn.Set($"sr-price-{i}", "Giá hoàn lại không được âm.");
             if (r.Qty < 0m)
             {
                 _vReturn.Set($"sr-qty-{i}", "Số lượng trả không được âm.");
@@ -1234,7 +1461,7 @@
                 var selUom = r.Uoms.FirstOrDefault(u => u.Id == r.UomId) ?? r.Uoms.FirstOrDefault();
                 var factor = selUom?.Factor ?? 1m;
                 if (MoneyMath.RoundQty(r.Qty * factor) > r.RemainingReturnableBaseQty + 0.0001m)
-                    _vReturn.Set($"sr-qty-{i}", $"Vượt quá SL còn có thể trả.");
+                    _vReturn.Set($"sr-qty-{i}", "Vượt quá số lượng còn trả được.");
             }
         }
 
@@ -1245,7 +1472,7 @@
 
         if (selectedItems.Count == 0 && _returnRows.Count > 0 && !_vReturn.HasErrors)
         {
-            _vReturn.Set("sr-qty-0", "Nhập SL trả > 0.");
+            _vReturn.Set("sr-qty-0", "Nhập số lượng trả lớn hơn 0.");
         }
 
         if (_vReturn.HasErrors || selectedItems.Count == 0)
@@ -1283,11 +1510,11 @@
             _highlightKey = _returnOrder.Code;
             var modeText = _srRefundMode switch
             {
-                SalesReturnRefundModes.CustomerCredit => "đã giữ làm tiền cấn trừ đơn mới",
-                SalesReturnRefundModes.Refund => "đã chi hoàn tiền từ Sổ quỹ",
+                SalesReturnRefundModes.CustomerCredit => "đã giữ tiền lại để trừ cho đơn mới",
+                SalesReturnRefundModes.Refund => "đã hoàn tiền từ Sổ quỹ",
                 _ => res.Data.CreditAddedAmount > 0m
-                    ? $"đã cấn trừ nợ {FormatHelpers.Vnd(res.Data.ArOffsetAmount)} & giữ cấn trừ {FormatHelpers.Vnd(res.Data.CreditAddedAmount)}"
-                    : "đã cấn trừ vào công nợ"
+                    ? $"đã trừ nợ {FormatHelpers.Vnd(res.Data.ArOffsetAmount)} & giữ trừ đơn sau {FormatHelpers.Vnd(res.Data.CreditAddedAmount)}"
+                    : "đã trừ vào nợ cũ"
             };
             _bannerTone = "green";
             _bannerTitle = $"Hoàn tất Khách trả hàng {res.Data.Code} ({FormatHelpers.Vnd(res.Data.TotalReturnAmount)}) cho đơn {_returnOrder.Code}!";
@@ -1298,7 +1525,7 @@
         }
         catch (Exception ex)
         {
-            ShellNotifier.ShowToast($"Lỗi hoàn tất trả hàng: {ex.Message}", "error");
+            ShellNotifier.ShowToast(UiTextHelpers.FriendlyError(ex, "Không thể hoàn tất trả hàng."), "error");
         }
         finally
         {

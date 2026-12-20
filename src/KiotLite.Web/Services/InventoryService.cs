@@ -106,17 +106,112 @@ public sealed record GlobalSearchResult(
     IReadOnlyList<GlobalSearchCustomerHit> Customers,
     IReadOnlyList<GlobalSearchOrderHit> Orders);
 
+public sealed record BulkCreateProductItemInput(
+    string? Sku,
+    string Name,
+    long? CategoryId,
+    string? StorageLocation,
+    string BaseUomName,
+    decimal RetailPrice,
+    decimal? MechanicPrice,
+    decimal? DealerPrice,
+    decimal? WholesalePrice,
+    decimal MinStock);
+
+public sealed record BulkCreateProductsResult(int CreatedCount, IReadOnlyList<long> CreatedIds);
+
+public sealed record PagedProductListResult(
+    IReadOnlyList<ProductListItemDto> Items,
+    int TotalCount,
+    int Page,
+    int PageSize)
+{
+    public int TotalPages => TotalCount <= 0 ? 1 : (int)Math.Ceiling(TotalCount / (double)PageSize);
+}
+
+public sealed record ProductQuickRefDto(long Id, string Sku, string Name);
+
 public sealed class InventoryService(
     IDbContextFactory<AppDbContext> dbFactory,
     IValidator<SaveProductRequest> validator,
     MediaService mediaService)
 {
+    public static (int Page, int PageSize, int Skip) NormalizePage(int totalCount, int page, int pageSize)
+    {
+        var safeSize = Math.Clamp(pageSize, 10, 200);
+        var totalPages = totalCount <= 0 ? 1 : (int)Math.Ceiling(totalCount / (double)safeSize);
+        var safePage = Math.Clamp(page, 1, totalPages);
+        return (safePage, safeSize, (safePage - 1) * safeSize);
+    }
+
     public async Task<IReadOnlyList<ProductListItemDto>> SearchProductsAsync(
         ProductFilterQuery query,
         CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var trimmed = query.Search?.Trim();
+        var products = await BuildFilteredProductsQuery(db, query)
+            .Include(p => p.Category)
+            .Include(p => p.Uoms)
+            .Include(p => p.Images)
+            .OrderByDescending(p => p.Id)
+            .ToListAsync(ct);
+
+        return await MapProductListItemsAsync(db, products, ct);
+    }
+
+    public async Task<PagedProductListResult> SearchProductsPagedAsync(
+        ProductFilterQuery query,
+        int page = 1,
+        int pageSize = 50,
+        CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var filtered = BuildFilteredProductsQuery(db, query);
+
+        var totalCount = await filtered.CountAsync(ct);
+        var (safePage, safeSize, skip) = NormalizePage(totalCount, page, pageSize);
+
+        if (totalCount == 0)
+            return new PagedProductListResult([], 0, safePage, safeSize);
+
+        var products = await filtered
+            .Include(p => p.Category)
+            .Include(p => p.Uoms)
+            .Include(p => p.Images)
+            .OrderByDescending(p => p.Id)
+            .Skip(skip)
+            .Take(safeSize)
+            .ToListAsync(ct);
+
+        var items = await MapProductListItemsAsync(db, products, ct);
+        return new PagedProductListResult(items, totalCount, safePage, safeSize);
+    }
+
+    public async Task<ProductListItemDto?> GetProductListItemByIdAsync(long productId, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var product = await db.Products
+            .AsNoTracking()
+            .Include(p => p.Category)
+            .Include(p => p.Uoms)
+            .Include(p => p.Images)
+            .FirstOrDefaultAsync(p => p.Id == productId, ct);
+
+        if (product is null)
+            return null;
+
+        var mapped = await MapProductListItemsAsync(db, [product], ct);
+        return mapped.FirstOrDefault();
+    }
+
+    public async Task<IReadOnlyList<ProductQuickRefDto>> SearchProductQuickRefsAsync(
+        string? query,
+        int limit = 20,
+        CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var safeLimit = Math.Clamp(limit, 1, 50);
+        var trimmed = query?.Trim();
 
         IQueryable<Product> baseQuery;
         if (!string.IsNullOrEmpty(trimmed))
@@ -133,54 +228,113 @@ public sealed class InventoryService(
                         WHERE u.product_id = p.id AND u.barcode = {trimmed}
                     )
                 )
-                ORDER BY p.id DESC
                 """);
         }
         else
         {
-            baseQuery = db.Products.OrderByDescending(p => p.Id);
+            baseQuery = db.Products;
         }
 
-        var products = await baseQuery
+        return await baseQuery
             .AsNoTracking()
-            .Include(p => p.Category)
-            .Include(p => p.Uoms)
-            .Include(p => p.Images)
+            .OrderByDescending(p => p.Id)
+            .Take(safeLimit)
+            .Select(p => new ProductQuickRefDto(p.Id, p.Sku, p.Name))
             .ToListAsync(ct);
+    }
+
+    private static IQueryable<Product> BuildFilteredProductsQuery(AppDbContext db, ProductFilterQuery query)
+    {
+        var trimmed = query.Search?.Trim();
+        IQueryable<Product> baseQuery;
+        if (!string.IsNullOrEmpty(trimmed))
+        {
+            var escaped = DbTransactionHelpers.EscapeLikePattern(trimmed);
+            baseQuery = db.Products.FromSqlInterpolated($"""
+                SELECT p.*
+                FROM products p
+                WHERE (
+                    (public.normalize_search_text({escaped}) <> ''
+                     AND p.search_text LIKE '%' || public.normalize_search_text({escaped}) || '%' ESCAPE '!')
+                    OR EXISTS (
+                        SELECT 1 FROM product_uoms u
+                        WHERE u.product_id = p.id AND u.barcode = {trimmed}
+                    )
+                )
+                """);
+        }
+        else
+        {
+            baseQuery = db.Products;
+        }
+
+        baseQuery = baseQuery.AsNoTracking();
+
+        if (query.CategoryId.HasValue)
+            baseQuery = baseQuery.Where(p => p.CategoryId == query.CategoryId.Value);
+
+        if (query.StatusFilter == "ACTIVE")
+            baseQuery = baseQuery.Where(p => p.IsActive);
+        else if (query.StatusFilter == "INACTIVE")
+            baseQuery = baseQuery.Where(p => !p.IsActive);
+
+        if (query.StockFilter == "LOW")
+            baseQuery = baseQuery.Where(p => (p.OnHandQty - p.ReservedQty) <= p.MinStock);
+        else if (query.StockFilter == "OVER")
+            baseQuery = baseQuery.Where(p => p.MaxStock != null && p.OnHandQty >= p.MaxStock.Value);
+        else if (query.StockFilter == "ZERO")
+            baseQuery = baseQuery.Where(p => (p.OnHandQty - p.ReservedQty) <= 0m);
+        else if (query.StockFilter == "RESERVED")
+            baseQuery = baseQuery.Where(p => p.ReservedQty > 0m);
+
+        return baseQuery;
+    }
+
+    private static async Task<IReadOnlyList<ProductListItemDto>> MapProductListItemsAsync(
+        AppDbContext db,
+        IReadOnlyList<Product> products,
+        CancellationToken ct)
+    {
+        if (products.Count == 0)
+            return [];
 
         var productIds = products.Select(p => p.Id).ToArray();
-        var groups = await db.CustomerGroups.AsNoTracking().ToListAsync(ct);
+        var groups = await db.CustomerGroups
+            .AsNoTracking()
+            .Where(g => g.Code == "RETAIL" || g.Code == "MECHANIC_GARAGE" || g.Code == "DEALER_L1")
+            .Select(g => new { g.Id, g.Code })
+            .ToListAsync(ct);
+
         var retailId = groups.FirstOrDefault(g => g.Code == "RETAIL")?.Id;
         var mechanicId = groups.FirstOrDefault(g => g.Code == "MECHANIC_GARAGE")?.Id;
         var dealerId = groups.FirstOrDefault(g => g.Code == "DEALER_L1")?.Id;
+        var targetGroupIds = groups.Select(g => g.Id).ToArray();
 
-        var groupPrices = productIds.Length == 0
+        var groupPrices = targetGroupIds.Length == 0
             ? []
             : await db.ProductGroupPrices
                 .AsNoTracking()
-                .Where(gp => productIds.Contains(gp.ProductId))
+                .Where(gp => productIds.Contains(gp.ProductId)
+                             && targetGroupIds.Contains(gp.CustomerGroupId)
+                             && gp.Uom.IsBase)
+                .Select(gp => new { gp.ProductId, gp.UomId, gp.CustomerGroupId, gp.Price })
                 .ToListAsync(ct);
+
+        var priceLookup = new Dictionary<(long ProductId, long UomId, long CustomerGroupId), decimal>(groupPrices.Count);
+        foreach (var gp in groupPrices)
+            priceLookup[(gp.ProductId, gp.UomId, gp.CustomerGroupId)] = gp.Price;
 
         var list = new List<ProductListItemDto>(products.Count);
         foreach (var p in products)
         {
-            if (query.CategoryId.HasValue && p.CategoryId != query.CategoryId.Value) continue;
-            if (query.StatusFilter == "ACTIVE" && !p.IsActive) continue;
-            if (query.StatusFilter == "INACTIVE" && p.IsActive) continue;
-
             var avail = p.OnHandQty - p.ReservedQty;
-            if (query.StockFilter == "LOW" && avail > p.MinStock) continue;
-            if (query.StockFilter == "OVER" && (!p.MaxStock.HasValue || p.OnHandQty < p.MaxStock.Value)) continue;
-            if (query.StockFilter == "ZERO" && avail > 0m) continue;
-            if (query.StockFilter == "RESERVED" && p.ReservedQty <= 0m) continue;
-
             var orderedUoms = p.Uoms.OrderByDescending(u => u.IsBase).ThenBy(u => u.Factor).ToList();
             var baseUom = orderedUoms.FirstOrDefault(u => u.IsBase) ?? orderedUoms.FirstOrDefault();
 
             decimal GetGroupPrice(long? gId) =>
-                baseUom is null || !gId.HasValue
-                    ? 0m
-                    : groupPrices.FirstOrDefault(x => x.ProductId == p.Id && x.UomId == baseUom.Id && x.CustomerGroupId == gId.Value)?.Price ?? 0m;
+                baseUom is not null && gId.HasValue && priceLookup.TryGetValue((p.Id, baseUom.Id, gId.Value), out var price)
+                    ? price
+                    : 0m;
 
             var primaryImg = p.Images.OrderByDescending(i => i.IsPrimary).ThenBy(i => i.SortOrder).FirstOrDefault();
 
@@ -423,7 +577,8 @@ public sealed class InventoryService(
             if (attemptResult.Error?.Code == DomainErrorCodes.Conflict
                 && string.IsNullOrWhiteSpace(req.Sku)
                 && !req.Id.HasValue
-                && attemptResult.Error.Message.Contains("SKU", StringComparison.OrdinalIgnoreCase)
+                && (attemptResult.Error.Message.Contains("Mã hàng", StringComparison.OrdinalIgnoreCase)
+                    || attemptResult.Error.Message.Contains("SKU", StringComparison.OrdinalIgnoreCase))
                 && attempt < 2)
             {
                 continue;
@@ -432,7 +587,7 @@ public sealed class InventoryService(
             return attemptResult;
         }
 
-        return DomainResult<long>.Fail(DomainErrorCodes.Conflict, "Không thể tạo mã SKU tự động. Vui lòng thử lại.");
+        return DomainResult<long>.Fail(DomainErrorCodes.Conflict, "Không thể tạo mã hàng tự động. Vui lòng thử lại.");
     }
 
     private async Task<DomainResult<long>> SaveProductOnceAsync(
@@ -468,7 +623,7 @@ public sealed class InventoryService(
                 p => p.Sku.ToLower() == requestedSku.ToLower() && (!req.Id.HasValue || p.Id != req.Id.Value),
                 ct);
             if (dupSku)
-                return DomainResult<long>.Fail(DomainErrorCodes.Conflict, $"Mã SKU \"{requestedSku}\" đã tồn tại!");
+                return DomainResult<long>.Fail(DomainErrorCodes.Conflict, $"Mã hàng \"{requestedSku}\" đã tồn tại!");
         }
 
         // Validate unique barcodes across all products
@@ -479,7 +634,7 @@ public sealed class InventoryService(
             .ToList();
 
         if (barcodes.Count != barcodes.Distinct(StringComparer.OrdinalIgnoreCase).Count())
-            return DomainResult<long>.Fail(DomainErrorCodes.ValidationError, "Mã vạch giữa các ĐVT trên cùng sản phẩm không được trùng.");
+            return DomainResult<long>.Fail(DomainErrorCodes.ValidationError, "Mã vạch giữa các đơn vị trên cùng sản phẩm không được trùng.");
 
         if (barcodes.Count > 0)
         {
@@ -500,7 +655,7 @@ public sealed class InventoryService(
 
             var key = (t.UomName.Trim().ToLowerInvariant(), t.TargetGroupId ?? 0L, MoneyMath.RoundQty(t.MinQty));
             if (!tierKeys.Add(key))
-                return DomainResult<long>.Fail(DomainErrorCodes.ValidationError, $"Trùng mốc bậc thang SL {t.MinQty:0.##} cho ĐVT {t.UomName}.");
+                return DomainResult<long>.Fail(DomainErrorCodes.ValidationError, $"Trùng mức số lượng {t.MinQty:0.##} cho đơn vị {t.UomName}.");
         }
 
         try
@@ -543,7 +698,7 @@ public sealed class InventoryService(
                 {
                     return DomainResult<long>.Fail(
                         DomainErrorCodes.ImmutableDocument,
-                        "Sản phẩm đã phát sinh giao dịch nên không thể đổi Đơn vị tính cơ sở.");
+                        "Sản phẩm đã có giao dịch nên không thể đổi đơn vị nhỏ nhất.");
                 }
 
                 if (!string.IsNullOrWhiteSpace(requestedSku))
@@ -570,7 +725,7 @@ public sealed class InventoryService(
                 {
                     return DomainResult<long>.Fail(
                         DomainErrorCodes.ImmutableDocument,
-                        "Sản phẩm đã phát sinh giao dịch nên không thể thay đổi ĐVT cơ sở.");
+                        "Sản phẩm đã có giao dịch nên không thể đổi đơn vị nhỏ nhất.");
                 }
             }
 
@@ -587,7 +742,7 @@ public sealed class InventoryService(
                 {
                     return DomainResult<long>.Fail(
                         DomainErrorCodes.ImmutableDocument,
-                        $"ĐVT \"{oldUom.UomName}\" đã phát sinh giao dịch, không thể xóa.");
+                        $"Đơn vị \"{oldUom.UomName}\" đã có giao dịch, không thể xóa.");
                 }
                 db.ProductUoms.Remove(oldUom);
             }
@@ -677,7 +832,7 @@ public sealed class InventoryService(
                 {
                     return DomainResult<long>.Fail(
                         DomainErrorCodes.ValidationError,
-                        $"Đơn vị tính \"{t.UomName}\" trong bảng giá bậc thang không tồn tại trên sản phẩm.");
+                        $"Đơn vị \"{t.UomName}\" trong bảng giá mua nhiều không tồn tại trên sản phẩm.");
                 }
 
                 db.ProductTieredPrices.Add(new ProductTieredPrice
@@ -759,6 +914,201 @@ public sealed class InventoryService(
             return DbExceptionMapper.FailResult<bool>(ex);
         }
         return DomainResult<bool>.Ok(product.IsActive);
+    }
+
+    public async Task<DomainResult<BulkCreateProductsResult>> BulkCreateProductsAsync(
+        IReadOnlyList<BulkCreateProductItemInput> items,
+        CancellationToken ct = default)
+    {
+        if (items is null || items.Count == 0)
+            return DomainResult<BulkCreateProductsResult>.Fail(DomainErrorCodes.ValidationError, "Vui lòng nhập ít nhất 1 sản phẩm.");
+        if (items.Count > 200)
+            return DomainResult<BulkCreateProductsResult>.Fail(DomainErrorCodes.ValidationError, "Mỗi lần chỉ nhập tối đa 200 sản phẩm.");
+
+        var manualSkus = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < items.Count; i++)
+        {
+            var row = items[i];
+            var rowNo = i + 1;
+            var name = row.Name?.Trim() ?? string.Empty;
+            var uom = row.BaseUomName?.Trim() ?? string.Empty;
+            var sku = row.Sku?.Trim() ?? string.Empty;
+
+            if (string.IsNullOrWhiteSpace(name))
+                return DomainResult<BulkCreateProductsResult>.Fail(DomainErrorCodes.ValidationError, $"Dòng {rowNo}: Vui lòng nhập Tên sản phẩm.");
+            if (name.Length > 255)
+                return DomainResult<BulkCreateProductsResult>.Fail(DomainErrorCodes.ValidationError, $"Dòng {rowNo}: Tên sản phẩm tối đa 255 ký tự.");
+            if (sku.Length > 50)
+                return DomainResult<BulkCreateProductsResult>.Fail(DomainErrorCodes.ValidationError, $"Dòng {rowNo}: Mã hàng tối đa 50 ký tự.");
+            if (!string.IsNullOrEmpty(sku) && !manualSkus.Add(sku))
+                return DomainResult<BulkCreateProductsResult>.Fail(DomainErrorCodes.ValidationError, $"Dòng {rowNo}: Mã hàng \"{sku}\" bị trùng trong bảng.");
+            if (string.IsNullOrWhiteSpace(uom))
+                return DomainResult<BulkCreateProductsResult>.Fail(DomainErrorCodes.ValidationError, $"Dòng {rowNo}: Vui lòng nhập Đơn vị nhỏ nhất.");
+            if (uom.Length > 50)
+                return DomainResult<BulkCreateProductsResult>.Fail(DomainErrorCodes.ValidationError, $"Dòng {rowNo}: Tên đơn vị tối đa 50 ký tự.");
+            if (row.RetailPrice <= 0m || MoneyMath.RoundVnd(row.RetailPrice) <= 0m)
+                return DomainResult<BulkCreateProductsResult>.Fail(DomainErrorCodes.ValidationError, $"Dòng {rowNo}: Giá bán lẻ phải lớn hơn 0.");
+            if (row.RetailPrice > ValidationLimits.MaxVnd)
+                return DomainResult<BulkCreateProductsResult>.Fail(DomainErrorCodes.ValidationError, $"Dòng {rowNo}: Giá bán lẻ vượt quá giới hạn cho phép.");
+            if (row.MechanicPrice is < 0m or > ValidationLimits.MaxVnd
+                || row.DealerPrice is < 0m or > ValidationLimits.MaxVnd
+                || row.WholesalePrice is < 0m or > ValidationLimits.MaxVnd)
+                return DomainResult<BulkCreateProductsResult>.Fail(DomainErrorCodes.ValidationError, $"Dòng {rowNo}: Giá nhóm khách không hợp lệ.");
+            if (row.MinStock < 0m || row.MinStock > ValidationLimits.MaxQty)
+                return DomainResult<BulkCreateProductsResult>.Fail(DomainErrorCodes.ValidationError, $"Dòng {rowNo}: Số báo sắp hết không hợp lệ.");
+        }
+
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        try
+        {
+            var validCategoryIds = (await db.Categories.AsNoTracking().Select(c => c.Id).ToListAsync(ct)).ToHashSet();
+            for (var i = 0; i < items.Count; i++)
+            {
+                if (items[i].CategoryId.HasValue && !validCategoryIds.Contains(items[i].CategoryId!.Value))
+                    return DomainResult<BulkCreateProductsResult>.Fail(DomainErrorCodes.NotFound, $"Dòng {i + 1}: Nhóm hàng được chọn không tồn tại.");
+            }
+
+            var existingSkus = await db.Products.AsNoTracking().Select(p => p.Sku).ToListAsync(ct);
+            var usedSkus = new HashSet<string>(existingSkus, StringComparer.OrdinalIgnoreCase);
+
+            for (var i = 0; i < items.Count; i++)
+            {
+                var sku = items[i].Sku?.Trim();
+                if (!string.IsNullOrWhiteSpace(sku) && usedSkus.Contains(sku))
+                    return DomainResult<BulkCreateProductsResult>.Fail(DomainErrorCodes.Conflict, $"Dòng {i + 1}: Mã hàng \"{sku}\" đã tồn tại!");
+            }
+
+            var groups = await db.CustomerGroups.AsNoTracking().ToListAsync(ct);
+            var retailGroupId = groups.FirstOrDefault(g => g.Code == "RETAIL")?.Id;
+            var mechanicGroupId = groups.FirstOrDefault(g => g.Code == "MECHANIC_GARAGE")?.Id;
+            var dealerGroupId = groups.FirstOrDefault(g => g.Code == "DEALER_L1")?.Id;
+            var wholesaleGroupId = groups.FirstOrDefault(g => g.Code == "WHOLESALE_BULK")?.Id;
+
+            var skuCounter = existingSkus.Count + 1;
+            var createdProducts = new List<(Product Product, BulkCreateProductItemInput Input)>(items.Count);
+
+            foreach (var row in items)
+            {
+                var sku = row.Sku?.Trim();
+                if (string.IsNullOrWhiteSpace(sku))
+                {
+                    while (true)
+                    {
+                        var candidate = $"SP-{skuCounter:D4}";
+                        skuCounter++;
+                        if (usedSkus.Add(candidate))
+                        {
+                            sku = candidate;
+                            break;
+                        }
+                    }
+                }
+                else
+                {
+                    usedSkus.Add(sku);
+                }
+
+                var product = new Product
+                {
+                    Sku = sku,
+                    Name = row.Name.Trim(),
+                    CategoryId = row.CategoryId,
+                    StorageLocation = string.IsNullOrWhiteSpace(row.StorageLocation) ? null : row.StorageLocation.Trim(),
+                    BaseUomName = row.BaseUomName.Trim(),
+                    OnHandQty = 0m,
+                    ReservedQty = 0m,
+                    AvgCostPrice = 0m,
+                    MinStock = MoneyMath.RoundQty(row.MinStock),
+                    MaxStock = null,
+                    IsActive = true
+                };
+                db.Products.Add(product);
+                createdProducts.Add((product, row));
+            }
+
+            await db.SaveChangesAsync(ct);
+
+            var uomEntries = new List<(ProductUom Uom, BulkCreateProductItemInput Input)>(createdProducts.Count);
+            foreach (var (product, row) in createdProducts)
+            {
+                var uom = new ProductUom
+                {
+                    ProductId = product.Id,
+                    UomName = product.BaseUomName,
+                    Factor = 1m,
+                    IsBase = true,
+                    AllowSale = true,
+                    IsDefaultPurchase = true
+                };
+                db.ProductUoms.Add(uom);
+                uomEntries.Add((uom, row));
+            }
+
+            await db.SaveChangesAsync(ct);
+
+            foreach (var (uom, row) in uomEntries)
+            {
+                var retailPrice = MoneyMath.RoundVnd(row.RetailPrice);
+                if (retailGroupId.HasValue && retailPrice > 0m)
+                {
+                    db.ProductGroupPrices.Add(new ProductGroupPrice
+                    {
+                        ProductId = uom.ProductId,
+                        UomId = uom.Id,
+                        CustomerGroupId = retailGroupId.Value,
+                        Price = retailPrice
+                    });
+                }
+
+                var mechPrice = MoneyMath.RoundVnd(row.MechanicPrice ?? retailPrice);
+                if (mechanicGroupId.HasValue && mechPrice > 0m)
+                {
+                    db.ProductGroupPrices.Add(new ProductGroupPrice
+                    {
+                        ProductId = uom.ProductId,
+                        UomId = uom.Id,
+                        CustomerGroupId = mechanicGroupId.Value,
+                        Price = mechPrice
+                    });
+                }
+
+                var dealPrice = MoneyMath.RoundVnd(row.DealerPrice ?? retailPrice);
+                if (dealerGroupId.HasValue && dealPrice > 0m)
+                {
+                    db.ProductGroupPrices.Add(new ProductGroupPrice
+                    {
+                        ProductId = uom.ProductId,
+                        UomId = uom.Id,
+                        CustomerGroupId = dealerGroupId.Value,
+                        Price = dealPrice
+                    });
+                }
+
+                var wholePrice = MoneyMath.RoundVnd(row.WholesalePrice ?? retailPrice);
+                if (wholesaleGroupId.HasValue && wholePrice > 0m)
+                {
+                    db.ProductGroupPrices.Add(new ProductGroupPrice
+                    {
+                        ProductId = uom.ProductId,
+                        UomId = uom.Id,
+                        CustomerGroupId = wholesaleGroupId.Value,
+                        Price = wholePrice
+                    });
+                }
+            }
+
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+
+            var ids = createdProducts.Select(x => x.Product.Id).ToList();
+            return DomainResult<BulkCreateProductsResult>.Ok(new BulkCreateProductsResult(ids.Count, ids));
+        }
+        catch (DbUpdateException ex)
+        {
+            await tx.RollbackAsync(ct);
+            return DbExceptionMapper.FailResult<BulkCreateProductsResult>(ex);
+        }
     }
 
     public async Task<IReadOnlyList<string>> GetStorageLocationSuggestionsAsync(CancellationToken ct = default)

@@ -23,7 +23,7 @@ public static class NavMenuData
             IsCta: true,
             Children:
             [
-                new("pos", "Bán hàng POS", "pos", "/pos"),
+                new("pos", "Bán hàng tại quầy", "pos", "/pos"),
                 new("orders", "Đơn hàng & Trả hàng", "receipt", "/orders")
             ]),
         new(
@@ -44,7 +44,7 @@ public static class NavMenuData
             null,
             Children:
             [
-                new("purchases", "Nhập & Trả hàng NCC", "truck", "/purchases"),
+                new("purchases", "Nhập & Trả Nhà cung cấp", "truck", "/purchases"),
                 new("customers", "Khách hàng & Thu nợ", "users", "/customers"),
                 new("suppliers", "Nhà cung cấp & Trả nợ", "building", "/suppliers")
             ]),
@@ -57,7 +57,7 @@ public static class NavMenuData
             Children:
             [
                 new("reports-pnl", "Báo cáo Lãi / Lỗ", "barChart", "/reports/pnl"),
-                new("reports-other", "Báo cáo Kho & Công nợ", "fileText", "/reports/other")
+                new("reports-other", "Báo cáo Kho & Sổ nợ", "fileText", "/reports/other")
             ]),
         new("settings", "Cài đặt", "settings", "/settings")
     ];
@@ -66,6 +66,8 @@ public static class NavMenuData
     {
         var path = "/" + relativePath.Trim('/').ToLowerInvariant();
         if (path == "/" || path.StartsWith("/dashboard")) return ("dashboard", "");
+        if (path.StartsWith("/menu")) return ("menu", "");
+        if (path.StartsWith("/notifications") || path.StartsWith("/alerts")) return ("", "");
         if (path.StartsWith("/pos")) return ("sales", "pos");
         if (path.StartsWith("/orders")) return ("sales", "orders");
         if (path.StartsWith("/products/create") || (path.StartsWith("/products/") && path != "/products"))
@@ -78,7 +80,7 @@ public static class NavMenuData
         if (path.StartsWith("/cashbook")) return ("cashbook", "");
         if (path.StartsWith("/reports/pnl")) return ("reports", "reports-pnl");
         if (path.StartsWith("/reports/other")) return ("reports", "reports-other");
-        if (path.StartsWith("/settings")) return ("settings", "");
+        if (path.StartsWith("/settings") || path.StartsWith("/guide")) return ("settings", "");
         return ("dashboard", "");
     }
 }

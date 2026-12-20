@@ -1,0 +1,112 @@
+@using System.Globalization
+
+@{
+    var normalized = Slices
+        .Select((s, i) => (Index: i, s.Label, Value: Math.Max(0m, s.Value), s.Color))
+        .ToList();
+    var total = normalized.Sum(x => x.Value);
+    var positiveCount = normalized.Count(x => x.Value > 0m);
+
+    const decimal r = 44m;
+    const decimal circumference = 2m * 3.14159265m * r;
+
+    var activeSlice = _selectedIdx.HasValue
+        ? normalized.FirstOrDefault(x => x.Index == _selectedIdx.Value && x.Value > 0m)
+        : default;
+    var hasActive = _selectedIdx.HasValue && activeSlice.Value > 0m;
+    var centerTitle = hasActive ? activeSlice.Label : CenterLabel;
+    var centerNum = hasActive ? FormatHelpers.VndCompact(activeSlice.Value) : CenterValue;
+}
+
+@if (total <= 0m)
+{
+    <div class="m-donut-layout">
+        <div class="m-donut-svg-wrap">
+            <svg viewBox="0 0 120 120" class="m-donut-svg" aria-hidden="true">
+                <circle cx="60" cy="60" r="44" fill="none" stroke="#e2e8f0" stroke-width="15" />
+            </svg>
+            <div class="m-donut-center">
+                <span class="m-donut-center-label">@CenterLabel</span>
+                <span class="m-donut-center-value">0đ</span>
+            </div>
+        </div>
+        <div class="m-donut-legend">
+            <div class="text-xs text-muted">@EmptyMessage</div>
+        </div>
+    </div>
+}
+else
+{
+    decimal accumulated = 0m;
+    <div class="m-donut-layout">
+        <div class="m-donut-svg-wrap">
+            <svg viewBox="0 0 120 120" class="m-donut-svg" role="img" aria-label="@CenterLabel">
+                <circle cx="60" cy="60" r="44" fill="none" stroke="#f1f5f9" stroke-width="15" />
+                @foreach (var slice in normalized)
+                {
+                    if (slice.Value <= 0m) continue;
+                    var ratio = slice.Value / total;
+                    var segLen = ratio * circumference;
+                    var gap = positiveCount > 1 && segLen > 4m ? 1.8m : 0m;
+                    var drawLen = Math.Max(0.8m, segLen - gap);
+                    var offset = -accumulated;
+                    accumulated += segLen;
+
+                    var isSelected = _selectedIdx == slice.Index;
+                    var isDimmed = hasActive && !isSelected;
+                    var sliceIdx = slice.Index;
+
+                    <circle class="m-donut-slice @(isSelected ? "selected" : "") @(isDimmed ? "dimmed" : "")"
+                            cx="60"
+                            cy="60"
+                            r="44"
+                            fill="none"
+                            stroke="@slice.Color"
+                            stroke-width="@(isSelected ? "18" : "15")"
+                            stroke-dasharray="@($"{Svg(drawLen)} {Svg(circumference)}")"
+                            stroke-dashoffset="@Svg(offset)"
+                            transform="rotate(-90 60 60)"
+                            @onclick="() => ToggleSlice(sliceIdx)" />
+                }
+            </svg>
+            <div class="m-donut-center">
+                <span class="m-donut-center-label">@centerTitle</span>
+                <span class="m-donut-center-value">@centerNum</span>
+            </div>
+        </div>
+
+        <div class="m-donut-legend">
+            @foreach (var slice in normalized)
+            {
+                var sliceIdx = slice.Index;
+                var pct = total > 0m
+                    ? Math.Round((slice.Value / total) * 100m, 0, MidpointRounding.AwayFromZero)
+                    : 0m;
+                var isSelected = _selectedIdx == sliceIdx;
+
+                <button type="button"
+                        class="m-donut-legend-row @(isSelected ? "selected" : "")"
+                        @onclick="() => ToggleSlice(sliceIdx)">
+                    <span class="m-donut-dot" style="background:@slice.Color;"></span>
+                    <span class="m-donut-legend-label">@slice.Label</span>
+                    <span class="m-donut-legend-val">@FormatHelpers.VndCompact(slice.Value)</span>
+                    <span class="m-donut-legend-pct">@FormatHelpers.Qty(pct)%</span>
+                </button>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public IReadOnlyList<DonutSlice> Slices { get; set; } = [];
+    [Parameter] public string CenterLabel { get; set; } = "Tổng";
+    [Parameter] public string CenterValue { get; set; } = "0đ";
+    [Parameter] public string EmptyMessage { get; set; } = "Chưa có dữ liệu phát sinh.";
+
+    private int? _selectedIdx;
+
+    private void ToggleSlice(int idx) =>
+        _selectedIdx = _selectedIdx == idx ? null : idx;
+
+    private static string Svg(decimal v) => v.ToString("0.00", CultureInfo.InvariantCulture);
+}

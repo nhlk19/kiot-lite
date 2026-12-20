@@ -1,6 +1,6 @@
 @if (Items.Count == 0)
 {
-    <div class="text-center text-muted text-sm" style="padding:24px 12px;">Chưa có dữ liệu so sánh phân khúc.</div>
+    <div class="text-center text-muted text-sm" style="padding:24px 12px;">Chưa có dữ liệu so sánh Lẻ và Buôn.</div>
 }
 else
 {
@@ -19,17 +19,17 @@ else
         <div style="margin-bottom:14px;">
             <div style="display:flex;justify-content:space-between;font-size:13px;font-weight:600;margin-bottom:6px;">
                 <span>@it.Label</span>
-                <span class="text-xs text-muted">Lẻ vs Buôn</span>
+                <span class="text-xs text-muted">Lẻ và Buôn</span>
             </div>
-            <div style="display:flex;flex-direction:column;gap:5px;">
-                <div style="display:flex;align-items:center;gap:8px;">
+            <div style="display:flex;flex-direction:column;gap:4px;">
+                <div class="kiot-seg-row" style="display:flex;align-items:center;gap:8px;">
                     <span style="width:74px;font-size:12px;color:#475569;">Khách lẻ</span>
                     <div style="flex:1;height:10px;background:#f1f5f9;border-radius:99px;overflow:hidden;">
                         <div class="kiot-seg-fill" style="width:@($"{rPct}%");background:#22c55e;"></div>
                     </div>
                     <span style="width:108px;text-align:right;font-size:12.5px;font-weight:700;">@FormatHelpers.Vnd(it.Retail)</span>
                 </div>
-                <div style="display:flex;align-items:center;gap:8px;">
+                <div class="kiot-seg-row" style="display:flex;align-items:center;gap:8px;">
                     <span style="width:74px;font-size:12px;color:#475569;">Khách buôn</span>
                     <div style="flex:1;height:10px;background:#f1f5f9;border-radius:99px;overflow:hidden;">
                         <div class="kiot-seg-fill" style="width:@($"{wPct}%");background:#15803d;"></div>

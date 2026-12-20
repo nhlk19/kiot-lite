@@ -21,7 +21,7 @@ public static class FileProxyEndpoints
                     new
                     {
                         success = false,
-                        error = new { code = DomainErrorCodes.ValidationError, message = "Khóa tệp không hợp lệ." }
+                        error = new { code = DomainErrorCodes.ValidationError, message = "Đường dẫn ảnh không hợp lệ." }
                     },
                     statusCode: StatusCodes.Status400BadRequest);
             }
@@ -51,7 +51,7 @@ public static class FileProxyEndpoints
             {
                 loggerFactory.CreateLogger("FileProxy").LogWarning(ex, "MinIO unavailable reading {ObjectKey}", key);
                 return Results.Json(
-                    new { success = false, error = new { code = "STORAGE_UNAVAILABLE", message = "Không thể tải tệp ảnh từ kho lưu trữ." } },
+                    new { success = false, error = new { code = "STORAGE_UNAVAILABLE", message = "Không thể tải ảnh từ kho lưu trữ." } },
                     statusCode: StatusCodes.Status503ServiceUnavailable);
             }
         }).RequireAuthorization();

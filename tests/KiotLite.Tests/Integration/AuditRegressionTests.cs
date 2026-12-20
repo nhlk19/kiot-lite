@@ -668,7 +668,7 @@ public sealed class AuditRegressionTests(PostgresTestFixture fixture) : IClassFi
             var dbEx = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
             var mapped = DbExceptionMapper.Map(dbEx);
             Assert.Equal(DomainErrorCodes.Conflict, mapped.Code);
-            Assert.Contains("SKU", mapped.Message);
+            Assert.Contains("Mã hàng", mapped.Message);
         }
     }
 }

@@ -1,9 +1,7 @@
 using KiotLite.Web.Domain.Common;
 using Minio;
 using Minio.DataModel.Args;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats.Webp;
-using SixLabors.ImageSharp.Processing;
+using SkiaSharp;
 
 namespace KiotLite.Web.Services;
 
@@ -18,13 +16,7 @@ public sealed class MediaService(IMinioClient minioClient, IConfiguration config
     private const long MaxPixelArea = 25_000_000L;
     private const int MainMaxDimension = 1200;
     private const int ThumbDimension = 300;
-
-    private static readonly HashSet<string> AllowedMimeTypes = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "image/jpeg",
-        "image/png",
-        "image/webp"
-    };
+    private const int LogoMaxDimension = 400;
 
     private string BucketName => configuration["Minio:Bucket"] ?? "kiot-lite-images";
 
@@ -32,6 +24,29 @@ public sealed class MediaService(IMinioClient minioClient, IConfiguration config
     /// Validates magic bytes, strips EXIF, auto-orients, and encodes WebP main (<=1200px) & 300x300 thumbnail.
     /// </summary>
     public static async Task<ProcessedImageOutput> ProcessImageAsync(Stream sourceStream, CancellationToken ct = default)
+    {
+        using var oriented = await DecodeAndOrientBitmapAsync(sourceStream, ct);
+
+        using var mainBitmap = ResizeFit(oriented, MainMaxDimension);
+        var mainBytes = EncodeWebp(mainBitmap, 82);
+
+        using var thumbBitmap = ResizeCenterCropSquare(oriented, ThumbDimension);
+        var thumbBytes = EncodeWebp(thumbBitmap, 78);
+
+        return new ProcessedImageOutput(mainBytes, thumbBytes);
+    }
+
+    /// <summary>
+    /// Validates, strips EXIF, auto-orients, and resizes a store logo preserving aspect ratio (<=400px).
+    /// </summary>
+    public static async Task<byte[]> ProcessLogoAsync(Stream sourceStream, CancellationToken ct = default)
+    {
+        using var oriented = await DecodeAndOrientBitmapAsync(sourceStream, ct);
+        using var logoBitmap = ResizeFit(oriented, LogoMaxDimension);
+        return EncodeWebp(logoBitmap, 85);
+    }
+
+    private static async Task<SKBitmap> DecodeAndOrientBitmapAsync(Stream sourceStream, CancellationToken ct)
     {
         using var ms = new MemoryStream();
         var buffer = new byte[81920];
@@ -52,103 +67,142 @@ public sealed class MediaService(IMinioClient minioClient, IConfiguration config
         if (ms.Length == 0)
             throw new DomainException(DomainErrorCodes.ValidationError, "Tệp ảnh trống.", 400);
 
-        ms.Position = 0;
-        SixLabors.ImageSharp.Formats.IImageFormat? format;
-        try
-        {
-            format = await Image.DetectFormatAsync(ms, ct);
-        }
-        catch (UnknownImageFormatException)
-        {
-            format = null;
-        }
-
-        if (format is null || !AllowedMimeTypes.Contains(format.DefaultMimeType))
+        using var skData = SKData.CreateCopy(ms.ToArray());
+        using var codec = SKCodec.Create(skData);
+        if (codec is null || codec.EncodedFormat is not (SKEncodedImageFormat.Jpeg or SKEncodedImageFormat.Png or SKEncodedImageFormat.Webp))
         {
             throw new DomainException(
                 DomainErrorCodes.ValidationError,
-                "Định dạng ảnh không hợp lệ. Chỉ hỗ trợ JPG, PNG hoặc WebP.",
+                "Ảnh không đúng định dạng cho phép.",
                 400);
         }
 
-        ms.Position = 0;
-        ImageInfo info;
-        try
-        {
-            info = await Image.IdentifyAsync(ms, ct);
-        }
-        catch (ImageFormatException)
-        {
-            throw new DomainException(
-                DomainErrorCodes.ValidationError,
-                "Tệp ảnh bị hỏng hoặc không đúng định dạng.",
-                400);
-        }
-
+        var info = codec.Info;
         if (info.Width <= 0
             || info.Height <= 0
             || info.Width > MaxPixelDimension
             || info.Height > MaxPixelDimension
             || info.Width * (long)info.Height > MaxPixelArea)
         {
-            throw new DomainException(DomainErrorCodes.ValidationError, "Kích thước pixel ảnh vượt quá giới hạn cho phép.", 400);
+            throw new DomainException(DomainErrorCodes.ValidationError, "Ảnh có độ phân giải quá lớn.", 400);
         }
 
-        ms.Position = 0;
-        Image image;
-        try
+        var alphaType = info.AlphaType == SKAlphaType.Opaque ? SKAlphaType.Opaque : SKAlphaType.Premul;
+        var decodeInfo = new SKImageInfo(info.Width, info.Height, SKColorType.Bgra8888, alphaType);
+        var rawBitmap = new SKBitmap(decodeInfo);
+        var codecResult = codec.GetPixels(decodeInfo, rawBitmap.GetPixels());
+        if (codecResult != SKCodecResult.Success)
         {
-            image = await Image.LoadAsync(ms, ct);
-        }
-        catch (Exception ex) when (ex is ImageFormatException or InvalidImageContentException)
-        {
+            rawBitmap.Dispose();
             throw new DomainException(
                 DomainErrorCodes.ValidationError,
-                "Tệp ảnh bị hỏng hoặc không thể giải mã.",
+                "Tệp ảnh bị hỏng hoặc không đọc được.",
                 400);
         }
 
-        using (image)
+        var origin = codec.EncodedOrigin;
+        if (origin == SKEncodedOrigin.TopLeft || origin == SKEncodedOrigin.Default)
+            return rawBitmap;
+
+        try
         {
-            // Must orient BEFORE stripping EXIF Orientation tag
-            image.Mutate(x => x.AutoOrient());
-            image.Metadata.ExifProfile = null;
-            image.Metadata.XmpProfile = null;
-            image.Metadata.IptcProfile = null;
-
-            byte[] mainBytes;
-            using (var mainClone = image.Clone(ctx =>
-            {
-                if (ctx.GetCurrentSize().Width > MainMaxDimension || ctx.GetCurrentSize().Height > MainMaxDimension)
-                {
-                    ctx.Resize(new ResizeOptions
-                    {
-                        Mode = ResizeMode.Max,
-                        Size = new Size(MainMaxDimension, MainMaxDimension)
-                    });
-                }
-            }))
-            using (var outMain = new MemoryStream())
-            {
-                await mainClone.SaveAsWebpAsync(outMain, new WebpEncoder { Quality = 82 }, ct);
-                mainBytes = outMain.ToArray();
-            }
-
-            byte[] thumbBytes;
-            using (var thumbClone = image.Clone(ctx =>
-                ctx.Resize(new ResizeOptions
-                {
-                    Mode = ResizeMode.Crop,
-                    Size = new Size(ThumbDimension, ThumbDimension)
-                })))
-            using (var outThumb = new MemoryStream())
-            {
-                await thumbClone.SaveAsWebpAsync(outThumb, new WebpEncoder { Quality = 78 }, ct);
-                thumbBytes = outThumb.ToArray();
-            }
-
-            return new ProcessedImageOutput(mainBytes, thumbBytes);
+            return ApplyExifOrientation(rawBitmap, origin);
         }
+        finally
+        {
+            rawBitmap.Dispose();
+        }
+    }
+
+    private static SKBitmap ApplyExifOrientation(SKBitmap source, SKEncodedOrigin origin)
+    {
+        var w = source.Width;
+        var h = source.Height;
+        var swapAxes = origin is SKEncodedOrigin.LeftTop
+            or SKEncodedOrigin.RightTop
+            or SKEncodedOrigin.RightBottom
+            or SKEncodedOrigin.LeftBottom;
+
+        var targetInfo = new SKImageInfo(swapAxes ? h : w, swapAxes ? w : h, source.ColorType, source.AlphaType);
+        var oriented = new SKBitmap(targetInfo);
+        using var canvas = new SKCanvas(oriented);
+        canvas.Clear(SKColors.Transparent);
+
+        switch (origin)
+        {
+            case SKEncodedOrigin.TopRight:
+                canvas.Translate(w, 0);
+                canvas.Scale(-1, 1);
+                break;
+            case SKEncodedOrigin.BottomRight:
+                canvas.Translate(w, h);
+                canvas.RotateDegrees(180);
+                break;
+            case SKEncodedOrigin.BottomLeft:
+                canvas.Translate(0, h);
+                canvas.Scale(1, -1);
+                break;
+            case SKEncodedOrigin.LeftTop:
+                canvas.Scale(-1, 1);
+                canvas.RotateDegrees(90);
+                break;
+            case SKEncodedOrigin.RightTop:
+                canvas.Translate(h, 0);
+                canvas.RotateDegrees(90);
+                break;
+            case SKEncodedOrigin.RightBottom:
+                canvas.Translate(h, w);
+                canvas.Scale(1, -1);
+                canvas.RotateDegrees(90);
+                break;
+            case SKEncodedOrigin.LeftBottom:
+                canvas.Translate(0, w);
+                canvas.RotateDegrees(270);
+                break;
+        }
+
+        canvas.DrawBitmap(source, 0, 0);
+        canvas.Flush();
+        return oriented;
+    }
+
+    private static SKBitmap ResizeFit(SKBitmap source, int maxDimension)
+    {
+        if (source.Width <= maxDimension && source.Height <= maxDimension)
+            return source.Copy();
+
+        var scale = Math.Min((double)maxDimension / source.Width, (double)maxDimension / source.Height);
+        var targetW = Math.Max(1, (int)Math.Round(source.Width * scale, MidpointRounding.AwayFromZero));
+        var targetH = Math.Max(1, (int)Math.Round(source.Height * scale, MidpointRounding.AwayFromZero));
+
+        var resized = source.Resize(new SKImageInfo(targetW, targetH, source.ColorType, source.AlphaType), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
+        return resized ?? source.Copy();
+    }
+
+    private static SKBitmap ResizeCenterCropSquare(SKBitmap source, int targetSize)
+    {
+        var side = Math.Min(source.Width, source.Height);
+        var cropX = (source.Width - side) / 2f;
+        var cropY = (source.Height - side) / 2f;
+        var srcRect = new SKRect(cropX, cropY, cropX + side, cropY + side);
+        var dstRect = new SKRect(0, 0, targetSize, targetSize);
+
+        var target = new SKBitmap(new SKImageInfo(targetSize, targetSize, source.ColorType, source.AlphaType));
+        using var canvas = new SKCanvas(target);
+        canvas.Clear(SKColors.Transparent);
+        using var image = SKImage.FromBitmap(source);
+        using var paint = new SKPaint { IsAntialias = true };
+        canvas.DrawImage(image, srcRect, dstRect, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), paint);
+        canvas.Flush();
+        return target;
+    }
+
+    private static byte[] EncodeWebp(SKBitmap bitmap, int quality)
+    {
+        using var image = SKImage.FromBitmap(bitmap);
+        using var encoded = image.Encode(SKEncodedImageFormat.Webp, quality)
+            ?? throw new DomainException(DomainErrorCodes.ValidationError, "Không thể nén ảnh WebP.", 500);
+        return encoded.ToArray();
     }
 
     public async Task<UploadedMediaKeys> UploadProductImageAsync(long productId, Stream fileStream, CancellationToken ct = default)
@@ -176,11 +230,11 @@ public sealed class MediaService(IMinioClient minioClient, IConfiguration config
 
     public async Task<string> UploadStoreLogoAsync(Stream fileStream, CancellationToken ct = default)
     {
-        var processed = await ProcessImageAsync(fileStream, ct);
+        var logoBytes = await ProcessLogoAsync(fileStream, ct);
         var key = $"store/logo_{Guid.NewGuid():N}.webp";
 
         await EnsureBucketAsync(ct);
-        await PutWebpAsync(key, processed.ThumbWebp, ct);
+        await PutWebpAsync(key, logoBytes, ct);
         return key;
     }
 
