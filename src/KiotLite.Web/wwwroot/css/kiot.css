@@ -743,13 +743,25 @@ img {
 }
 
 @keyframes kiotFadeInSimple {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
 }
 
 @keyframes kiotSlideDownSheet {
-  from { transform: translateY(-16px); opacity: 0.85; }
-  to { transform: translateY(0); opacity: 1; }
+  from {
+    transform: translateY(-16px);
+    opacity: 0.85;
+  }
+
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
 }
 
 /* ---------- Full-Page Mobile Menu (/menu) ---------- */
@@ -3065,7 +3077,7 @@ h1[tabindex="-1"]:focus,
     white-space: nowrap;
   }
 
-  .dash-kpi-card .kpi-label > .show-mobile-only:not(.badge) {
+  .dash-kpi-card .kpi-label>.show-mobile-only:not(.badge) {
     display: block !important;
     min-width: 0;
     overflow: hidden;
@@ -3152,7 +3164,7 @@ h1[tabindex="-1"]:focus,
     width: 100%;
   }
 
-  #panel-admin > .card form {
+  #panel-admin>.card form {
     width: 100%;
   }
 
@@ -3683,22 +3695,30 @@ h1[tabindex="-1"]:focus,
 }
 
 @keyframes kiotPieceTopMerge {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: translateY(-9px) scale(0.96);
     opacity: 0.85;
   }
-  42%, 68% {
+
+  42%,
+  68% {
     transform: translateY(0) scale(1.03);
     opacity: 1;
   }
 }
 
 @keyframes kiotPieceBaseMerge {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: translateY(7px) scale(0.96);
     opacity: 0.85;
   }
-  42%, 68% {
+
+  42%,
+  68% {
     transform: translateY(0) scale(1.03);
     opacity: 1;
   }
@@ -3846,6 +3866,7 @@ h1[tabindex="-1"]:focus,
 
 .bulk-entry-table input[type="number"] {
   -moz-appearance: textfield;
+  appearance: textfield;
 }
 
 .bulk-entry-table input[type="number"]::-webkit-outer-spin-button,
@@ -4430,12 +4451,12 @@ h1[tabindex="-1"]:focus,
   body.kiot-printing-guide #panel-wallets,
   body.kiot-printing-guide #panel-store,
   body.kiot-printing-guide #panel-backup,
-  body.kiot-printing-guide #panel-guide > .flex {
+  body.kiot-printing-guide #panel-guide>.flex {
     display: none !important;
   }
 
   body.kiot-printing-guide .kiot-main,
-  body.kiot-printing-guide .kiot-main > .card,
+  body.kiot-printing-guide .kiot-main>.card,
   body.kiot-printing-guide #panel-guide {
     padding: 0 !important;
     margin: 0 !important;
